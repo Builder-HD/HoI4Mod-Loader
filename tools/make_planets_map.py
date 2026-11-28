@@ -306,17 +306,27 @@ def plan_space(map_w, z0, hs, sizes, next_id, free_colour, cell=96):
         col = int((ax + an / 2.0 + bx + bn / 2.0) / 2.0) // 6
         if all(x // 6 != col for hx, _, hn in holes for x in range(hx, hx + hn)):
             belt_cols.add(col)
+    # Hyperlanes: between two neighbouring planets the row of cells through their holes' middles,
+    # from the cell beside one hole to the cell beside the next (through the belt).
+    lane_cells = {}
+    for k in range(copies - 1):
+        (ax, ay, an), (bx, by, bn) = holes[k], holes[k + 1]
+        row = ay + an // 2
+        for ix in range(ax + an, bx):
+            lane_cells[(ix, row)] = k
 
     def centre(c):
         return (xb[c[0]] + xb[c[0] + 1]) / 2.0, z0 + (yb[c[1]] + yb[c[1] + 1]) / 2.0
 
     return {"next_id": next_id, "nx": nx, "ny": ny, "xb": xb, "yb": yb, "ws": ws, "hs": hs, "z0": z0, "info": info,
             "colour": colour, "ports": ports, "inner": inner, "sea": sea, "edge": edge, "holes": holes, "centre": centre,
-            "belt_cols": belt_cols}
+            "belt_cols": belt_cols, "lane_cells": lane_cells}
 
 
 def space_terrain(sp, cell):
-    """A space cell's naval terrain: an asteroid belt in a belt column, else deep space."""
+    """A space cell's naval terrain: a hyperlane, an asteroid belt in a belt column, else deep space."""
+    if tuple(cell) in sp["lane_cells"]:
+        return "space_hyperlane"
     return "space_asteroids" if cell[0] // 6 in sp["belt_cols"] else "space_deep"
 
 
@@ -410,6 +420,10 @@ def write_space_content(out, game, sp, tags, loc):
                     v = [x for x in v if x[0] != "active"] + [("active", "=", "yes")]
                 keep.append((k, o, v))
         text = "\n".join(dump([("equipments", "=", keep)])) + "\n"
+        # Space is huge next to a sea (one cell of about 96 pixels is about 680 km at vanilla's
+        # MAP_SCALE_PIXEL_TO_KM 7.114): ten times vanilla's naval range, so a spaceship's missions
+        # reach the other planet (vanilla's 2000 km is about three cells).
+        text = re.sub(r"(\bnaval_range\s*=\s*)(\d+(?:\.\d+)?)", lambda m: m.group(1) + "%g" % (float(m.group(2)) * 10), text)
         text = re.sub(r"\bship_hull_" + hull + r"\b", "space_hull_" + hull, text)
         text = re.sub(r"\bship_hull_" + hull + r"_(\d+)\b", r"space_hull_" + hull + r"_\1", text)
         write_text(os.path.join(out, "common", "units", "equipment", "space_hull_%s.txt" % hull), text)
@@ -431,6 +445,50 @@ def write_space_content(out, game, sp, tags, loc):
         loc.append(' space_%s_desc:0 "A warship built for space."' % unit)
         for what in ("training", "mission", "combat"):
             loc.append(' modifier_experience_gain_space_%s_%s_factor:0 "%s experience gain from %s"' % (unit, what, label, what))
+        # Its hyper twin: the same unit with a hyper engine. The game gives a design the first unlocked
+        # sub-unit (in file order) it fits, so the twin's file sorts before the plain unit's.
+        twin = []
+        for k, o, v in keep[0][2]:
+            if k == "need":
+                k = "need_equipment"
+            twin.append((k, o, v))
+        engines = [("space_hyper_engine_%s" % h, "=", "1") for h in ("light", "cruiser", "heavy")]
+        group = ("any", "=", engines)
+        mods = [i for i, (k, _, _) in enumerate(twin) if k == "need_equipment_modules"]
+        if mods:
+            k, o, v = twin[mods[0]]
+            twin[mods[0]] = (k, o, list(v) + [group])
+        else:
+            at = [i for i, (k, _, _) in enumerate(twin) if k == "need_equipment"][0] + 1
+            twin.insert(at, ("need_equipment_modules", "=", [group]))
+        twin_text = "\n".join(dump([("sub_units", "=", [("space_%s_hyper" % unit, "=", twin)])])) + "\n"
+        twin_text = re.sub(r"\bship_hull_(light|cruiser|heavy)\b", r"space_hull_\1", twin_text)
+        write_text(os.path.join(out, "common", "units", "space_a_%s_hyper.txt" % unit), twin_text)
+        hyper = label.replace("Space ", "Hyper ")
+        loc.append(' space_%s_hyper:0 "%s"' % (unit, hyper))
+        loc.append(' space_%s_hyper_desc:0 "A warship for space with a hyper engine: fast in hyperlanes."' % unit)
+        for what in ("training", "mission", "combat"):
+            loc.append(' modifier_experience_gain_space_%s_hyper_%s_factor:0 "%s experience gain from %s"' % (unit, what, hyper, what))
+    # The hyper engines (one per hull's engine slot) and the technology that unlocks them.
+    mods = ["equipment_modules = {"]
+    for h, cost in (("light", "0.2"), ("cruiser", "0.2"), ("heavy", "0.15")):
+        mods += ["\tspace_hyper_engine_%s = {" % h, "\t\tabbreviation = \"hyp\"", "\t\tcategory = %s_ship_engine" % h,
+                 "\t\tsfx = sfx_ui_sd_module_engine", "\t\tadd_stats = {", "\t\t\tfuel_consumption = 7", "\t\t}",
+                 "\t\tmultiply_stats = {", "\t\t\tnaval_speed = 0.10", "\t\t\tbuild_cost_ic = %s" % cost, "\t\t}",
+                 "\t\tcan_convert_from = {", "\t\t\tmodule_category = %s_ship_engine" % h, "\t\t\tconvert_cost_ic = 300", "\t\t}",
+                 "\t}"]
+        loc.append(' space_hyper_engine_%s:0 "Hyper Engine"' % h)
+        loc.append(' space_hyper_engine_%s_desc:0 "Lets the ship race through hyperlanes."' % h)
+    mods.append("}")
+    write_text(os.path.join(out, "common", "units", "equipment", "modules", "hoi4_loader_space_modules.txt"), "\n".join(mods) + "\n")
+    write_text(os.path.join(out, "common", "technologies", "hoi4_loader_space_technologies.txt"),
+               "technologies = {\n\tspace_hyper_drive = {\n\t\tenable_equipment_modules = {\n"
+               "\t\t\tspace_hyper_engine_light\n\t\t\tspace_hyper_engine_cruiser\n\t\t\tspace_hyper_engine_heavy\n\t\t}\n"
+               "\t\tresearch_cost = 2\n\t\tstart_year = 1936\n\t\tfolder = {\n\t\t\tname = mtgnavalfolder\n"
+               "\t\t\tposition = { x = 14 y = 0 }\n\t\t}\n\t\tcategories = {\n\t\t\tnaval_equipment\n\t\t}\n"
+               "\t\tai_will_do = {\n\t\t\tfactor = 1\n\t\t}\n\t}\n}\n")
+    loc.append(' space_hyper_drive:0 "Hyper Drive"')
+    loc.append(' space_hyper_drive_desc:0 "Hyper engines for spaceships: fast travel through hyperlanes."')
     write_text(os.path.join(out, "common", "buildings", "hoi4_loader_space_buildings.txt"),
                "buildings = {\n\tspace_port = {\n\t\tbase_cost = 40000\n\t\ticon_frame = 6\n\t\tvalue = 1\n\t\ttags = { }\n"
                "\t\tinfrastructure_construction_effect = yes\n\t\tlevel_cap = {\n\t\t\tstate_max = 1\n\t\t\tshares_slots = yes\n\t\t}\n\t}\n}\n")
@@ -479,9 +537,12 @@ def write_space_content(out, game, sp, tags, loc):
     write_text(os.path.join(out, "common", "scripted_effects", "hoi4_loader_space_effects.txt"), "\n".join(eff))
     write_text(os.path.join(out, "common", "on_actions", "hoi4_loader_space_on_actions.txt"),
                "on_actions = {\n\ton_weekly = {\n\t\teffect = {\n\t\t\trandom_country = { hl_space_port_sync = yes }\n\t\t}\n\t}\n}\n")
-    belts = 0
+    belts = lanes = 0
     for n, (rid, cells) in enumerate(sp["zones"]):
-        if space_terrain(sp, cells[0]["cell"]) == "space_asteroids":
+        if space_terrain(sp, cells[0]["cell"]) == "space_hyperlane":
+            lanes += 1
+            loc.append(' SPACE_ZONE_%d:0 "Hyperlane %d"' % (n + 1, lanes))
+        elif space_terrain(sp, cells[0]["cell"]) == "space_asteroids":
             belts += 1
             loc.append(' SPACE_ZONE_%d:0 "Asteroid Belt %d"' % (n + 1, belts))
         else:
@@ -494,27 +555,40 @@ def write_space_content(out, game, sp, tags, loc):
     loc.append(' space:0 "Space"')
 
 
+SPACE_UNITS = ("space_destroyer", "space_light_cruiser", "space_battleship")
+HYPER_UNITS = tuple(u + "_hyper" for u in SPACE_UNITS)
+
+
 def write_space_terrain(out, game, loc):
-    """Two naval terrains for the space map (vanilla's terrain file with them added; a strategic region
-    picks one with naval_terrain, its provinces' terrain in definition.csv is the same): deep space,
-    and asteroid belts, where spaceships are slower, fight worse and are harder to see."""
+    """Three naval terrains for the space map (vanilla's terrain file with them added; a strategic
+    region picks one with naval_terrain, its provinces' terrain in definition.csv is the same): deep
+    space; asteroid belts, where spaceships are slower, fight worse and are harder to see; hyperlanes,
+    where ships with a hyper engine (the hyper units) are three times as fast and others crawl."""
     text = read_text(os.path.join(game, "common", "terrain", "00_terrain.txt"))
     m = re.search(r"categories\s*=\s*\{", text)
     if not m:
         fail("common/terrain/00_terrain.txt: no categories block")
-    slow = "".join("\t\t%s = {\n\t\t\tunits = {\n\t\t\t\tmovement = -0.3\n\t\t\t\tattack = -0.1\n"
-                   "\t\t\t\tdefence = -0.1\n\t\t\t}\n\t\t}\n" % u
-                   for u in ("space_destroyer", "space_light_cruiser", "space_battleship"))
+    def effects(units, movement, attack):
+        return "".join("\t\t%s = {\n\t\t\tunits = {\n\t\t\t\tmovement = %s\n%s\t\t\t}\n\t\t}\n"
+                       % (u, movement, "\t\t\t\tattack = %s\n\t\t\t\tdefence = %s\n" % (attack, attack) if attack else "")
+                       for u in units)
+    slow = effects(SPACE_UNITS + HYPER_UNITS, "-0.3", "-0.1")
+    lane = effects(HYPER_UNITS, "2.0", None) + effects(SPACE_UNITS, "-0.75", "-0.25")
     added = ("\n\tspace_deep = {\n\t\tnaval_terrain = yes\n\t\tcolor = { 10 10 40 }\n\t\tmovement_cost = 1.0\n"
              "\t\tis_water = yes\n\t\tsound_type = sea\n\t\tminimum_seazone_dominance = 250\n\t}\n"
              "\n\tspace_asteroids = {\n\t\tnaval_terrain = yes\n\t\tcolor = { 90 80 70 }\n\t\tmovement_cost = 1.0\n"
              "\t\tis_water = yes\n\t\tsound_type = sea\n" + slow +
-             "\t\tnavy_visibility = -0.3\n\t\tpositioning = -0.15\n\t\tminimum_seazone_dominance = 100\n\t}\n")
+             "\t\tnavy_visibility = -0.3\n\t\tpositioning = -0.15\n\t\tminimum_seazone_dominance = 100\n\t}\n"
+             "\n\tspace_hyperlane = {\n\t\tnaval_terrain = yes\n\t\tcolor = { 120 60 200 }\n\t\tmovement_cost = 1.0\n"
+             "\t\tis_water = yes\n\t\tsound_type = sea\n" + lane +
+             "\t\tminimum_seazone_dominance = 100\n\t}\n")
     write_text(os.path.join(out, "common", "terrain", "00_terrain.txt"), text[:m.end()] + added + text[m.end():])
     loc.append(' space_deep:0 "Deep Space"')
     loc.append(' space_deep_desc:0 "The empty space between the worlds."')
     loc.append(' space_asteroids:0 "Asteroid Belt"')
     loc.append(' space_asteroids_desc:0 "A field of rocks: spaceships move and fight slower here, and are harder to spot."')
+    loc.append(' space_hyperlane:0 "Hyperlane"')
+    loc.append(' space_hyperlane_desc:0 "A corridor of folded space: ships with a hyper engine race through it, others crawl."')
 
 
 def write_space_tab(out, game, loc):
@@ -549,7 +623,7 @@ def write_space_domain(out, loc):
     write_text(os.path.join(out, "common", "hoi4_loader_ship_domains", "hoi4_loader_space_domain.txt"),
                "# The spaceships' domain (hoi4_loader ship_domains, MODDING.md).\n"
                "space = {\n\tarchetypes = { space_hull_light space_hull_cruiser space_hull_heavy }\n\tcontinents = { space }\n"
-               "\tterrains = { space_deep space_asteroids }\n}\n")
+               "\tterrains = { space_deep space_asteroids space_hyperlane }\n}\n")
     loc.extend([
         ' MINIMUM_SEAZONE_DOMINANCE_NEEDED_space:0 "This space zone needs at least $VALUE|0Y$ \u00a3naval_dominance_texticon\u00a3 '
         '\u00a7HSpace Dominance\u00a7! to count as under friendly control."',
@@ -566,7 +640,7 @@ def write_space_domain(out, loc):
     ])
 
 
-def write_space_tests(out, loc):
+def write_space_tests(out, loc, tags):
     """Test decisions (any country, always): create a spaceship and a regular destroyer, as a dockyard
     would deliver them (ship_domains puts the spaceship at a spaceport dock, the destroyer at a naval
     base at sea, even though the docks are the country's best bases)."""
@@ -575,7 +649,18 @@ def write_space_tests(out, loc):
     tests = (("hl_test_create_spaceship", "create_ship = { type = space_hull_light_1 equipment_variant = \"Orbital Frigate\" creator = ROOT }",
               "Test: build a spaceship", "Creates an Orbital Frigate as a dockyard would deliver it: at a spaceport dock."),
              ("hl_test_create_destroyer", "create_ship = { type = ship_hull_light_1 equipment_variant = \"Test Destroyer\" creator = ROOT }",
-              "Test: build a destroyer", "Creates a regular destroyer as a dockyard would deliver it: at a naval base at sea, never at a dock."))
+              "Test: build a destroyer", "Creates a regular destroyer as a dockyard would deliver it: at a naval base at sea, never at a dock."),
+             ("hl_test_create_hyper", "create_ship = { type = space_hull_light_1 equipment_variant = \"Hyper Frigate\" creator = ROOT }",
+              "Test: build a hyper frigate", "Creates a Hyper Frigate (an Orbital Frigate with the hyper engine): a Hyper Destroyer."),
+             ("hl_test_count_hyper",
+              "if = { limit = { has_navy_size = { size > 0 unit = space_destroyer_hyper } } log = \"HL TEST: Hyper Destroyers > 0\" } "
+              "else = { log = \"HL TEST: no Hyper Destroyer\" } "
+              "if = { limit = { has_navy_size = { size > 2 unit = space_destroyer_hyper } } log = \"HL TEST: Hyper Destroyers > 2\" } "
+              "if = { limit = { has_navy_size = { size > 3 unit = space_destroyer } } log = \"HL TEST: Space Destroyers > 3\" }",
+              "Test: count hyper ships", "Writes the counts of Hyper Destroyers and Space Destroyers to game.log (HL TEST)."),
+             ("hl_test_lane_race", "if = { limit = { tag = %s } load_oob = \"%s_lane_test\" }" % (tags[0], tags[0]),
+              "Test: hyperlane race", "Places two fleets at the first hyperlane's west end: one Hyper Frigate, one Orbital "
+              "Frigate. Give both a patrol in the lane's last zone and see which arrives first."))
     body = ["hl_space_tests = {"]
     for key, effect, name, desc in tests:
         body += ["\t%s = {" % key, "\t\tcost = 0", "\t\tfire_only_once = no", "\t\tcomplete_effect = {", "\t\t\t" + effect, "\t\t}", "\t}"]
@@ -618,10 +703,29 @@ def write_space_start(out, sp, tags, capitals, variants):
             for i in range(count):
                 ships.append("\t\t\tship = { name = \"%s %d\" definition = %s equipment = { %s = { amount = 1 owner = %s version_name = \"%s\" } } }"
                              % (version, i + 1, unit, eq, tag, version))
+        # A squadron of two Hyper Frigates beside it (the hyperlane test: the same hull with the hyper engine).
+        hyper = ""
+        if "ship_hull_light_1_hyper" in variants:
+            hs = "\n".join("\t\t\tship = { name = \"Hyper Frigate %d\" definition = space_destroyer_hyper equipment = { "
+                           "space_hull_light_1 = { amount = 1 owner = %s version_name = \"Hyper Frigate\" } } }" % (i + 1, tag)
+                           for i in range(2))
+            hyper = ("\tfleet = {\n\t\tname = \"Hyper Squadron\"\n\t\tnaval_base = %d\n\t\ttask_force = {\n"
+                     "\t\t\tname = \"Hyper Squadron\"\n\t\t\tlocation = %d\n%s\n\t\t}\n\t}\n" % (port["id"], port["id"], hs))
+        lane = sorted(c for c, kk in sp["lane_cells"].items() if kk == 0)
+        if k == 0 and lane and "ship_hull_light_1_hyper" in variants:
+            start = sp["info"][lane[0]]
+            race = ""
+            for fname, unit, version in (("Lane Test Hyper", "space_destroyer_hyper", "Hyper Frigate"),
+                                         ("Lane Test Plain", "space_destroyer", "Orbital Frigate")):
+                race += ("\tfleet = {\n\t\tname = \"%s\"\n\t\tnaval_base = %d\n\t\ttask_force = {\n\t\t\tname = \"%s\"\n"
+                         "\t\t\tlocation = %d\n\t\t\tship = { name = \"%s 1\" definition = %s equipment = { space_hull_light_1 = { "
+                         "amount = 1 owner = %s version_name = \"%s\" } } }\n\t\t}\n\t}\n"
+                         % (fname, port["id"], fname, start, fname, unit, tag, version))
+            write_text(os.path.join(out, "history", "units", "%s_lane_test.txt" % tag), "units = {\n%s}\n" % race)
         write_text(os.path.join(out, "history", "units", "%s_space.txt" % tag),
                    "units = {\n\tfleet = {\n\t\tname = \"First Space Fleet\"\n\t\tnaval_base = %d\n\t\ttask_force = {\n"
-                   "\t\t\tname = \"First Space Fleet\"\n\t\t\tlocation = %d\n%s\n\t\t}\n\t}\n}\n"
-                   % (port["id"], port["id"], "\n".join(ships)))
+                   "\t\t\tname = \"First Space Fleet\"\n\t\t\tlocation = %d\n%s\n\t\t}\n\t}\n%s}\n"
+                   % (port["id"], port["id"], "\n".join(ships), hyper))
 
 
 # --- The mod ---------------------------------------------------------------------------------------
@@ -885,9 +989,12 @@ def main():
     if space:
         zones = {}
         for c in space["sea"]:
-            zones.setdefault((c["cell"][0] // 6, c["cell"][1] // 5), []).append(c)
+            lane = space["lane_cells"].get(tuple(c["cell"]))
+            # A lane's cells: zones of their own (about 6 cells long), the rest in the grid.
+            key = (c["cell"][0] // 6, c["cell"][1] // 5, 0) if lane is None else (c["cell"][0] // 6, c["cell"][1] // 5, 1)
+            zones.setdefault(key, []).append(c)
         space["zones"] = []
-        for zk in sorted(zones, key=lambda z: (z[1], z[0])):
+        for zk in sorted(zones, key=lambda z: (z[2], z[1], z[0])):
             rid = next_region
             next_region += 1
             for c in zones[zk]:
@@ -1069,6 +1176,12 @@ def main():
                     items = [("name", "=", '"%s"' % label), ("type", "=", hull.replace("ship_hull", "space_hull"))]
                     items += [(k2, o2, v2) for k2, o2, v2 in blk if k2 == "modules"]
                     variants[hull] = items
+                    # The same design with the hyper engine ("Hyper Frigate", ...).
+                    size = hull.split("_")[2]
+                    hm = [(k2, o2, [(mk, mo, "space_hyper_engine_%s" % size if mk == "fixed_ship_engine_slot" else mv)
+                                    for mk, mo, mv in v2]) for k2, o2, v2 in blk if k2 == "modules"]
+                    variants[hull + "_hyper"] = [("name", "=", '"%s"' % label.replace("Orbital", "Hyper")),
+                                                 ("type", "=", hull.replace("ship_hull", "space_hull"))] + hm
             # And a regular design of the same light hull, for the "build a destroyer" test decision.
             if ty == "ship_hull_light_1" and "test_destroyer" not in variants:
                 variants["test_destroyer"] = ([("name", "=", '"Test Destroyer"'), ("type", "=", "ship_hull_light_1")]
@@ -1091,7 +1204,7 @@ def main():
                    "set_politics = {\n\truling_party = neutrality\n\tlast_election = \"1932.1.1\"\n"
                    "\telection_frequency = 48\n\telections_allowed = no\n}\n"
                    "set_popularities = {\n\tdemocratic = 0\n\tfascism = 0\n\tcommunism = 0\n\tneutrality = 100\n}\n"
-                   % (cap_state, tag, "".join("\t%s = 1\n" % t for t in have))
+                   % (cap_state, tag, "".join("\t%s = 1\n" % t for t in have + (["space_hyper_drive"] if space else [])))
                    + "".join("\n".join(dump([("create_equipment_variant", "=", v)])) + "\n" for v in variants.values()))
         regs_txt = "".join("\t\tinfantry = { x = 0 y = %d }\n\t\tinfantry = { x = 1 y = %d }\n\t\tinfantry = { x = 2 y = %d }\n" % (y, y, y) for y in range(3))
         divs = "".join("\tdivision = {\n\t\tname = \"%d. %s Division\"\n\t\tlocation = %s\n\t\tdivision_template = \"Infantry Division\"\n"
@@ -1120,7 +1233,7 @@ def main():
         write_space_content(out, game, space, tags, loc)
         write_space_tab(out, game, loc)
         write_space_domain(out, loc)
-        write_space_tests(out, loc)
+        write_space_tests(out, loc, tags)
         write_space_start(out, space, tags, capitals, variants)
     # Character names (generals, admirals, ministers), the same plain list for every planet.
     males = "Adam Bernard Carl David Emil Felix Georg Henry Isaac Jonas Karl Leon Martin Noah Oscar Paul Robert Simon Thomas Victor"
