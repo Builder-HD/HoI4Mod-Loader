@@ -426,7 +426,25 @@ void Frame() {
     float p = 0.0f;
     if (wanted && g_settings.overviewHeight > 0.0f && !g_settings.hasSpace)
         p = Clampf((height - g_settings.overviewHeight) / (g_settings.overviewFullHeight - g_settings.overviewHeight), 0.0f, 1.0f);
-    bool sphere = wanted && (p > 0.0f || Globe::WantSphere(g_settings, height, g_edgeInView, &g_sphere));
+    // Flat: the view kept on the planet north-south (the camera stops where the view reaches its edge,
+    // as vanilla's stops at the map's edge), so the globe folds at the same height wherever the camera
+    // is. Only a view taller than the planet (or past a narrow planet's east-west edge) folds it early.
+    bool edgeFolds = g_edgeInView;
+    float mapW = 0, mapH = 0;
+    if (wanted && g_t <= 0.0f && p <= 0.0f && Engine::GlobeMapSize(&mapW, &mapH)) {
+        const Globe::Planet& c = g_planets[g_cur];
+        float span = g_area[3] - g_area[2];
+        bool zOut = g_area[2] < c.z0 || g_area[3] > c.z0 + c.h;
+        bool xOut = c.w < mapW - 0.5f && (g_area[0] < c.x0 || g_area[1] > c.x0 + c.w);
+        if (zOut && span > 0.0f && span < c.h) {
+            float dz = g_area[2] < c.z0 ? c.z0 - g_area[2] : c.z0 + c.h - g_area[3];
+            Engine::GlobeShiftCamera(cam, 0.0f, dz);
+            g_area[2] += dz, g_area[3] += dz, lz += dz;
+            zOut = false;
+        }
+        edgeFolds = zOut || xOut;
+    }
+    bool sphere = wanted && (p > 0.0f || Globe::WantSphere(g_settings, height, edgeFolds, &g_sphere));
     if (!wanted) g_sphere = Globe::SphereState();
     float target = sphere ? 1.0f : 0.0f;
     float step = g_settings.transition > 0.0f ? dt / g_settings.transition : 1.0f;
@@ -981,7 +999,7 @@ bool GlobeInit() {
         g_imageIndex.push_back(img.empty() ? -1 : (int)images.size());
         images.push_back(img);
     }
-    Log("globe: on (default %s, flat below height %.0f, a globe from %.0f or once the view reaches past the planet's edge, "
+    Log("globe: on (default %s, flat below height %.0f, a globe from %.0f, the flat view kept on the planet, "
         "folding in %.2f s, latitudes %.0f to %.0f, ice from %.0f / %.0f, background %s, %zu planet block(s), overview %s)",
         g_settings.defaultOn ? "globe" : "flat", g_settings.flatHeight, g_settings.globeHeight, g_settings.transition, g_settings.south,
         g_settings.north, g_settings.polarCapNorth, g_settings.polarCapSouth,
