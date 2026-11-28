@@ -1586,6 +1586,18 @@ static const size_t kSigNavalRegionViewRegion = 37;
 // C string; seen in a debug build, checked against the .gui's names before it is trusted).
 CODE(kCodeNavalRegionViewAssign, "4C 8B 40 10 48 83 78 18 0F 76 03 48 8B 00 48 8B D0 48 8B CF E8")
 static const size_t kCodeNavalRegionViewAssignCall = 20;
+// The nearest naval base a task force may use (FUN_140dd3090(task force), 1.20.1): the country's tag
+// at +0x1d8 (disp at +20), the base manager's list (only the bases the map started with), each base
+// "may use" (kCodeShipDefaultBase's call, found again inside) and the shortest sea distance; returns
+// the base's province object (game state +8, slot 1), null if none. The game's own choice of a home
+// base for an automated fleet, and of where a task force goes back to.
+SIG(kSigShipNearestBase, "40 53 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 58 4C 8D B9 ?? ?? ?? ?? 48 8B F9 49 8B CF 41 BC FF FF 00 00 45 33 ED E8")
+static const size_t kSigShipNearestBaseTag = 20;
+// A fleet's home base set (FUN_140dc38b0(fleet, CProvince*, flag), 1.20.1): every path (a task force
+// put into a fleet, the reserve fleet's move, the automated base, the home base command's execute)
+// ends here; it stores the province at fleet +0xd8 (`mov [rbx+0xd8], r14`, checked inside).
+SIG(kSigFleetSetHomeBase, "48 89 5C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 81 EC 80 00 00 00 41 0F B6 F8 4C 8B F2 48 8B D9 33 F6 89 75")
+CODE(kCodeFleetSetHomeBaseStore, "4C 89 B3 D8 00 00 00")
 CODE(kCodeTheaterFleetCanExec, "83 79 28 00 7E ?? 83 79 44 00 75 ?? 83 79 5C 00 0F 95 C0 C3")
 // The list's naval base entries (in the builder): an entry made (the pool's count at +3; the size at
 // +14, operator new call +18, the constructor (entry, gui, window) call +44), filled with its base (the

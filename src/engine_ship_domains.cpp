@@ -206,10 +206,12 @@ bool DomainBaseUsable(int id, const int* tag) {
            IsSameCountry(ProvinceController(id), *tag);
 }
 
-// The best naval base of a domain the target's country may use, as the game's default picks one:
-// the highest level, the first on a tie. 0 if none.
-int BestBase(uint8_t* target, int domain) {
-    const int* tag = (const int*)(target + kTargetTag);
+// The best naval base of a domain the country (tag) may use, as the game's default picks one: the
+// highest level, the first on a tie. 0 if none.
+int BestBaseForTag(const int* tag, int domain);
+int BestBase(uint8_t* target, int domain) { return BestBaseForTag((const int*)(target + kTargetTag), domain); }
+
+int BestBaseForTag(const int* tag, int domain) {
     void* country = g_countryOfBases(tag);
     void* list = country ? g_bases(country) : nullptr;
     if (!list) return 0;
@@ -459,6 +461,106 @@ bool __fastcall HookCanUse(void* base, const int* tag) {
     if (d != t_listDomain) return false;
     if (r || d == 0) return r;
     return DomainBaseUsable(id, tag);
+}
+
+// --- The nearest base of a task force: one of its domain -----------------------------------------------
+
+using NearestBase_t = void*(__fastcall*)(uint8_t* taskForce);
+uint8_t* g_nearestBase = nullptr;
+NearestBase_t g_nearestBaseOrig = nullptr;
+uint32_t g_nearestTag = 0;
+std::atomic<int> g_nearestLogged{0};
+
+// The province object the game's own function returns for an id (game state +8, slot 1).
+void* ProvinceObjectForBase(int id) {
+    uint8_t* gs = (uint8_t*)GameState();
+    void** c = gs ? Rd<void**>(gs, 8) : nullptr;
+    if (!c || id <= 0) return nullptr;
+    using Get_t = void*(__fastcall*)(void* self, int id);
+    return ((Get_t)(*(void***)(gs + 8))[1])(gs + 8, id);
+}
+
+// A task force of a domain gets that domain's best base (the game's list holds no dock, and its "may
+// use" never passes one); the game's choice stays when it is one of the domain's, or for the navy.
+void* NearestBaseFix(uint8_t* tf, void* chosen) {
+    if (!IsA(tf, g_vtTaskForce)) return chosen;
+    int d = TaskForceDomain(tf);
+    if (d == -1) {
+        uint8_t* fleet = Rd<uint8_t*>(tf, 0x340);
+        d = IsA(fleet, g_vtFleet) ? FleetDomain(fleet) : -1;
+    }
+    if (d <= 0) return chosen;
+    int was = chosen ? ProvinceIdOf(chosen) : 0;
+    if (was > 0 && ProvinceDomainOf(was) == d) return chosen;
+    int id = BestBaseForTag((const int*)(tf + g_nearestTag), d);
+    void* r = id ? ProvinceObjectForBase(id) : nullptr;
+    if (r && ProvinceIdOf(r) != id) return chosen;  // not a province object as analysed: the game's
+    if (g_nearestLogged.fetch_add(1) < 10)
+        Log("ship_domains: a task force's nearest base: %d (a base of its domain) instead of %d", id, was);
+    return r;
+}
+
+void* NearestBaseFixSafe(uint8_t* tf, void* chosen) {
+    __try {
+        return NearestBaseFix(tf, chosen);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_off = true;
+        Log("ERROR: ship_domains: fault while choosing a task force's base; ship domains are off for this session");
+        return chosen;
+    }
+}
+
+// A fleet's home base: a fleet of a domain keeps to that domain's bases (the game's choices, the
+// reserve fleet's moves, never look at domains). A base of another domain becomes the best base of
+// the fleet's own; none: the game's (the commands are refused before, this is the game's own logic).
+using SetHomeBase_t = void(__fastcall*)(uint8_t* fleet, void* province, uint64_t flag);
+uint8_t* g_setHome = nullptr;
+SetHomeBase_t g_setHomeOrig = nullptr;
+
+void* HomeBaseFix(uint8_t* fleet, void* province) {
+    if (!IsA(fleet, g_vtFleet)) return province;
+    int d = -1;
+    uint32_t n = Rd<uint32_t>(fleet, kFleetTaskForceCount);
+    uint8_t* const* tfs = Rd<uint8_t* const*>(fleet, kFleetTaskForces);
+    if (n > 10000 || (n && !tfs)) return province;
+    for (uint32_t i = 0; i < n; ++i) {
+        int x = TaskForceDomain(tfs[i]);
+        if (x == -2) return province;
+        if (x < 0) continue;
+        if (d >= 0 && x != d) return province;  // already mixed: the game's
+        d = x;
+    }
+    if (d <= 0) return province;
+    int was = province ? ProvinceIdOf(province) : 0;
+    if (was > 0 && ProvinceDomainOf(was) == d) return province;
+    uint8_t* tf = n ? tfs[0] : nullptr;
+    int id = tf && g_nearestTag ? BestBaseForTag((const int*)(tf + g_nearestTag), d) : 0;
+    void* r = id ? ProvinceObjectForBase(id) : nullptr;
+    if (!r || ProvinceIdOf(r) != id) return province;
+    if (g_nearestLogged.fetch_add(1) < 10)
+        Log("ship_domains: a fleet's home base: %d (a base of its domain) instead of %d", id, was);
+    return r;
+}
+
+void* HomeBaseFixSafe(uint8_t* fleet, void* province) {
+    __try {
+        return HomeBaseFix(fleet, province);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_off = true;
+        Log("ERROR: ship_domains: fault while setting a fleet's home base; ship domains are off for this session");
+        return province;
+    }
+}
+
+void __fastcall HookSetHomeBase(uint8_t* fleet, void* province, uint64_t flag) {
+    if (!g_off && fleet && g_hooks.archetypeDomain && g_hooks.provinceDomain) province = HomeBaseFixSafe(fleet, province);
+    g_setHomeOrig(fleet, province, flag);
+}
+
+void* __fastcall HookNearestBase(uint8_t* tf) {
+    void* r = g_nearestBaseOrig(tf);
+    if (g_off || !tf || !g_hooks.archetypeDomain || !g_hooks.provinceDomain) return r;
+    return NearestBaseFixSafe(tf, r);
 }
 
 // --- A domain's waters in the map's sea zone tooltips -------------------------------------------------
@@ -987,6 +1089,25 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
                 HookUnqueue(g_sort[0]), HookUnqueue(g_sort[1]);
                 g_sort[0] = g_sort[1] = nullptr;
                 Log("ship_domains: the deploy target list's sort could not be hooked; a domain's bases are not offered");
+            }
+        }
+    }
+    // A task force's nearest base (optional: without it an automated space fleet may get a base at sea).
+    if (ok) {
+        uint8_t* nb = SigFindUnique("ship_nearest_base", kSigShipNearestBase);
+        bool calls = false;
+        for (uint8_t* q = nb; q && q < nb + 0x300 && !calls; ++q)
+            calls = *q == 0xE8 && SigFollowRel32(q) == (uint8_t*)g_canUse;
+        if (!nb || !calls) {
+            Log("ship_domains: the task force's nearest base is not as analysed; automated space fleets may get a base at sea");
+        } else if (HookQueue(nb, (void*)&HookNearestBase, (void**)&g_nearestBaseOrig, "ship_domains_nearest_base")) {
+            g_nearestBase = nb, g_nearestTag = Rd<uint32_t>(nb, kSigShipNearestBaseTag);
+            // And the fleet's home base itself (needs the country's tag at the task force).
+            uint8_t* sh = SigFindUnique("fleet_set_home_base", kSigFleetSetHomeBase);
+            if (!sh || !SigFindIn(sh, 0x300, kCodeFleetSetHomeBaseStore) || kFleetBase != 0xd8) {
+                Log("ship_domains: the fleet's home base setter is not as analysed; a space fleet may get a base at sea");
+            } else if (HookQueue(sh, (void*)&HookSetHomeBase, (void**)&g_setHomeOrig, "ship_domains_fleet_home_base")) {
+                g_setHome = sh;
             }
         }
     }
