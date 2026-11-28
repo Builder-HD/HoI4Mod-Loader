@@ -9019,3 +9019,60 @@ the middle, as vanilla's camera does at its map edge.
 zooming out holds the map's edge at the top of the screen and the globe folds at height 2209 (area
 227..2048, `globe_height` 2200); at the south edge (Cape of Good Hope) at 2210 (area 0..1823): the
 same as in the middle. Smoke passed.
+
+## U23: plan, hyperlanes (2026-11-28, branch `feature/hyperlanes`, waiting for approval)
+
+Owner: "the hypertunnels are prop just gonna be a specific terrain type, which ships with a hyper
+engine can use and ships without get debuffs, this would also propably have to be a thingy".
+
+**The idea:** a hyperlane is a corridor of space provinces with a terrain of its own
+(`space_hyperlane`). Ships with a hyper engine module move fast in it; ships without are slowed
+hard (or can barely move). A fleet moves at its slowest ship's speed, so one ship without a hyper
+engine slows the whole fleet, as the game already does.
+
+**The problem:** a terrain's effects are per unit type (`space_destroyer = { units = { movement =
+... } }`), not per module, and the loader has no per-module effect.
+
+**Finding: a module can already change a ship's unit type** (vanilla files, 1.20.1). `light_cruiser`
+and `heavy_cruiser` both `need = { ship_hull_cruiser = 1 }`; the hull's type is `screen_ship`;
+`heavy_cruiser` has `type = { capital_ship }` and `priority = 6`, `light_cruiser` `type = {
+screen_ship }` and `priority = 5`; the heavy battery modules `add_equipment_type = capital_ship`. So
+a cruiser with a heavy battery becomes a heavy cruiser: the unit type whose hull and `type` the
+design's types meet, highest priority first. A design's types are built from its archetype and every
+module's `add_equipment_type` (design +0x408, NOTES J5).
+
+**Option A (recommended, first): pure mod data, no loader code.**
+- A module `space_hyper_engine` (an engine slot) with `add_equipment_type = hyper_drive`.
+- Per space unit a hyper twin with a higher priority: `space_destroyer_hyper` (`type = {
+  screen_ship hyper_drive }`), `space_light_cruiser_hyper`, `space_battleship_hyper` (`type = {
+  capital_ship hyper_drive }`), the same stats otherwise, names "Hyper Destroyer" etc.
+- The terrain `space_hyperlane`: the plain units `movement = -0.8` (and attack/defence penalties),
+  the hyper twins `movement = +0.5`; the hyper twins also get a small penalty outside lanes if
+  wanted (a terrain effect on `space_deep`).
+- The ship domain keeps working: domains go by hull archetype, not unit type.
+- **To find out in game first** (an hour's test before anything else): does a design with the
+  module become the hyper twin (as a heavy battery makes a heavy cruiser)? Is `type = { a b }` "all
+  of" or "any of"? Do refitting a design and the AI's own designs pick it up? Does the twin show in
+  the designer's role and the production tab? Does a fleet in the lane really move at the twin's
+  speed (the terrain's `movement` for ships)?
+- **Cost:** twice the space unit types, and a twin for every new space unit. Combat roles stay
+  right (the twin keeps `screen_ship` / `capital_ship`).
+
+**Option B (if A fails): a loader feature `module_terrain`.** A list per module: terrain effects
+for every ship whose design has that module (`space_hyper_engine = { space_hyperlane = { movement =
+0.5 } }`), and effects for ships without it. The engine part: where a ship's (or fleet's) speed and
+combat values in a province's terrain are computed, add the module's effects. Not looked at yet:
+the naval movement and combat code that reads the terrain's unit modifiers. Larger: new hooks in
+movement and combat, multiplayer-safe (every machine computes the same), checked on four builds.
+
+**The test map** (`tools/make_planets_map.py`): a hyperlane corridor of cells between the two
+planets' orbits (along the top of the space band, around the asteroid belt column), zones named
+"Hyperlane N", the module unlocked by a test decision, two test designs (with and without the
+engine), and a test decision to place one fleet of each at a lane's end.
+
+**Hyperlanes as adjacencies** (a link between two far provinces, as a strait) are not part of this:
+the owner chose terrain. They stay possible later with `map_adjacency` and `adjacency_rules` (a rule
+can be limited per country, not per ship).
+
+**Order:** 1. the in-game test of option A with hand-written test data; 2. if it works, the
+generator writes it (no loader change); if not, the RE for option B and a plan for it.
