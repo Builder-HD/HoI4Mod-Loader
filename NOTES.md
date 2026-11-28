@@ -9000,3 +9000,22 @@ Dominance..."; its marker and Space Zone 13's: the space text; the close button:
 the Tyrrhenian Sea on Earth A: vanilla's "Ocean / This seazone requires at least 375 Naval
 Dominance" and "Naval Dominance: We require...". Checks: 210/210 signatures, 109/109 shapes on four
 builds; smoke passed.
+
+## U22: the fold height at the map's top and bottom (2026-11-28)
+
+Owner: at the top or bottom of the map the view turned into the globe, though in the middle one
+could zoom out further. Cause: `WantSphere` also folded between `flat_height` and `globe_height`
+when the flat view reached past the planet's north or south edge (`g_edgeInView`, the design of
+Part S: never show the map's frame). `Confine` kept only the look-at on the planet, so near an edge
+the far part of a tilted view went past it as soon as one zoomed out a little.
+
+Now (`Frame`, before the fold decision, only while the globe view is on and the map flat): if the
+last visible area's north-south span fits the planet, the camera is shifted (`GlobeShiftCamera`) so
+the area stays on it, and the edge does not fold; a view taller than the planet, or past a narrow
+planet's east or west edge, still folds as before. Zooming out at an edge pushes the camera toward
+the middle, as vanilla's camera does at its map edge.
+
+**In game (1.20.1):** at Earth A's north edge (Norway at the top of the screen) the camera stops,
+zooming out holds the map's edge at the top of the screen and the globe folds at height 2209 (area
+227..2048, `globe_height` 2200); at the south edge (Cape of Good Hope) at 2210 (area 0..1823): the
+same as in the middle. Smoke passed.

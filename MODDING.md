@@ -2252,9 +2252,10 @@ north and south up to the poles) and zooming toward the cursor works as usual. T
 from the map as it is: the map's width is the equator, its north and south edges are the poles
 (stretched there, as on any flat world map wrapped round a ball).
 
-**When it is a planet:** as soon as the flat view would reach past the map's north or south edge
-(where the game shows its frame and the Hearts of Iron logo), and always above `globe_height`; never
-below `flat_height`. It folds in over `transition` seconds and stays a planet until you zoom in below
+**When it is a planet:** above `globe_height`, wherever the camera is; never below `flat_height`.
+While flat, the camera stops where the view reaches the map's north or south edge (as vanilla's
+stops at its edge), so the frame beyond it is never seen; only a view taller than the map (or past
+a narrower planet's east or west edge) folds it earlier. It folds in over `transition` seconds and stays a planet until you zoom in below
 85% of the height it became one at, so it does not flicker at the threshold. In between, only the
 short fold shows a partly curved map.
 
@@ -2419,8 +2420,7 @@ space hulls out of the naval tab, a button at x = 265 in its copy of the product
 
 **Checks and messages** (`loader.log`):
 - At start: `Globe: map ... cameras +0x10/+0x230/+0x450 ...` (the resolved layout), `globe: on
-  (default globe, flat below height 400, a globe from 2500 or once the view reaches past the map's
-  edge, ...)`, `globe: Direct3D 11 device ..., constant buffer in slot b13`, `globe: background ...
+  (default globe, flat below height 400, a globe from 2500, the flat view kept on the planet, ...)`, `globe: Direct3D 11 device ..., constant buffer in slot b13`, `globe: background ...
   (1024x1024) in slot t20`, and one line per map shader patched (also `standardfuncsgfx.fxh`,
   `sky.shader`, `pdxwater.shader`).
 - Problems in the settings files: `globe: <mod>/<file> line 3: unknown key 'wobble'`; a background

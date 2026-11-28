@@ -19,6 +19,10 @@ A–F; NOTES.md has the findings and test results behind each.
   (space wording instead of the navy's), also the sea zone window's tooltips (terrain picture,
   dominance bar, the static ones of its .gui such as the bar's marker); 1 new anchor, 1 signature
   and 3 code shapes, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2.
+- **Globe: the same fold height everywhere.** While flat, the camera now stops where the view
+  reaches the planet's north or south edge, and the globe folds at `globe_height` wherever the camera
+  is (before, a view reaching past the edge folded it early, so at the top and bottom of the map you
+  could zoom out less far than in the middle).
 - **Engine:** one shared Localize key filter chain (`AddLocalizeKeyFilter`); `railway_queue`'s
   dismantle tooltip key swap now runs on it. 4 new signatures and 2 code
   shapes, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2; tested in game on 1.20.1 (the planets test's
