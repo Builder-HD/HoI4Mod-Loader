@@ -46,6 +46,7 @@ static Feature g_features[] = {
     {"large_map", Tier::Engine, &LargeMapInit, nullptr, false, 0},
     {"camera_range", Tier::Engine, &CameraRangeInit, "lifecycle", false, 0},
     {"ship_domains", Tier::Engine, &ShipDomainsInit, "lifecycle", false, 0},
+    {"terrain_speed", Tier::Engine, &TerrainSpeedInit, "lifecycle", false, 0},
 };
 static int g_presentToken = 0;
 

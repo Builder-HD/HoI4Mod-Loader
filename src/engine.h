@@ -339,7 +339,17 @@ struct ShipDomainHooks {
     const char* (*waterKey)(int domain, const char* key);
 };
 const void* RegionDominanceObject(int regionId);  // the region's CNavalRegionDominance, null if unresolved
-bool HookShipDomains(const ShipDomainHooks& hooks);  // init only: the deploy function and 5 commands
+bool HookShipDomains(const ShipDomainHooks& hooks);
+
+// --- Terrain speed (terrain_speed; engine_terrain_speed.cpp, NOTES.md U24) ----------------------
+struct TerrainSpeedHooks {
+    // A ship's speed factor in a terrain, 1/100000 (100000: unchanged), by its design's modules (module
+    // name and category tokens, `count` modules). Any thread the game's movement runs on.
+    int64_t (*factor)(const void* terrain, const int* moduleTokens, const int* categoryTokens, int count);
+};
+void ResolveTerrainSpeed();  // after ResolveTerrain
+bool HaveTerrainSpeed();
+bool HookTerrainSpeed(const TerrainSpeedHooks& hooks);  // init only: the deploy function and 5 commands
 void* ContinentByToken(int token);    // the continent entry of a name token, null if none (main thread)
 void* StateContinent(int stateId);  // the continent entry a state is on (as the continent trigger reads it)
 int ShipDesignDomain(const void* design);  // its archetype's domain (archetypeDomain), 0 without one
