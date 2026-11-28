@@ -19,6 +19,11 @@ A–F; NOTES.md has the findings and test results behind each.
   (space wording instead of the navy's), also the sea zone window's tooltips (terrain picture,
   dominance bar, the static ones of its .gui such as the bar's marker); 1 new anchor, 1 signature
   and 3 code shapes, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2.
+- **New feature `terrain_speed`** (engine tier; guard `hoi4_loader_feature_terrain_speed`; MODDING.md
+  "Ship speed by terrain and module", NOTES.md U24). Ships' travel speed in a terrain by their
+  designs' modules: `space_hyperlane = { naval_speed = -0.75 modules = { space_hyper_engine_light = 2.0 } }`
+  (a terrain's own `movement` for ships doesn't change travel speed). A fleet moves at its slowest
+  ship's. 1 new signature, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2; tested in game on 1.20.1.
 - **`ship_domains`: home bases.** A fleet of a domain keeps a base of its domain where the game
   picks one itself (an automated fleet's nearest base, a task force moved into another fleet): a
   space fleet given a patrol no longer gets a naval base on Earth ("No accessible regions"). 2 new

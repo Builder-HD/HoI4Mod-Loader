@@ -54,6 +54,7 @@ Current features:
 | `globe` | engine (needs `lifecycle`) | `hoi4_loader_plugin_globe` | the map as a planet when zoomed out, turned on by a mod's `common/hoi4_loader_globe/` file; `set_globe_view` (saved), `is_globe_view`; display only, DX11 only, see below |
 | `camera_range` | engine (needs `lifecycle`) | `hoi4_loader_plugin_camera_range` | a raised `NFrontend.CAMERA_MAX_HEIGHT` works: the map camera's far plane follows it, see below |
 | `ship_domains` | engine (needs `lifecycle`) | `hoi4_loader_plugin_ship_domains` | navies that never mix (e.g. ships in space beside the navy at sea): built ships go to bases and fleets of their own domain, commands that would mix them are refused, see below |
+| `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
 | `large_map` | engine | `hoi4_loader_plugin_large_map` | maps with more pixels than vanilla's (more than about 5632 x 2327): the engine's 50 MB map scratch buffer is sized to the map, see below |
 
 On an unknown build the file tier stays on, the engine tier is off, and `loader.log` lists the
@@ -172,6 +173,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `large_map` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_large_map.txt` |
 | `camera_range` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_camera_range.txt` |
 | `ship_domains` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_ship_domains.txt` |
+| `terrain_speed` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_terrain_speed.txt` |
 
 - **Combinations:** a block that combines features needs each feature's stub and guard, e.g.
   `air_superiority` inside `strategic_region` needs both `region_control` and `region_scope`.
@@ -2525,6 +2527,41 @@ reserve fleet, and "assign all task forces to the reserve fleet" is allowed, so 
 hold task forces of two domains. Nothing can form a fleet or task force out of them together.
 
 **Not yet:** the AI's own fleet organisation is not checked; allies' bases of a domain are not used.
+
+## Ship speed by terrain and module (`terrain_speed`)
+
+A terrain's own `units = { movement = ... }` for ships shows in its tooltip but does not change how
+fast a fleet travels. With the loader a mod can set ships' travel speed in a terrain, by the modules
+of each ship's design:
+
+```
+# common/hoi4_loader_terrain_speed/*.txt
+space_hyperlane = {                     # a terrain (common/terrain)
+    naval_speed = -0.75                 # every ship in a province of it: speed x (1 - 0.75)
+    modules = {                         # instead, a ship whose design has one of these
+        space_hyper_engine_light = 2.0  # a module or a module category: speed x 3
+        light_ship_engine = 0.2
+    }
+}
+```
+
+- **A ship's speed** in a province of the terrain is its own speed times (1 + the value): the highest
+  value of its design's listed modules (by name or category), else `naval_speed` (default 0). At
+  least 1% of its speed.
+- **A fleet** moves at its slowest ship's speed, as in the game: one ship without the module slows
+  the whole task force there. The game's own speed modifiers (doctrines, organisation, fuel, the
+  region's) still apply on top.
+- The terrain is the province the task force is in. Land units: not affected (their terrains'
+  `movement_cost` already works).
+- Same terrain in several files or mods: the module lists add up, the last `naval_speed` wins.
+- The ship stays its unit type: the module only changes its speed.
+
+`loader.log`: `terrain_speed: 1 terrain(s) from common/hoi4_loader_terrain_speed`, per game
+`terrain_speed: space_hyperlane: naval_speed -0.75, 3 module(s)`; an unknown terrain is logged and
+skipped. **Multiplayer:** computed from the game state on every machine in integer steps, so every
+machine moves the fleet alike. **Saves:** nothing of the loader's is saved. **Not yet:** the
+pathfinder still goes by distance (fleets don't prefer a fast lane on their own), and the arrival
+time the UI shows has not been compared.
 
 ## Large maps (`large_map`)
 

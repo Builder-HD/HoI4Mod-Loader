@@ -9200,3 +9200,38 @@ the Orbital Frigate in four times the time; outside lanes both as before.
 **The routing:** the pathfinder goes by distance, so fleets don't prefer a lane on their own (the
 player sends them along it with patrols in its zones). Making the pathfinder weigh the speed is a
 separate, bigger step; not planned.
+
+### U24.1: `terrain_speed` built (2026-11-29)
+
+**The speed** (1.20.1): `FUN_140c90120(out, task force, ship, stats, fleet, province, flag)`
+(`kSigNavalSpeed`; the stats' speed disp at +32 = 0x1a8, the task force's province disp at +0x38 =
+0x1f0): out = stats +0x1a8 (fixed point, 1/100000); the speed modifiers (modifier 0x29) of the ship
+or the task force, the province's strategic region bonus; with `flag` the organisation penalty;
+then out x max(0.1, 1 + modifiers). Callers: the task force's speed `FUN_140dd6b80` (a virtual:
+times `NAVAL_SPEED_MODIFIER`, found as the only reader of that define's global next to the task
+force code), `FUN_140dd8c30` (the UI's) and the stats refresh `FUN_140ddfea0`, which sets the task
+force's stats +0x1a8 to its slowest ship's speed (ship +0x80 stats, +0x228 speed).
+
+**A ship's design** (found with a debug dump in the hook, removed): the ship's equipment (+0x40) holds
+`{CEquipmentType*, id, amount}` entries at +8 / +0x14 and, at +0x20 / +0x2c, `{CEquipmentVariant*,
+amount}` (the list the stats rebuild `FUN_140c95520` reads through `FUN_141098fb0`). The variant's
+slots: +0xb8 / +0xc4, 16 bytes each with the `CEquipmentModule*` at +8 (as the sub-unit test reads
+them); a module's name token +8, its category token +0x40 (the game's own module test,
+`FUN_1415cd700`, compares both). The test frigate: `space_hyper_engine_light` (light_ship_engine),
+`ship_mine_layer_1`, `ship_light_battery_1`, `ship_fire_control_system_0`, `ship_torpedo_1`.
+
+**The hook:** after the game's own result, for a task force (its own stats): in the province's
+terrain, every ship's speed times its factor (`terrain_speed`'s answer for its design's module
+names and categories), the slowest of those over the stats' speed (the slowest unchanged) scales
+the result. A single ship (the `ship` argument): times its factor. Integer math (deterministic).
+Every object checked by its class (`CTaskForce`, `CShip`, `CEquipmentVariant`, `CEquipmentModule`).
+
+**In game (1.20.1, the race):** both fleets from Hyperlane 1's west end, a patrol each (my click
+gave Space Zone 26 this time, so both routed through Asteroid Belt 3): the Hyper Frigate left
+Hyperlane 1 within 16 hours (2 Jan 04:00 in Space Zone 24), the Orbital Frigate only between 6 and
+10 Jan: about the expected x12 (x3 against x0.25). Outside the lane both alike (Asteroid Belt 3 to
+Space Zone 26 in 8 to 9 days each). No error.log or loader.log errors. Checks: 213/213 signatures,
+109/109 shapes on 1.20.1, 1.20, 1.19.5, 1.19.4.2; smoke passed.
+
+**Not yet:** the arrival time the UI shows (the UI caller goes through the same function, so it
+should match; not compared), the pathfinder (by distance).
