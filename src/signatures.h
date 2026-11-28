@@ -1575,6 +1575,17 @@ CODE(kCodeProvinceTooltipStart, "48 8B C4 48 89 58 20 4C 89 40 18 48 89 50 10 55
 // out), call +82). Other tooltips (the zone's map icon) call the two with a zone's dominance as well.
 CODE(kCodeTooltipRegionDominance, "49 8B 9F ?? ?? ?? ?? B9 ?? ?? ?? ?? 41 B8 ?? ?? ?? ?? 83 B8 ?? ?? ?? ?? 00 44 0F 4F C1 4C 03 C0 48 8D 95 ?? ?? ?? ?? 48 8B CB E8 ?? ?? ?? ?? 90 48 8B D0 49 8B CE E8 ?? ?? ?? ?? 90 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 48 8B CB E8")
 static const size_t kCodeTooltipRegionDisp = 3, kCodeTooltipRegionDominanceCall = 42, kCodeTooltipRegionMinimumCall = 82;
+// The sea zone window's tooltips (CCountryNavalRegionView, an interface's slot 0: (view, element, out)):
+// its strategic region at view +0x1d58 (disp at +37), read first; every tooltip of the window (the
+// terrain picture, the dominance bar and its marker) is written inside it.
+SIG(kSigNavalRegionViewTooltip, "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 48 8D 6C 24 A9 48 81 EC B0 00 00 00 49 8B F8 48 8B D9 48 8B 89 ?? ?? ?? ?? 48 85 C9 0F 84 ?? ?? ?? ?? 48 3B 93")
+static const size_t kSigNavalRegionViewRegion = 37;
+// In it, the terrain picture's text written to the tooltip (an engine std::string): assign(out, text,
+// length) (FUN_14012b3c0; the call at +20). Static tooltips (pdx_tooltip in the window's .gui) are
+// left to the widget: the method returns 0 for them. An element's name: element +0x60 -> +0x28 (a
+// C string; seen in a debug build, checked against the .gui's names before it is trusted).
+CODE(kCodeNavalRegionViewAssign, "4C 8B 40 10 48 83 78 18 0F 76 03 48 8B 00 48 8B D0 48 8B CF E8")
+static const size_t kCodeNavalRegionViewAssignCall = 20;
 CODE(kCodeTheaterFleetCanExec, "83 79 28 00 7E ?? 83 79 44 00 75 ?? 83 79 5C 00 0F 95 C0 C3")
 // The list's naval base entries (in the builder): an entry made (the pool's count at +3; the size at
 // +14, operator new call +18, the constructor (entry, gui, window) call +44), filled with its base (the

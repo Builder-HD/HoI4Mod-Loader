@@ -7,10 +7,15 @@
 #include <windows.h>
 
 #include <atomic>
+#include <mutex>
+#include <string>
 #include <string.h>
+#include <utility>
+#include <vector>
 
 #include "engine.h"
 #include "loader.h"
+#include "script_tree.h"
 #include "signatures.h"
 
 namespace Engine {
@@ -465,6 +470,18 @@ uint32_t g_regionDominance = 0;  // CStrategicRegion -> its CNavalRegionDominanc
 uint8_t* g_regionText[2] = {nullptr, nullptr};  // a zone's dominance text, its minimum line
 RegionText_t g_regionTextOrig[2] = {nullptr, nullptr};
 RegionTooltip_t g_provinceTooltipOrig = nullptr;
+using ViewTooltip_t = uint64_t(__fastcall*)(void* view, void* element, void* out);
+uint8_t* g_viewTooltip = nullptr;
+ViewTooltip_t g_viewTooltipOrig = nullptr;
+uint32_t g_viewRegion = 0;  // the sea zone window -> its CStrategicRegion
+using Assign_t = void*(__fastcall*)(void* str, const char* text, size_t length);
+Assign_t g_assign = nullptr;  // the engine's std::string assign
+// The window's static tooltips (its .gui, as the game reads it): element name -> key.
+const wchar_t kZoneWindowGui[] = L"interface/naval_strategic_region_view.gui";
+std::mutex g_staticLock;
+std::vector<std::pair<std::string, std::string>> g_staticTips;
+// Per domain and key: the localised text of KEY_<domain> (null: none), read once.
+std::vector<std::pair<std::pair<int, std::string>, const EngineString*>> g_staticTexts;
 thread_local int t_waterDomain = 0;  // while a tooltip of a zone of a domain's waters is written
 
 int RegionDomainSafe(const void* regionOrDominance) {
@@ -481,6 +498,101 @@ uint64_t __fastcall HookProvinceTooltip(void* kind, void* out, void* region, uin
     t_waterDomain = g_off || !region ? 0 : RegionDomainSafe(region);
     uint64_t r = g_provinceTooltipOrig(kind, out, region, flag);
     t_waterDomain = saved;
+    return r;
+}
+
+// The sea zone window's tooltips: its region's domain while they are written.
+int ViewDomainSafe(void* view) {
+    __try {
+        void* region = Rd<void*>(view, g_viewRegion);
+        return region ? g_hooks.regionDomain(region) : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+void CollectStaticTips(const std::vector<ScriptTree::Node>& nodes, std::vector<std::pair<std::string, std::string>>* out) {
+    for (const ScriptTree::Node& n : nodes) {
+        if (!n.block) continue;
+        const ScriptTree::Node *name = nullptr, *tip = nullptr;
+        for (const ScriptTree::Node& c : n.children) {
+            if (c.block) continue;
+            if (ScriptTree::EqualsNoCase(c.key, "name")) name = &c;
+            else if (ScriptTree::EqualsNoCase(c.key, "pdx_tooltip")) tip = &c;
+        }
+        if (name && tip && !name->value.empty() && !tip->value.empty()) out->push_back({name->value, tip->value});
+        CollectStaticTips(n.children, out);
+    }
+}
+
+// Observes the window's .gui (each copy the game reads; the last one is the one in use).
+std::string ReadZoneWindowGui(const std::string& original) {
+    std::vector<ScriptTree::Node> nodes;
+    std::string error;
+    int line = 0;
+    std::vector<std::pair<std::string, std::string>> tips;
+    if (ScriptTree::Parse(original, &nodes, &error, &line)) CollectStaticTips(nodes, &tips);
+    std::lock_guard<std::mutex> lock(g_staticLock);
+    g_staticTips.swap(tips);
+    return "";
+}
+
+// An element's name (element +0x60 -> +0x28), copied; false if unreadable.
+bool ElementName(void* element, char* out, size_t cap) {
+    __try {
+        void* type = Rd<void*>(element, 0x60);
+        const char* name = type ? Rd<const char*>(type, 0x28) : nullptr;
+        if (!name) return false;
+        size_t i = 0;
+        for (; i + 1 < cap && name[i]; ++i) out[i] = name[i];
+        out[i] = 0;
+        return i > 0 && i + 1 < cap;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The static tooltip key of an element of the window (by its name in the .gui), empty if none.
+std::string StaticKey(void* element) {
+    char name[128];
+    if (!ElementName(element, name, sizeof(name))) return std::string();
+    std::lock_guard<std::mutex> lock(g_staticLock);
+    for (const auto& t : g_staticTips)
+        if (t.first == name) return t.second;
+    return std::string();
+}
+
+// A domain's text for a static tooltip key (KEY_<domain>), null if the mod defines none.
+const EngineString* StaticText(int domain, const char* key) {
+    {
+        std::lock_guard<std::mutex> lock(g_staticLock);
+        for (const auto& x : g_staticTexts)
+            if (x.first.first == domain && x.first.second == key) return x.second;
+    }
+    const char* alt = g_hooks.waterKey(domain, key);
+    const EngineString* text = alt ? LocalizeKey(alt) : nullptr;  // read once, kept (LocalizeKey's own rule)
+    std::lock_guard<std::mutex> lock(g_staticLock);
+    g_staticTexts.push_back({{domain, key}, text});
+    return text;
+}
+
+uint64_t __fastcall HookViewTooltip(void* view, void* element, void* out) {
+    int saved = t_waterDomain, d = 0;
+    if (!g_off && view) {
+        d = ViewDomainSafe(view);
+        if (d > 0) t_waterDomain = d;
+    }
+    uint64_t r = g_viewTooltipOrig(view, element, out);
+    t_waterDomain = saved;
+    // A static tooltip (the window leaves it to the widget): the domain's own text if the mod has one.
+    if (d > 0 && !(r & 0xff) && g_assign && element && out) {
+        std::string key = StaticKey(element);
+        const EngineString* text = key.empty() ? nullptr : StaticText(d, key.c_str());
+        if (text) {
+            g_assign(out, text->c_str(), (size_t)text->size);
+            return (r & ~(uint64_t)0xff) | 1;
+        }
+    }
     return r;
 }
 
@@ -907,6 +1019,22 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
                 Log("ship_domains: a sea zone's dominance lines could not be hooked; they keep the game's text over other tooltips");
             } else {
                 g_regionDominance = disp, g_regionText[0] = text, g_regionText[1] = minimum;
+            }
+            // The sea zone window's own tooltips (optional).
+            uint8_t* view = SigFindUnique("naval_region_view_tooltip", kSigNavalRegionViewTooltip);
+            uint32_t vdisp = view ? Rd<uint32_t>(view, kSigNavalRegionViewRegion) : 0;
+            if (!view || vdisp < 0x100 || vdisp > 0x10000) {
+                Log("ship_domains: the sea zone window's tooltips are not as analysed; they keep the game's text");
+            } else if (!HookQueue(view, (void*)&HookViewTooltip, (void**)&g_viewTooltipOrig, "ship_domains_zone_window_tooltip")) {
+                Log("ship_domains: the sea zone window's tooltips could not be hooked; they keep the game's text");
+            } else {
+                g_viewTooltip = view, g_viewRegion = vdisp;
+                // Its static tooltips too (optional: without them the widget's text stays).
+                uint8_t* as = SigFindIn(view, 0x200, kCodeNavalRegionViewAssign);
+                if (as && register_file_patch(kZoneWindowGui, &ReadZoneWindowGui))
+                    g_assign = (Assign_t)SigFollowRel32(as + kCodeNavalRegionViewAssignCall);
+                else
+                    Log("ship_domains: the sea zone window's static tooltips keep the game's text");
             }
         }
     }

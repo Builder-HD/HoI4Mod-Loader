@@ -1104,7 +1104,13 @@ def check_ship_domains(img, codes, text_va, text):
     tok = bool(tstart) and find_in(img, tstart, 0x20, codes['kCodeProvinceTooltipStart']) == tstart
     rd = find_in(img, tstart, 0x4000, codes['kCodeTooltipRegionDominance']) if tok else None
     tok = tok and bool(rd) and 0x10 <= u32(rd + 3) <= 0x1000 and rel32(img, rd + 42) != rel32(img, rd + 82)
-    return [('kAnchorProvinceTooltipConvoy / kCodeProvinceTooltipStart / kCodeTooltipRegionDominance (the province tooltip)', tok, hex(tstart) if tstart else 'missing'),
+    # The sea zone window's tooltip method (kSigNavalRegionViewTooltip, checked as a signature): its
+    # string assign call within its first 0x200 bytes.
+    vsig = dict(cs.load_signatures(pathlib.Path(__file__).parent.parent / 'src' / 'signatures.h')[0]).get('kSigNavalRegionViewTooltip')
+    vm = cs.compile_pattern(vsig).search(text) if vsig else None
+    vva = text_va + vm.start() if vm else None
+    tok = tok and bool(vva) and bool(find_in(img, vva, 0x200, codes['kCodeNavalRegionViewAssign']))
+    return [('kAnchorProvinceTooltipConvoy / kCodeProvinceTooltipStart / kCodeTooltipRegionDominance / kCodeNavalRegionViewAssign (the sea zone tooltips)', tok, hex(tstart) if tstart else 'missing'),
             ('kSigShipDeployBranch / kCodeShipDefaultBase / kSigShipBaseByProvince / kSigShipBaseAccess / kSigShipDeployList (deploy starts %s, stockpile +0x%x)' % (hex(start) if start else '?', disp),
              ok, hex(br)),
             ('kCodeContinentRead (continent +0x%x)' % cont, bool(read) and 0x40 <= cont < 0x1000, hex(read) if read else 'missing'),
