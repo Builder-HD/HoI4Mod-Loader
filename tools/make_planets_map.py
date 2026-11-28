@@ -457,6 +457,22 @@ def write_space_content(out, game, sp, tags, loc):
         loc.append(' space_hyper_engine_%s_desc:0 "Lets the ship race through hyperlanes."' % h)
     mods.append("}")
     write_text(os.path.join(out, "common", "units", "equipment", "modules", "hoi4_loader_space_modules.txt"), "\n".join(mods) + "\n")
+    # The hyper engines' speed in the hyperlanes (hoi4_loader's terrain_speed): a ship with one three
+    # times as fast, any other at a quarter; a fleet at its slowest ship's.
+    write_text(os.path.join(out, "common", "hoi4_loader_terrain_speed", "hoi4_loader_space_speed.txt"),
+               "# Ships' speed in the hyperlanes (hoi4_loader terrain_speed, MODDING.md).
+"
+               "space_hyperlane = {
+	naval_speed = -0.75
+	modules = {
+"
+               "		space_hyper_engine_light = 2.0
+		space_hyper_engine_cruiser = 2.0
+		space_hyper_engine_heavy = 2.0
+"
+               "	}
+}
+")
     write_text(os.path.join(out, "common", "technologies", "hoi4_loader_space_technologies.txt"),
                "technologies = {\n\tspace_hyper_drive = {\n\t\tenable_equipment_modules = {\n"
                "\t\t\tspace_hyper_engine_light\n\t\t\tspace_hyper_engine_cruiser\n\t\t\tspace_hyper_engine_heavy\n\t\t}\n"
