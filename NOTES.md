@@ -8971,3 +8971,32 @@ before); movement through the belt (the terrain's own effect).
 
 **Seen on the way (not changed):** on a planet's globe in the naval map mode, the sea names near the
 north pole are drawn torn (their letters stretched round the pole's hole).
+
+## U21: the sea zone window's tooltips over space (2026-11-28)
+
+Owner's screenshots: with a space zone selected, the window's terrain picture said "This seazone
+requires at least 150 Naval Dominance" and the marker on its dominance bar "Naval Dominance: We
+require a control ratio of 60%...". Neither was in U20's context.
+
+- **The window's tooltip method** (`CCountryNavalRegionView`, slot 0 of a secondary vtable, so no
+  RTTI lookup: `kSigNavalRegionViewTooltip`, unique on all four builds, `FUN_1417d14d0(view,
+  element, out)` on 1.20): its region at view +0x1d58 (the `CStrategicRegion`; +0xe8 its dominance,
+  as before). The picture calls `FUN_1414dcff0` (the second user of
+  `MINIMUM_SEAZONE_DOMINANCE_NEEDED`). Hooked: the region's domain is the thread's context while it runs.
+- **Static tooltips** (`pdx_tooltip` in the .gui) are not localised through `kSigLocalize` (a debug
+  build saw no call for the marker's key, nor through its formatter `FUN_1422b1b20`, which only
+  Localize calls). The window's method is called for the marker too and returns 0 ("the widget's
+  own text"). So: the .gui is observed as the game reads it (a file patch that returns nothing:
+  element name -> key), an element's name is element +0x60 -> +0x28 (a `CIcon`'s; found by a debug
+  scan for `dominance_marker`, trusted only when it is one of the .gui's names), and for a 0 the
+  loader writes the domain's text (`KEY_<domain>` through Localize, read once and kept) with the
+  engine's own string assign (`FUN_14012b3c0(out, text, length)`, the call the picture's text uses,
+  `kCodeNavalRegionViewAssign`) and returns 1. Keys without `_<domain>` keep the widget's text.
+- **Test mod:** `NAVAL_CONTROL_RATIO_MARKER_TOOLTIP_space` "Space Dominance: We need a control ratio
+  of 60% or more to count a space zone as fully under friendly control."
+
+**In game (1.20.1):** Asteroid Belt 1's picture: "This space zone needs at least 150 Space
+Dominance..."; its marker and Space Zone 13's: the space text; the close button: vanilla's "Close";
+the Tyrrhenian Sea on Earth A: vanilla's "Ocean / This seazone requires at least 375 Naval
+Dominance" and "Naval Dominance: We require...". Checks: 210/210 signatures, 109/109 shapes on four
+builds; smoke passed.

@@ -2480,8 +2480,11 @@ space = {
   (logged). An archetype can be in one domain only. At most 15 domains.
 - Same name in several files or mods: the lists add up.
 - **Its waters' text:** the map's tooltips of a sea zone whose provinces have one of the domain's
-  `terrains` (its strategic region's tooltip zoomed in, and the zone's dominance tooltip zoomed out)
-  read every localisation key `K` as `K_<domain>` when the mod defines that key, e.g.
+  `terrains` (its strategic region's tooltip zoomed in, the zone's dominance tooltip zoomed out, and
+  the sea zone window's tooltips: its terrain picture, its dominance bar, and its static tooltips
+  from `interface/naval_strategic_region_view.gui` such as the bar's marker,
+  `NAVAL_CONTROL_RATIO_MARKER_TOOLTIP`) read every localisation key `K` as `K_<domain>` when the
+  mod defines that key, e.g.
   `MINIMUM_SEAZONE_DOMINANCE_NEEDED_space`, `NAVAL_DOMINANCE_CONTESTED_space`,
   `NAVAL_DOMINANCE_CURRENT_VALUE_space`, `NAVAL_DOMINANCE_BASE_space`, `SEAZONE_MINIMUM_DOMINANCE_space`,
   `CONVOY_DOMINANCE_COST_REDUCTION_EXPLANATION_space` (same `$...$` placeholders as the game's). Keys
