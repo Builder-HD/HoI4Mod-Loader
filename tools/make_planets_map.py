@@ -561,6 +561,8 @@ def write_space_domain(out, loc):
         ' SEAZONE_MINIMUM_DOMINANCE_space:0 "Minimum \u00a3naval_dominance_texticon\u00a3 for space control: $VALUE|H0$"',
         ' CONVOY_DOMINANCE_COST_REDUCTION_EXPLANATION_space:0 "\u00a3naval_dominance_texticon\u00a3 \u00a7YSpace Dominance\u00a7! '
         'keeps the routes between the worlds open. \\n"',
+        ' NAVAL_CONTROL_RATIO_MARKER_TOOLTIP_space:0 "\u00a7HSpace Dominance\u00a7!\\nWe need a control ratio of \u00a7Y60%\u00a7! '
+        'or more to count a space zone as fully under friendly control."',
     ])
 
 
