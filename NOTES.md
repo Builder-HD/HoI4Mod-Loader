@@ -9159,3 +9159,44 @@ shortest way): the pathfinder goes by distance.
 **Next (needs approval):** a loader feature for fleet travel speed by terrain and unit type, e.g. the
 terrain's per-unit `movement` applied to the fleet's speed in that province (general: it would also
 make vanilla's fjord penalties slow battleships). Needs the naval movement code first (not looked at).
+
+## U24: plan, fleet speed by terrain and module (`terrain_speed`, 2026-11-28, waiting for approval)
+
+Owner: "space cruisers etc. should still be space cruisers not really hyper cruisers". So no hyper
+twins (removed from the generator: a ship with the hyper engine stays its unit type), and U23.2
+showed a terrain's per-unit `movement` does not change travel speed anyway. The speed has to come
+from the loader, keyed by **module**, not unit type.
+
+**What a mod writes** (general, not space-specific):
+
+```
+# common/hoi4_loader_terrain_speed/*.txt
+space_hyperlane = {                  # a terrain (common/terrain)
+    naval_speed = -0.75              # every ship in a province of this terrain: speed x (1 - 0.75)
+    modules = {                      # instead, for a ship whose design has one of these modules
+        space_hyper_engine_light = 2.0       # speed x 3
+        space_hyper_engine_cruiser = 2.0
+        space_hyper_engine_heavy = 2.0
+    }
+}
+```
+
+- A ship's speed in a province of the terrain is its own speed times (1 + the value); with several
+  listed modules the highest value. A fleet moves at its slowest ship's speed (the game's rule), so
+  one ship without a hyper engine slows the whole fleet in the lane, as wanted.
+- Land units: not part of this (`movement_cost` already exists for them).
+- Later, if wanted: combat values per module in a terrain the same way.
+
+**What has to be found first (RE):** where the game turns a task force's speed into progress along
+its path (per hour; the province it is in or entering), and where the arrival time shown in the UI
+comes from (it should match). Both hooked so the factor applies to the ship's or task force's speed
+in that province's terrain; deterministic (the same on every machine, multiplayer-safe), checked
+on 1.20.1, 1.20, 1.19.5 and 1.19.4.2, fail-safe (off when not found).
+
+**Test:** the planets test's hyperlane race (a Hyper Frigate and an Orbital Frigate from the lane's
+west end to Hyperlane 3): with the feature, the Hyper Frigate there in about a third of the time,
+the Orbital Frigate in four times the time; outside lanes both as before.
+
+**The routing:** the pathfinder goes by distance, so fleets don't prefer a lane on their own (the
+player sends them along it with patrols in its zones). Making the pathfinder weigh the speed is a
+separate, bigger step; not planned.
