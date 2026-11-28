@@ -6,11 +6,13 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+## 0.7.2-beta (2026-11-28), script version 3
+
 - **Game 1.20.1** (`v1.20.1.0.0fd1`, Steam update of 2026-11-26) is listed in `loader_config.ini`.
   A data-only hotfix: the code section is identical to 1.20, so every signature and anchor
   (185/185) and every code shape (97/97) matches at the same address as on 1.20 (checked offline on
-  a copy). The vanilla files the loader patches are unchanged. No code changes. Not yet tested in
-  game on this build.
+  a copy). The vanilla files the loader patches are unchanged. No code changes. Tested in game on
+  1.20.1 (2026-11-28, with `send_home` and `division_pathing`: every self-check passed, no errors).
 - **Railway UI opt-in** (`railway_queue`; NOTES.md H8). The loader now leaves the railway UI
   vanilla until a mod sets the global flag `hoi4_loader_railway_dismantling`: without it there is
   no Alt+Shift dismantling on the railway map, no green marker on railway build entries, no badge
@@ -29,16 +31,21 @@ A–F; NOTES.md has the findings and test results behind each.
   at sea, in a border war, volunteers and ones already at home stay. The loader calls the game's
   own volunteer transfer and only changes its days and arrival province, so nothing of the loader
   is saved: a save loaded without the loader still brings them home. New code shapes checked
-  offline on 1.20 and 1.19.5 (the same shapes on both); older builds unchecked. Not yet tested in
-  game or in multiplayer.
+  offline on 1.20.1, 1.20, 1.19.5 and 1.19.4.2 (signatures and anchors 186/186, code shapes
+  105/105). Tested in game on 1.20.1 (2026-11-28, Germany 1936): Army A walked into Austria with
+  military access, `send_divisions_home = { from = AUS days = 5 state = 55 }` took its 6 divisions
+  off the map and they came back as the same army under the same general. Not yet tested in
+  multiplayer.
 - **New feature `division_pathing`** (engine tier; guard `hoi4_loader_feature_division_pathing`;
   NOTES.md Part W, MODDING.md "Division routes and travel time"). Division-scope triggers on the
   game's own route search, the one move orders use: `has_path_home = yes/no` (a land route home:
   `no` = stranded), `has_land_path = <province>`, `needs_naval_transport = home / <province>` and
   `travel_time` (days, as the unit tooltip's arrival time; `travel_time = { province = <id>
   naval = no days < 10 }`). "Home" is the country's capital (allies' territory does not count
-  yet). Read only, no cache, nothing hooked. Code shapes checked offline on 1.20 and 1.19.5. Not
-  yet tested in game (cost not measured) or in multiplayer.
+  yet). Read only, no cache, nothing hooked. Checked offline on 1.20.1, 1.20, 1.19.5 and 1.19.4.2.
+  Tested in game on 1.20.1 (2026-11-28): over Germany's 42 divisions with Army A in Austria, 6 not
+  in friendly territory, 0 without a path home, 36 home within 10 days, 0 home only by sea. Cost
+  not measured; not yet tested in multiplayer.
 - **`send_home` / `send_divisions_home`: `days` may be a variable** (`days = ROOT.my_days`), read
   by the game's own variable reader and evaluated in the effect's scope. **`send_home = {
   travel_time = yes }`** keeps the division away for its travel time home from `division_pathing`
@@ -47,7 +54,7 @@ A–F; NOTES.md has the findings and test results behind each.
 - **`division_pathing`: `in_friendly_territory = yes/no`** (division scope): the division stands in
   a land province controlled by its country or an ally, by the game's own friendly test (the same
   faction, or a subject or overlord either way; the one naval control uses). Cheap, no route
-  search. Not yet tested in game.
+  search. Tested in game on 1.20.1 (the count above).
 
 ## 0.7.1-beta (2026-11-23), script version 3
 
