@@ -9112,3 +9112,50 @@ switch sub-unit); the designer showing the role; the AI building hyper designs.
 corridor of zones between the planets, the hyper engine module (and a technology or decision to
 unlock it), a twin per space unit (`space_a_*_hyper.txt`), lane effects (twins much faster, plain
 ships much slower), and test decisions.
+
+### U23.2: the generator, and the race (2026-11-28)
+
+**Generator** (`tools/make_planets_map.py`): a hyperlane between each two neighbouring planets (the
+row of cells through the holes' middles, from beside one hole to beside the next, through the belt;
+zones of their own, "Hyperlane N", terrain `space_hyperlane`), three hyper engines
+(`space_hyper_engine_light/cruiser/heavy`, one per hull's engine category), the technology
+`space_hyper_drive` (given to both test countries), a hyper twin per space unit
+(`space_a_<unit>_hyper.txt`: `need_equipment` + the plain unit's `need_equipment_modules` + an `any`
+group of the hyper engines), "Hyper Frigate/Cruiser/Battleship" designs, a "Hyper Squadron" of two
+Hyper Frigates at each dock, lane effects (twins movement +2.0, plain -0.75 with -0.25 attack and
+defence; the belt's -0.3 for twins too), the space domain's waters + `space_hyperlane`, and the test
+decisions "build a hyper frigate", "count hyper ships", "hyperlane race". The space hulls' `naval_range`
+is ten times vanilla's: a 96-pixel cell is about 680 km, so vanilla's 2000 km reached about three
+cells and a spaceship's patrol anywhere farther was "No accessible regions".
+
+**Found: space fleets got a naval base on Earth.** Given a patrol, a space fleet's home base became
+Rotterdam (22911, an Earth sea base), then "No accessible regions"; nothing was refused (no command:
+the game's own logic). Two places, both hooked:
+- `FUN_140dd3090(task force)` (`kSigShipNearestBase`): the nearest base a task force may use (the
+  base manager's list, which holds no dock, and "may use", which never passes one). For a task force
+  of a domain: a base of its domain stays, else the domain's best base (`BestBaseForTag`, the tag at
+  task force +0x1d8, the disp at +20); the province object through the game's own provider (game
+  state +8, slot 1, as the function returns it).
+- `FUN_140dc38b0(fleet, CProvince*, flag)` (`kSigFleetSetHomeBase`; stores at fleet +0xd8, checked):
+  every home base set ends here (`FUN_140dbaa80`, a task force put into a fleet, calls it). For a
+  fleet of one domain the same rule. In game: `a fleet's home base: 26889 (a base of its domain)
+  instead of 22911` (PLB's AI), and both space fleets kept "Spaceport Dock 1" with their patrols.
+
+**In game (1.20.1):** "count hyper ships" sees 2 Hyper Destroyers (the Hyper Squadron, from
+history) and 3 Space Destroyers. No error.log lines (only "Found no grid box for tech
+space_hyper_drive": the technology has no place in the tech tree view).
+
+**The race:** one Hyper Frigate and one Orbital Frigate, each its own fleet, placed at the first
+lane's west end (`PLA_lane_test`), both given a patrol in Hyperlane 3: **the same speed** (Hyperlane 1
+until 4 Jan, Hyperlane 2 on 7 and 11 Jan, Hyperlane 3 by 14 Jan, every snapshot alike). So a
+terrain's per-unit `movement` does not change a fleet's travel speed (it is a combat or display
+modifier for ships; vanilla's fjords "movement -20%" for battleships likewise). The unit type switch
+and the per-terrain unit modifiers work as data; **travel speed per unit type in a terrain does not**.
+
+Earlier, from the dock, both the First Space Fleet and the Hyper Squadron went to Hyperlane 3
+through deep space and Asteroid Belt 2 (the dock is at the hole's corner; the lane row is not the
+shortest way): the pathfinder goes by distance.
+
+**Next (needs approval):** a loader feature for fleet travel speed by terrain and unit type, e.g. the
+terrain's per-unit `movement` applied to the fleet's speed in that province (general: it would also
+make vanilla's fjord penalties slow battleships). Needs the naval movement code first (not looked at).

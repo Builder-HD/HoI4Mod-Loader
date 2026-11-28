@@ -19,6 +19,10 @@ A–F; NOTES.md has the findings and test results behind each.
   (space wording instead of the navy's), also the sea zone window's tooltips (terrain picture,
   dominance bar, the static ones of its .gui such as the bar's marker); 1 new anchor, 1 signature
   and 3 code shapes, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2.
+- **`ship_domains`: home bases.** A fleet of a domain keeps a base of its domain where the game
+  picks one itself (an automated fleet's nearest base, a task force moved into another fleet): a
+  space fleet given a patrol no longer gets a naval base on Earth ("No accessible regions"). 2 new
+  signatures, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2.
 - **Globe: the same fold height everywhere.** While flat, the camera now stops where the view
   reaches the planet's north or south edge, and the globe folds at `globe_height` wherever the camera
   is (before, a view reaching past the edge folded it early, so at the top and bottom of the map you

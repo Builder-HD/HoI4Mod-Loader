@@ -2474,6 +2474,9 @@ space = {
   allowed: the delivery picks a base.
 - **The "Deploy target" list** of a naval line shows only fleets and naval bases of the line's domain,
   and for a domain also its bases the country controls (UI only; choosing one works).
+- **Home bases:** a fleet of a domain keeps a base of its domain. Where the game picks a base itself
+  (the nearest base of an automated fleet, a task force put into another fleet, the reserve fleet's
+  moves), a base of another domain becomes the best base of the fleet's own.
 - **Domains of things:** a ship's by its hull's archetype, a task force's by its ships, a fleet's by
   its task forces (an empty one by its home base), a naval base's by its state's continent.
 - Archetypes are archetypes (`is_archetype = yes`): listing an equipment type takes its archetype
