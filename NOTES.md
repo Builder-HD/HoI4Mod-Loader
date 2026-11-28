@@ -9076,3 +9076,39 @@ can be limited per country, not per ship).
 
 **Order:** 1. the in-game test of option A with hand-written test data; 2. if it works, the
 generator writes it (no loader change); if not, the RE for option B and a plan for it.
+
+### U23.1: option A tested in game (2026-11-28)
+
+Hand-written test data in the generated planets mod (not in the repo; the next generator run
+replaces it): a module `space_hyper_engine` (category `light_ship_engine`), a sub-unit
+`space_destroyer_hyper` (Hyper Destroyer), a terrain effect for it in `space_asteroids`, decisions
+that build a "Hyper Frigate" (an Orbital Frigate with the hyper engine) and count the sub-units with
+`has_navy_size = { unit = ... }`.
+
+- **`add_equipment_type = hyper_drive` does not work:** "incorrect type category: hyper_drive" in
+  error.log. The equipment types are a fixed engine list (`EQUIPMENT_CAPITAL_SHIP`, `_SCREEN`,
+  `_CARRIER`, ... about 40); a mod can't add one.
+- **`need_equipment_modules` does** (vanilla's way for battlecruisers: `need_equipment = {
+  ship_hull_heavy = 1 }` and `need_equipment_modules = { any = { ship_armor_bc_1 = 1 ... } }`). The
+  sub-unit chooser (`FUN_140c389d0(design, the country's sub-unit list)`, 1.20) returns the **first**
+  unlocked sub-unit whose test passes (`FUN_1410a44f0`: one `need_equipment` entry matching the
+  design's type, the design's type bits meeting the sub-unit's, every `need_equipment_modules`
+  group satisfied). `priority` is not the order: the list is in file load order (alphabetical), as
+  vanilla's `battle_cruiser.txt` before `battleship.txt`.
+- First run (twin in `zz_hl_hyper_test_units.txt`, after `space_destroyer.txt`): the Hyper Frigate
+  became a `space_destroyer` (count 4, no twin). Renamed to `space_a_destroyer_hyper.txt` (before
+  it): **the Hyper Frigate is a `space_destroyer_hyper`**, the three Orbital Frigates stay
+  `space_destroyer`.
+- **The terrain:** Asteroid Belt 1's tooltip lists "Hyper Destroyer: Movement +50%" beside the plain
+  space units' -30%. No error.log lines for the test data.
+
+**So option A works as data**, with two rules for the generator: the twins' files must sort before
+the plain units' files, and the twin uses `need_equipment` + `need_equipment_modules` (not `need`).
+**Still to check:** a fleet's real speed in the lane (terrain movement for ships is vanilla's own,
+as fjords slow battleships); refit of an existing design to the hyper engine (the ship should
+switch sub-unit); the designer showing the role; the AI building hyper designs.
+
+**Next (for approval):** the generator writes it: a `space_hyperlane` terrain and a hyperlane
+corridor of zones between the planets, the hyper engine module (and a technology or decision to
+unlock it), a twin per space unit (`space_a_*_hyper.txt`), lane effects (twins much faster, plain
+ships much slower), and test decisions.
