@@ -9471,3 +9471,81 @@ in space; low over space near Earth, moving a little over its disc dropped into 
 
 **Not seen in game:** the jumps themselves (the owner's test: double-clicking a ship in the dock, a
 wing or a fleet in space).
+
+## U26: the space map mode (plan, 2026-11-29)
+
+Owner: "it should be practically the same to the navy map mode, theaters, reserve pool etc. etc. but
+it should also color planets with space docks owned by us or allies, lanes should be highlighted,
+asteroid fields should be like striped orange, and everything the navy map mode has." Space wording
+in its UI (Space Theater, Space Reserve, ...). It also settles the mixed reserve fleets (U17: a
+theater's reserve fleet may hold both navies; left until now on purpose).
+
+### U26.1: what the game gives
+
+- The naval map mode is hard-coded (`CMapModeDispatcher`, `CMapModeWithButton`): sea zone colours by
+  dominance, missions, the theaters' outliner. Vanilla's scripted map modes (common/map_modes) only
+  colour countries and states by triggers: no sea zones, no theaters. So the space mode is **the naval
+  map mode with a space switch**, not a new mode from scratch: everything the navy mode has comes
+  from the game, the loader filters it to one domain and adds its own layers.
+- Theaters: `CNavyTheaterGroup` (fleets, a reserve fleet), the outliner rows (`CNavyTheaterGroupItem`,
+  `CNavyTheaterFleetRowItem`, `CNavyTheaterReserveFleetRowItem`, `CNewTheaterGroupItem`), commands
+  `CSetNavyTheaterGroupForCommand` (guarded since U17), `CSetAsReserveFleetCommand`,
+  `CAssignToTheaterGroupCommand`, `CDisbandTheaterGroupCommand`, `CReorderNavyTheaterGroupCommand`.
+- Known gap (MODDING, space map): the naval map mode's sea colours don't show over the space map yet
+  (the game's water carries them and is hidden while the map is bent).
+- The loader already has: domains of ships, fleets and zones (`ship_domains`), the zones' space
+  wording (`waterKey`), stripes and fills per province set (`attention_area`, M9), the planets'
+  discs drawn by the loader (globe).
+
+### U26.2: the shape
+
+- **One more map mode button, "Space"**, beside the naval one. Space mode = the naval map mode for the
+  domain's ships and waters: its theaters, fleets, missions and zone colours, only of the domain; the
+  naval mode then shows only the navy's (its theaters, its zones). A general building block: a mode
+  per domain, named and styled by data (below), nothing space-specific in the loader.
+- **Theaters per domain:** a theater holds fleets of one domain; its reserve fleet too. New ships go
+  to the reserve of a theater of their domain (one is made when there is none, as the game makes the
+  first navy theater: "Space Theater 1"). Assigning a fleet to a theater or to its reserve is refused
+  across domains (as the other ship_domains commands). This is what fixes the mixed reserves.
+- **The outliner and the Navy Overview:** in space mode they list the domain's theaters and fleets
+  (their rows of the other domain hidden, or not built), in naval mode the navy's.
+- **Layers of the space mode** (data, the mode's file): planets with a dock of the player (one colour)
+  or an ally (another) tinted on the space map, their discs drawn so by the loader; zones of a terrain
+  filled or striped in a colour (the test: `space_hyperlane` lit, `space_asteroids` orange stripes).
+- **Wording:** keys read as `KEY_<domain>` while the mode is on (the waterKey way): theater and
+  reserve names, the overview's titles, the mode's button and tooltip.
+- **Settings (draft):** `common/hoi4_loader_ship_domains/*.txt`, in a domain's block:
+
+      map_mode = {
+          name = MAPMODE_SPACE           # its button's name and tooltip keys
+          icon = GFX_mapmode_space       # selected / deselected sprites
+          own_dock_planet = { 0.2 0.8 0.3 }    # a planet with a dock of the player
+          ally_dock_planet = { 0.2 0.5 1.0 }   # ... of an ally
+          terrains = {
+              space_hyperlane = { fill = { 0.3 0.7 1.0 0.5 } }
+              space_asteroids = { stripes = { 1.0 0.55 0.1 } }
+          }
+      }
+
+### U26.3: steps (each its own commits; the owner tests after each)
+
+1. **The naval map mode's colours over the space map.** First, because the space mode is that mode:
+   find where the zone colours are drawn (the water's pass) and draw them over space (bent map). Pure
+   rendering; no gameplay.
+2. **Theaters per domain** (`ship_domains`): delivery to a theater of the ships' domain (a new one when
+   none), the reserve and theater commands guarded. Gameplay; checked by the logs and the outliner.
+3. **The space mode:** its button (a copy of the naval one in the map mode bar, a loader-made mode
+   that turns the naval mode on with the domain set), the outliner and Navy Overview filtered by it,
+   the naval mode filtered to the navy.
+4. **Its layers:** dock planets tinted, terrain fills and stripes, from the data above.
+5. **Wording**, and the planets test's data (the mode's block, icons, keys).
+
+### U26.4: questions for the owner
+
+- Over the space map, should the game switch to the space mode by itself (and back to the naval mode
+  over a planet when the naval mode was on), or only by the button?
+- A spaceship's first theater: made by the loader when the first spaceship is built ("Space Theater
+  1"), as the game does for the navy, or left to the player?
+- In space mode, should the planets' own zones (seas on Earth) be greyed, or the mode only shows
+  space (the camera over the space map)?
+- Dock colours: own green, ally blue as drafted?
