@@ -1634,6 +1634,25 @@ static const size_t kSigQuickDeployEntryBase = 32, kSigQuickDeployEntryType = 48
 // button enabled or disabled.
 SIG(kSigQuickDeployButtonUpdate, "48 89 5C 24 08 57 48 83 EC 20 48 8B D9 48 83 C1 30 E8 ?? ?? ?? ?? 48 8B 53 28 48 8B F8 48 8B 4B 20 E8 ?? ?? ?? ?? 48 8B 17 48 8B CF 84 C0 74 11")
 static const size_t kSigQuickDeployButtonBase = 25, kSigQuickDeployButtonType = 32, kSigQuickDeployButtonFits = 33;
+// A fleet without a theater into the country's first one (FUN_1415b6f60(manager, fleet), 1.20.1; none:
+// one made, FUN_1415b71f0(manager)): the theaters' count at +disp8 (+8), their list at +disp8 (+39);
+// the make call at +15, the add (FUN_141659450(theater, fleet)) jumped to at +31 and +54.
+SIG(kSigTheaterDefault, "40 53 48 83 EC 20 83 79 ?? 00 48 8B DA 75 15 E8 ?? ?? ?? ?? 48 8B D3 48 8B C8 48 83 C4 20 5B E9 ?? ?? ?? ?? 48 8B 41 ?? 48 8B D3 48 8B 00 48 8B C8 48 83 C4 20 5B E9")
+static const size_t kSigTheaterDefaultCount = 8, kSigTheaterDefaultData = 39, kSigTheaterDefaultNew = 15,
+                    kSigTheaterDefaultAdd = 31, kSigTheaterDefaultAdd2 = 54;
+// The add: the fleet's theater (call +19: `mov rax, [rcx+disp32]; ret`), then the theater's fleets
+// (count +disp8 at +45, list +disp8 at +53).
+CODE(kCodeTheaterAdd, "48 89 5C 24 18 55 48 83 EC 20 48 8B E9 48 8B DA 48 8B CA E8 ?? ?? ?? ?? 4C 8B C0 48 85 C0 0F 84 ?? ?? ?? ?? 33 D2 48 3B C5 74 ?? 8B 48 ?? 85 C9 7E ?? 48 8B 40")
+static const size_t kCodeTheaterAddGetter = 19, kCodeTheaterAddCount = 45, kCodeTheaterAddData = 53;
+static const size_t kSigTheaterAddGetter = kCodeTheaterAddGetter;
+CODE(kCodeFleetTheater, "48 8B 81 ?? ?? ?? ?? C3")
+// The country's fleet update (FUN_1407471c0(country), 1.20.1, at setup): a fleet without a theater to
+// the default (call +10), the country's theater manager at +disp32 (+6).
+SIG(kSigCountryFleetUpdate, "48 8B D7 48 8B 8E ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 83 C3 08 49 3B DE 75")
+static const size_t kSigCountryFleetUpdateManager = 6, kSigCountryFleetUpdateCall = 10;
+// The country's daily update (FUN_1407303a0(country), 1.20.1; its profiler zone's name, lea at +0x32;
+// one caller, the game's daily loop on the main thread).
+ANCHOR(kAnchorCountryDaily, "country.daily")
 CODE(kCodeTheaterFleetCanExec, "83 79 28 00 7E ?? 83 79 44 00 75 ?? 83 79 5C 00 0F 95 C0 C3")
 // The list's naval base entries (in the builder): an entry made (the pool's count at +3; the size at
 // +14, operator new call +18, the constructor (entry, gui, window) call +44), filled with its base (the

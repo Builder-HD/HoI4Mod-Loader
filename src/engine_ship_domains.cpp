@@ -105,12 +105,13 @@ const size_t kLineDeployment = 0x110;  // a naval line's CNavalDeployment (the t
 std::atomic<bool> g_off{false};       // a fault or a layout surprise: everything passes to the game
 std::atomic<int> g_layoutLogs{0};
 
-enum Cmd { kMoveShips, kDetachMerge, kSetFleet, kSetFleetBase, kSetDeployTarget, kReorganize, kCreateFleet, kMergeNavies, kTheaterFleet, kDeployAirWing, kCmdCount };
+enum Cmd { kMoveShips, kDetachMerge, kSetFleet, kSetFleetBase, kSetDeployTarget, kReorganize, kCreateFleet, kMergeNavies, kTheaterFleet, kDeployAirWing, kSetReserve, kCmdCount };
 const char* const kCmdClass[kCmdCount] = {".?AVCMoveShipsCommand@@", ".?AVCNavyDetachShipsAndMergeCommand@@",
                                           ".?AVCSetFleetCommand@@", ".?AVCSetFleetHomeBaseCommand@@",
                                           ".?AVCSetNavalDeploymentTargetCommand@@", ".?AVCReorganizeShipsCommand@@",
                                           ".?AVCCreateFleetCommand@@", ".?AVCMergeNaviesCommand@@",
-                                          ".?AVCSetNavyTheaterGroupForCommand@@", ".?AVCDeployAirWingCommand@@"};
+                                          ".?AVCSetNavyTheaterGroupForCommand@@", ".?AVCDeployAirWingCommand@@",
+                                          ".?AVCSetAsReserveFleetCommand@@"};
 uint8_t* g_canExec[kCmdCount] = {};
 CanExec_t g_canExecOrig[kCmdCount] = {};
 
@@ -763,6 +764,183 @@ bool __fastcall HookMayUseBase(uint8_t* wing, uint8_t* base) {
     return false;
 }
 
+// --- Theaters of one domain ----------------------------------------------------------------------------
+// A naval theater (CNavyTheaterGroup) holds fleets of one domain, and so its reserve (the fleets on no
+// mission). A fleet without a theater goes to the country's first theater (FUN_1415b6f60(manager,
+// fleet), from the country's fleet update and other places; kSigTheaterDefault): now to the first of
+// its domain, else one made for it as the game makes the first. Each day, after the country's daily
+// update (CCountry daily, kAnchorCountryDaily), fleets in a theater of another domain move to one of
+// theirs (from before: a save; the map's start, whose fleets get their theater while still empty).
+// The player's commands into a theater or its reserve check the domains.
+using TheaterDefault_t = void(__fastcall*)(uint8_t* manager, uint8_t* fleet);
+using TheaterNew_t = uint8_t*(__fastcall*)(uint8_t* manager);
+using TheaterAdd_t = void(__fastcall*)(uint8_t* theater, uint8_t* fleet);
+using CountryUpdate_t = void(__fastcall*)(uint8_t* country);
+uint8_t* g_theaterDefault = nullptr;
+TheaterDefault_t g_theaterDefaultOrig = nullptr;
+TheaterNew_t g_theaterNew = nullptr;
+TheaterAdd_t g_theaterAdd = nullptr;
+uint8_t* g_countryDaily = nullptr;
+void** g_vtTheater = nullptr;
+uint32_t g_managerData = 0, g_managerCount = 0;  // the country's theaters (pointers)
+uint32_t g_theaterFleets = 0, g_theaterFleetCount = 0;  // a theater's fleets (pointers)
+uint32_t g_fleetTheater = 0;   // a fleet's theater
+uint32_t g_countryTheaters = 0;  // the country's theater manager
+
+// A theater's domain: its fleets' (-2 when they differ), -1 when none tells.
+int TheaterDomain(uint8_t* theater, uint8_t* except = nullptr) {
+    int n = Rd<int>(theater, g_theaterFleetCount);
+    uint8_t** fleets = Rd<uint8_t**>(theater, g_theaterFleets);
+    if (n < 0 || n > 100000 || (n && !fleets)) return -1;
+    int domain = -1;
+    for (int i = 0; i < n; ++i) {
+        uint8_t* f = fleets[i];
+        if (f == except || !IsA(f, g_vtFleet)) continue;
+        int d = FleetDomain(f);
+        if (d == -2) return -2;
+        if (d < 0) continue;
+        if (domain >= 0 && d != domain) return -2;
+        domain = d;
+    }
+    return domain;
+}
+
+// The first theater of the domain (else an empty one); null if none (make: one is made).
+uint8_t* TheaterFor(uint8_t* manager, int domain, bool make) {
+    int n = Rd<int>(manager, g_managerCount);
+    uint8_t** list = Rd<uint8_t**>(manager, g_managerData);
+    if (n < 0 || n > 10000 || (n && !list)) return nullptr;
+    uint8_t* empty = nullptr;
+    for (int i = 0; i < n; ++i) {
+        uint8_t* t = list[i];
+        if (!IsA(t, g_vtTheater)) continue;
+        int d = TheaterDomain(t);
+        if (d == domain) return t;
+        if (d == -1 && !empty) empty = t;
+    }
+    if (empty || !make) return empty;
+    uint8_t* t = g_theaterNew(manager);
+    if (t) Log("ship_domains: a theater made for the fleets of domain %d", domain);
+    return IsA(t, g_vtTheater) ? t : nullptr;
+}
+
+bool TheaterDefaultSafe(uint8_t* manager, uint8_t* fleet) {
+    __try {
+        if (!IsA(fleet, g_vtFleet)) return false;
+        int d = FleetDomain(fleet);
+        if (d < 0) return false;
+        uint8_t* t = TheaterFor(manager, d, true);
+        if (!t) return false;
+        g_theaterAdd(t, fleet);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_off = true;
+        Log("ERROR: ship_domains: fault while choosing a fleet's theater; ship domains are off for this session");
+        return false;
+    }
+}
+
+void __fastcall HookTheaterDefault(uint8_t* manager, uint8_t* fleet) {
+    if (g_off || !manager || !fleet || !g_hooks.archetypeDomain || !TheaterDefaultSafe(manager, fleet))
+        g_theaterDefaultOrig(manager, fleet);
+}
+
+// Fleets in a theater of another domain moved to one of theirs: the theater keeps its first fleet's
+// domain (the first fleet with one).
+void SortTheatersSafe(uint8_t* country) {
+    __try {
+        uint8_t* manager = Rd<uint8_t*>(country, g_countryTheaters);
+        if (!manager) return;
+        int n = Rd<int>(manager, g_managerCount);
+        uint8_t** list = Rd<uint8_t**>(manager, g_managerData);
+        if (n < 1 || n > 10000 || !list) return;
+        uint8_t* moves[64];
+        int domains[64], m = 0;
+        for (int i = 0; i < n && m < 64; ++i) {
+            uint8_t* t = list[i];
+            if (!IsA(t, g_vtTheater)) continue;
+            int k = Rd<int>(t, g_theaterFleetCount);
+            uint8_t** fleets = Rd<uint8_t**>(t, g_theaterFleets);
+            if (k < 2 || k > 100000 || !fleets) continue;
+            int domain = -1;
+            for (int j = 0; j < k && m < 64; ++j) {
+                uint8_t* f = fleets[j];
+                if (!IsA(f, g_vtFleet)) continue;
+                int d = FleetDomain(f);
+                if (d < 0) continue;
+                if (domain < 0) domain = d;
+                else if (d != domain) moves[m] = f, domains[m] = d, ++m;
+            }
+        }
+        for (int i = 0; i < m; ++i) {
+            uint8_t* t = TheaterFor(manager, domains[i], true);
+            if (t && t != Rd<uint8_t*>(moves[i], g_fleetTheater)) g_theaterAdd(t, moves[i]);
+        }
+        if (m) Log("ship_domains: %d fleet(s) moved to a theater of their domain", m);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_off = true;
+        Log("ERROR: ship_domains: fault while sorting theaters; ship domains are off for this session");
+    }
+}
+
+void CountryDailyListener(void* country) {
+    if (!g_off && country && g_hooks.archetypeDomain && g_theaterFleets) SortTheatersSafe((uint8_t*)country);
+}
+
+// The domain of what a command moves: fleets (handles), task forces (handles, minus 0x10), ships
+// (handles); -2 when they differ, -1 when nothing tells.
+int MovedDomain(const uint8_t* cmd, size_t fleetsAt, size_t tfsAt, size_t shipsAt) {
+    int domain = -1;
+    auto add = [&](int d) {
+        if (d == -2 || (d >= 0 && domain >= 0 && d != domain)) domain = -2;
+        else if (d >= 0 && domain != -2) domain = d;
+    };
+    for (size_t at : {fleetsAt, tfsAt, shipsAt}) {
+        if (!at) continue;
+        int n = Rd<int>(cmd, at + 0xc);
+        const uint8_t* arr = Rd<const uint8_t*>(cmd, at);
+        if (n < 1 || n > 10000 || !arr) continue;
+        for (int i = 0; i < n; ++i) {
+            const uint8_t* h = arr + (size_t)i * 8;
+            if (at == fleetsAt) {
+                uint8_t* f = Lookup(h);
+                if (IsA(f, g_vtFleet)) add(FleetDomain(f));
+            } else if (at == tfsAt) {
+                uint8_t* tf = TaskForceOf(h);
+                if (IsA(tf, g_vtTaskForce)) add(TaskForceDomain(tf));
+            } else if (uint8_t* ship = ShipOf(h)) {
+                add(ShipDomain(ship));
+            }
+        }
+    }
+    return domain;
+}
+
+// Into an existing theater (handle +0x30; the new-theater flag +0x2c makes one): its fleets' domain.
+bool TheaterTargetFits(const uint8_t* cmd) {
+    if (!g_vtTheater || !g_theaterFleets || Rd<uint8_t>(cmd, 0x2c)) return true;
+    uint8_t* t = Lookup(cmd + 0x30);
+    if (!IsA(t, g_vtTheater)) return true;
+    int moved = MovedDomain(cmd, 0x38, 0x50, 0);
+    int there = TheaterDomain(t);
+    return moved == -2 ? false : (moved < 0 || there < 0 || moved == there);
+}
+
+// Into a theater's reserve (CSetAsReserveFleetCommand: fleet +0x28, task forces +0x30, ships +0x48,
+// theater +0x60): the theater's domain.
+bool ReserveFits(const uint8_t* cmd) {
+    if (!g_vtTheater || !g_theaterFleets) return true;
+    uint8_t* t = Lookup(cmd + 0x60);
+    if (!IsA(t, g_vtTheater)) return true;
+    int moved = -1;
+    if (uint8_t* f = Lookup(cmd + 0x28)) moved = IsA(f, g_vtFleet) ? FleetDomain(f) : -1;
+    int rest = MovedDomain(cmd, 0, 0x30, 0x48);
+    if (rest == -2 || (rest >= 0 && moved >= 0 && rest != moved)) return false;
+    if (moved < 0) moved = rest;
+    int there = TheaterDomain(t, Lookup(cmd + 0x28));
+    return moved == -2 ? false : (moved < 0 || there < 0 || moved == there);
+}
+
 // --- A domain's waters in the map's sea zone tooltips -------------------------------------------------
 
 using RegionTooltip_t = uint64_t(__fastcall*)(void* kind, void* out, void* region, uint64_t flag);
@@ -1115,6 +1293,8 @@ int DeployCommandDomainSafe(const uint8_t* cmd) {
 }
 
 bool DeployAirWingFits(const uint8_t* cmd);
+bool TheaterTargetFits(const uint8_t* cmd);
+bool ReserveFits(const uint8_t* cmd);
 
 bool FitsSafe(int which, const uint8_t* cmd) {
     __try {
@@ -1128,7 +1308,9 @@ bool FitsSafe(int which, const uint8_t* cmd) {
             case kCreateFleet: return CreateFleetFits(cmd);
             case kMergeNavies: return TaskForceListFits(cmd, nullptr, 0x28, 0x34, "a merge command's task force is not a task force");
             // Into a theater: whole fleets (+0x38) as they are; task forces (+0x50 / +0x5c) into a new fleet.
-            case kTheaterFleet: return TaskForceListFits(cmd, nullptr, 0x50, 0x5c, "a theater command's task force is not a task force");
+            case kTheaterFleet: return TaskForceListFits(cmd, nullptr, 0x50, 0x5c, "a theater command's task force is not a task force") &&
+                                       TheaterTargetFits(cmd);
+            case kSetReserve: return ReserveFits(cmd);
             case kDeployAirWing: return DeployAirWingFits(cmd);
         }
         return true;
@@ -1159,7 +1341,8 @@ uint64_t __fastcall HookCanExec(void* cmd, void* a2, void* a3, void* a4) {
 void* const kCanExecDetours[kCmdCount] = {(void*)&HookCanExec<0>, (void*)&HookCanExec<1>, (void*)&HookCanExec<2>,
                                           (void*)&HookCanExec<3>, (void*)&HookCanExec<4>, (void*)&HookCanExec<5>,
                                           (void*)&HookCanExec<6>, (void*)&HookCanExec<7>,
-                                          (void*)&HookCanExec<8>, (void*)&HookCanExec<9>};
+                                          (void*)&HookCanExec<8>, (void*)&HookCanExec<9>,
+                                          (void*)&HookCanExec<10>};
 
 bool Fail(const char* why) {
     Log("ship_domains: %s; ship domains unavailable", why);
@@ -1404,6 +1587,44 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
                     g_assign = (Assign_t)SigFollowRel32(as + kCodeNavalRegionViewAssignCall);
                 else
                     Log("ship_domains: the sea zone window's static tooltips keep the game's text");
+            }
+        }
+    }
+    // Theaters of one domain (optional: without it a theater and its reserve may hold both).
+    if (ok) {
+        size_t vn = 0;
+        g_vtTheater = FindVtableByRtti(".?AVCNavyTheaterGroup@@", &vn);
+        uint8_t* def = SigFindUnique("theater_default", kSigTheaterDefault);
+        uint8_t* add = def ? SigFollowRel32(def + kSigTheaterDefaultAdd) : nullptr;
+        uint8_t* site = SigFindUnique("country_fleet_update", kSigCountryFleetUpdate);
+        uint8_t* get = add ? SigFollowRel32(add + kSigTheaterAddGetter) : nullptr;
+        uint8_t* lea = AnchorFindLea("country.daily", kAnchorCountryDaily);
+        DWORD64 ub = 0;
+        PRUNTIME_FUNCTION uf = lea ? RtlLookupFunctionEntry((DWORD64)lea, &ub, nullptr) : nullptr;
+        bool shapes = def && add && get && g_vtTheater && SigMatchAt(add, kCodeTheaterAdd) && SigMatchAt(get, kCodeFleetTheater) &&
+                      SigFollowRel32(def + kSigTheaterDefaultAdd2) == add && site && SigFollowRel32(site + kSigCountryFleetUpdateCall) == def &&
+                      uf && !(uf->UnwindData & 1) && !((Rd<uint8_t>((void*)ub, uf->UnwindData) >> 3) & 4) &&
+                      lea - (uint8_t*)(ub + uf->BeginAddress) < 0x100;
+        if (!shapes) {
+            Log("ship_domains: theaters are not as analysed; a theater may hold fleets of both domains");
+        } else {
+            g_theaterNew = (TheaterNew_t)SigFollowRel32(def + kSigTheaterDefaultNew);
+            g_theaterAdd = (TheaterAdd_t)add;
+            g_managerCount = Rd<uint8_t>(def, kSigTheaterDefaultCount);
+            g_managerData = Rd<uint8_t>(def, kSigTheaterDefaultData);
+            g_theaterFleetCount = Rd<uint8_t>(add, kCodeTheaterAddCount);
+            g_theaterFleets = Rd<uint8_t>(add, kCodeTheaterAddData);
+            g_fleetTheater = Rd<uint32_t>(get, 3);
+            g_countryTheaters = Rd<uint32_t>(site, kSigCountryFleetUpdateManager);
+            g_countryDaily = (uint8_t*)(ub + uf->BeginAddress);
+            Log("ship_domains: theaters: manager +0x%x (list +0x%x / +0x%x), theater fleets +0x%x / +0x%x, fleet theater +0x%x",
+                g_countryTheaters, g_managerData, g_managerCount, g_theaterFleets, g_theaterFleetCount, g_fleetTheater);
+            if (!HookQueue(def, (void*)&HookTheaterDefault, (void**)&g_theaterDefaultOrig, "ship_domains_theater_default")) {
+                g_theaterFleets = 0;
+            } else {
+                g_theaterDefault = def;
+                if (!AddCountryDailyListener(g_countryDaily, &CountryDailyListener))
+                    Log("ship_domains: the country's daily update could not be hooked; theaters mixed before stay mixed");
             }
         }
     }

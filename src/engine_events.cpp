@@ -6,6 +6,7 @@
 // loop a mod's effect could break is running (Q5/Q6). Batches fire in a fixed order, so every
 // machine fires the same events in the same order whatever thread recorded them.
 #include <windows.h>
+#include <atomic>
 #include <string.h>
 
 #include <algorithm>
@@ -310,10 +311,18 @@ void* __fastcall ConsPassDetour(void* a, void* b, void* c, void* d) {
     Leave();
     return r;
 }
+// The country's daily update (the research update's function) is shared: engine_events' Technology
+// event and other features' listeners after it (AddCountryDailyListener); one hook for both.
+CountryDailyListener_t g_dailyListeners[4] = {};
+std::atomic<int> g_dailyListenerCount{0};
+bool g_researchHooked = false;
+
 void* __fastcall ResearchDetour(void* a, void* b, void* c, void* d) {
     Enter();
     void* r = g_origResearch(a, b, c, d);
     Leave();
+    int n = g_dailyListenerCount.load(std::memory_order_acquire);
+    for (int i = 0; i < n; ++i) g_dailyListeners[i](a);
     return r;
 }
 void* __fastcall HourlyDetour(void* a, void* b, void* c, void* d) {
@@ -682,6 +691,23 @@ bool HaveEngineEvent(EngineEventKind kind) {
     }
 }
 
+bool AddCountryDailyListener(void* countryDaily, CountryDailyListener_t listener) {
+    if (!countryDaily || !listener || g_dailyListenerCount.load() >= 4) return false;
+    if (g_researchUpdate && g_researchUpdate != countryDaily) {
+        Log("ERROR: the country's daily update and the research update differ; the listener is not added");
+        return false;
+    }
+    if (!g_researchHooked) {
+        g_researchUpdate = (uint8_t*)countryDaily;
+        if (!HookQueue(countryDaily, (void*)&ResearchDetour, (void**)&g_origResearch, "country_daily")) return false;
+        g_researchHooked = true;
+    }
+    int n = g_dailyListenerCount.load();
+    g_dailyListeners[n] = listener;
+    g_dailyListenerCount.store(n + 1, std::memory_order_release);
+    return true;
+}
+
 bool HookEngineEvents(EngineEventSink_t sink) {
     g_sink = sink;
     bool ok = HookQueue(g_hourlyTick, (void*)&HourlyDetour, (void**)&g_origHourly, "ev_hourly_tick");
@@ -694,7 +720,12 @@ bool HookEngineEvents(EngineEventSink_t sink) {
     }
     if (HaveEngineEvent(EngineEventKind::Technology)) {
         hook(EngineEventKind::Technology, g_techLevel, (void*)&TechDetour, (void**)&g_origTech, "ev_tech_level");
-        hook(EngineEventKind::Technology, g_researchUpdate, (void*)&ResearchDetour, (void**)&g_origResearch, "ev_research_update");
+        if (!g_researchHooked) {
+            if (g_researchUpdate && HookQueue(g_researchUpdate, (void*)&ResearchDetour, (void**)&g_origResearch, "ev_research_update"))
+                g_researchHooked = true;
+            else if (g_researchUpdate)
+                ok = false;
+        }
     }
     hook(EngineEventKind::BattleStarted, g_addCombat, (void*)&AddCombatDetour, (void**)&g_origAddCombat, "ev_add_combat");
     hook(EngineEventKind::BattleWon, g_battleEnd, (void*)&BattleEndDetour, (void**)&g_origBattleEnd, "ev_battle_end");

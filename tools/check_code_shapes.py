@@ -1093,11 +1093,19 @@ def check_ship_domains(img, codes, text_va, text):
     slots = []
     for c in ('CMoveShipsCommand', 'CNavyDetachShipsAndMergeCommand', 'CSetFleetCommand', 'CSetFleetHomeBaseCommand',
               'CSetNavalDeploymentTargetCommand', 'CReorganizeShipsCommand', 'CCreateFleetCommand', 'CMergeNaviesCommand',
-              'CSetNavyTheaterGroupForCommand', 'CDeployAirWingCommand'):
+              'CSetNavyTheaterGroupForCommand', 'CDeployAirWingCommand', 'CSetAsReserveFleetCommand'):
         v = img.vtable('.?AV%s@@' % c)
         slots.append(v[1][9] if v and len(v[1]) > 9 else None)
     cmds = all(slots) and len(set(slots)) == len(slots)
     cmds = cmds and find_in(img, slots[8], 0x20, codes['kCodeTheaterFleetCanExec']) == slots[8]
+    # Theaters: the default placement's make and add (both jumps to the add), the add's shape and its
+    # fleet-theater getter, the country's fleet update calling the default.
+    td, cu = one('kSigTheaterDefault'), one('kSigCountryFleetUpdate')
+    tadd = rel32(img, td + k['kSigTheaterDefaultAdd']) if td else None
+    tget = rel32(img, tadd + k['kCodeTheaterAddGetter']) if tadd else None
+    tok = bool(tadd) and rel32(img, td + k['kSigTheaterDefaultAdd2']) == tadd and img.match_at(tadd, codes['kCodeTheaterAdd']) and \
+        bool(tget) and img.match_at(tget, codes['kCodeFleetTheater']) and bool(cu) and rel32(img, cu + k['kSigCountryFleetUpdateCall']) == td and \
+        bool(img.func_start(cu)) and img.is_code(rel32(img, td + k['kSigTheaterDefaultNew']))
     # A wing type's need: the lookup the plane check calls, keyed by the type's archetype.
     nt = one('kSigSubUnitNeedsType')
     lk = rel32(img, nt + k['kSigSubUnitNeedsTypeLookup']) if nt else None
@@ -1121,6 +1129,9 @@ def check_ship_domains(img, codes, text_va, text):
             ('kCodeContinentRead (continent +0x%x)' % cont, bool(read) and 0x40 <= cont < 0x1000, hex(read) if read else 'missing'),
             ('ship_domains classes and commands (CShip, CTaskForce, CFleet, CNavalProductionLine; %d can-execute slots distinct: %s)'
              % (len(slots), cmds), classes and cmds, ' '.join(hex(x) for x in slots if x)),
+            ('kSigTheaterDefault / kCodeTheaterAdd / kCodeFleetTheater / kSigCountryFleetUpdate (manager +0x%x, theater fleets +0x%x, fleet theater +0x%x)'
+             % ((u32(cu + k['kSigCountryFleetUpdateManager']), img.d[img.va2off(tadd + k['kCodeTheaterAddData'])], u32(tget + 3)) if tok else (0, 0, 0)),
+             tok, hex(td) if td else 'missing'),
             ('kSigSubUnitNeedsType / kCodeSubUnitNeedLookup (need +0x%x, archetype +0x%x, by the design type +0x%x)'
              % ((u32(nt + k['kSigSubUnitNeedsTypeNeed']), u32(lk + 3), u32(nt + k['kSigSubUnitNeedsTypeKey'])) if nok else (0, 0, 0)),
              nok, hex(lk) if lk else 'missing')]

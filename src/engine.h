@@ -329,7 +329,8 @@ struct ShipDomainHooks {
     void (*delivered)(int tag, const void* design, int count, int domain, int from, int to);
     void (*refused)(int command);  // a command refused (0 move ships, 1 detach and merge, 2 set fleet,
                                    // 3 fleet home base, 4 deployment target, 5 reorganize, 6 create fleet, 7 merge task forces, 8 a theater's new fleet,
-                                   // 9 an air wing at an air base of another domain: moved or deployed); main thread
+                                   // 9 an air wing at an air base of another domain: moved or deployed,
+                                   // 10 a fleet into a theater's reserve); main thread
     // The provinces of a domain (> 0) in ascending id order, where its naval bases can be; any thread.
     int (*domainProvinces)(int domain, const int** ids);
     // A sea zone's domain (its provinces are the domain's waters) by its CStrategicRegion or that
@@ -345,6 +346,10 @@ struct ShipDomainHooks {
 };
 const void* RegionDominanceObject(int regionId);  // the region's CNavalRegionDominance, null if unresolved
 bool HookShipDomains(const ShipDomainHooks& hooks);
+// After each country's daily update (FUN_1407303a0, main thread; engine_events' research update, one
+// hook for both): listener(country). Init only, at most four. False if it can't be hooked.
+using CountryDailyListener_t = void (*)(void* country);
+bool AddCountryDailyListener(void* countryDaily, CountryDailyListener_t listener);
 
 // --- Terrain speed (terrain_speed; engine_terrain_speed.cpp, NOTES.md U24) ----------------------
 struct TerrainSpeedHooks {
