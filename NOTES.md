@@ -9252,3 +9252,61 @@ Orbital Frigate's button opens the "Ship Designer" with the light hull's bluepri
 battery, fire control, radar/sonar, torpedo and rear custom slots list their modules; the engine slot
 lists Light Engine I-III and **Hyper Engine** (IV); choosing it makes "Orbital Frigate Mk2", save
 3 naval experience (as for any ship). No error.log lines.
+
+## U25: plan, space fighters (2026-11-29, branch `feature/space-fighters`, waiting for approval)
+
+Owner: "spacefighters, which can only be deployed from like carrier spaceships? but not just
+carrier spaceships can hold them just every spaceship with a port."
+
+**Vanilla, as found (1.20.1 files):**
+- Planes on ships: the `carrier` sub-unit (`type = { carrier }`, `need = { ship_hull_carrier = 1 }`)
+  carries air wings; its capacity is the design's `carrier_size` (deck space modules: `carrier_size`
+  1 to 3, times `CARRIER_SIZE_STAT_INCREMENT` = 10 planes). Deck space modules fit only carrier
+  hulls (and a submarine's own `ship_submarine_deck_space`, `submarine_carrier_size`, which adds
+  `add_equipment_type = carrier`).
+- Planes for carriers: airframes with `carrier_capable = yes` (the `cv_*` airframes). Any other plane
+  never goes on a carrier; a carrier plane can still use land air bases.
+- Air zones over space are ordinary strategic regions: planes can fly missions there from any air
+  base in range (the owner: "this is fine").
+
+**Tested in game (hand-written data in the generated mod, removed by the next generator run):** a
+module `space_hangar` (category `ship_airplane_launcher`, `carrier_size = 1`, also with
+`add_equipment_type = carrier`) on an Orbital Cruiser's three custom slots: the "Hangar Cruiser"
+builds, is delivered to the spaceport dock and stays a Space Cruiser, but **gets no air wing part**:
+its fleet window has none, and its production line has no air wing composition button (vanilla
+carriers have one). So a non-carrier hull with `carrier_size` does not host planes: the game keys
+air wings on the carrier sub-unit (or its hull), not on the stat.
+
+**What the owner wants, in parts:**
+1. **Any spaceship with a hangar module hosts space fighters**, up to its hangar capacity, not only
+   a carrier hull.
+2. **Space fighters only from those ships**: never from a land air base (they have no air base of
+   their own to fly from).
+3. Normal planes never go on a spaceship (and space fighters never on a sea carrier).
+
+**Options:**
+- **A, data only:** a space carrier hull (`space_hull_carrier`, a copy of vanilla's carrier hull)
+  and a `space_carrier` unit: then 1 and 3 work as vanilla carriers do, `carrier_capable` space
+  fighters fly from it. 2 (no land bases) is not possible as data. Not what was asked ("not just
+  carrier spaceships"), but works today.
+- **B, a loader feature (`ship_hangars`, recommended):** a mod lists hangar modules (and their
+  capacity) and plane archetypes that may only use ships:
+  ```
+  # common/hoi4_loader_ship_hangars/*.txt
+  space_fighters = {
+      modules = { space_hangar = 10 }          # planes per module, on any ship whose design has it
+      archetypes = { space_fighter_airframe }  # these planes: only on such ships, never at air bases
+  }
+  ```
+  To find first (RE): where the game decides a ship is a carrier (the fleet window's air part, the
+  air wing transfer to a carrier, its capacity), and where planes are allowed on an air base or a
+  carrier (the transfer command's can-execute, as ship_domains guards commands). Hooks: "is a
+  carrier" true for ships with a listed module, the capacity from the modules, and the transfer to
+  an air base refused for the listed archetypes (and a ship's hangar refused for other planes). The
+  biggest risk: the carrier logic in naval combat (carrier air missions read the carrier sub-unit
+  in many places); if hosting is decided in one place it works, if in many it may not.
+- **The test map:** a hangar module, a space fighter airframe and design, a "Hangar Cruiser" at
+  each dock, test decisions.
+
+**Order (B):** 1. RE of the carrier decision and the plane transfer, as far as it goes; a short
+report with what is one place and what is many. 2. If feasible, the feature; else option A.
