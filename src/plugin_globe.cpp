@@ -192,10 +192,10 @@ Globe::Params Current() {
 
 float Clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-// The ground point (y = 0) the camera looks at.
-bool LookAt(void* mapCamera, float* lx, float* lz, float* height) {
+// The ground point (y = 0) the camera looks at (target: the one it glides to).
+bool LookAt(void* mapCamera, float* lx, float* lz, float* height, bool target = false) {
     float eye[3], look[3];
-    if (!Engine::GlobeCameraPose(mapCamera, eye, look)) return false;
+    if (!(target ? Engine::GlobeCameraTarget(mapCamera, eye, look) : Engine::GlobeCameraPose(mapCamera, eye, look))) return false;
     float d[3] = {look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]};
     *lx = look[0], *lz = look[2];
     if (d[1] < -1e-4f) {
@@ -355,6 +355,32 @@ int ZoomTarget() {
     return best;
 }
 
+// The game moving the camera onto another planet or onto the space map (centring on a unit, a base,
+// a province: its target there): the camera goes there at once, in that place's mode. Kept on the
+// current planet (or the space map), it would glide to the edge and stay. True when it jumped.
+bool FollowJump(void* cam) {
+    float tx = 0, tz = 0, th = 0;
+    if (!LookAt(cam, &tx, &tz, &th, true)) return false;
+    const Globe::Settings& s = g_settings;
+    int at = Globe::PlanetAt(g_planets, tx, tz);
+    bool space = s.hasSpace && at < 0 && tx >= s.spaceX && tx <= s.spaceX + s.spaceW && tz >= s.spaceY && tz <= s.spaceY + s.spaceH;
+    if (g_space ? at < 0 : !(space || (at >= 0 && at != g_cur))) return false;
+    Engine::GlobeSnapToTarget(cam);
+    if (at >= 0) {
+        g_space = false;
+        g_cur = at;
+        g_t = 0.0f, g_p = 0.0f;
+        g_sphere = Globe::SphereState();
+        Log("globe: the camera sent to %s (%.0f, %.0f)", g_planets[(size_t)at].name.c_str(), tx, tz);
+    } else {
+        g_space = true;
+        g_t = 1.0f, g_p = 0.0f, g_othersVisible = false;
+        Log("globe: the camera sent to the space map (%.0f, %.0f)", tx, tz);
+    }
+    g_prevHeight = th;
+    return true;
+}
+
 // Over the space map (main thread): the camera is a flat camera over it; the planets are drawn in
 // their orbits. Zooming in over a planet's disc, below the height that matches space_height, goes back
 // to that planet's globe (the reverse of the way in). False when not over space (the planet modes run;
@@ -418,6 +444,7 @@ void Frame() {
     }
     if (!g_namesBuilt && (g_settings.overviewHeight > 0 || g_settings.hasSpace) && GlobeD3D::Ready()) BuildNames();
     float lx = 0, lz = 0, height = 0;
+    if (wanted) FollowJump(cam);
     if (!LookAt(cam, &lx, &lz, &height)) return;
     g_height = height;
     if (g_settings.hasSpace && SpaceFrame(cam, wanted, &lx, &lz, &height)) return;

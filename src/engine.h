@@ -382,6 +382,10 @@ bool GlobeMapSize(float* width, float* height);       // false before the map is
 bool GlobeCameraPose(void* mapCamera, float eye[3], float look[3]);
 void GlobeHideCopies(void* mapCamera);                // the two wrap copies off for this frame
 void GlobeShiftCamera(void* mapCamera, float dx, float dz);  // eye, look-at and their targets moved by (dx, dz)
+// Where the camera glides to (its eye and look-at targets: the game's own moves, a jump to a unit or
+// a province included), and the camera put there at once.
+bool GlobeCameraTarget(void* mapCamera, float eye[3], float look[3]);
+void GlobeSnapToTarget(void* mapCamera);
 void GlobeOpenFrustum(void* engineCamera);            // the six planes accept everything
 bool GlobeHaveBlocks();                               // the terrain's block choice is hooked (openBlocks)
 void GlobeSetCameraHeight(void* mapCamera, float height);  // eye and its target, keeping the camera's angle

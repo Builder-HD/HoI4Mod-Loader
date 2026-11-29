@@ -348,6 +348,18 @@ void GlobeShiftCamera(void* mapCamera, float dx, float dz) {
     }
 }
 
+bool GlobeCameraTarget(void* mapCamera, float eye[3], float look[3]) {
+    if (!mapCamera) return false;
+    memcpy(eye, (uint8_t*)mapCamera + g_eyeTarget, 12);
+    memcpy(look, (uint8_t*)mapCamera + g_lookTarget, 12);
+    return true;
+}
+
+void GlobeSnapToTarget(void* mapCamera) {
+    memcpy((uint8_t*)mapCamera + g_eye, (uint8_t*)mapCamera + g_eyeTarget, 12);
+    memcpy((uint8_t*)mapCamera + g_look, (uint8_t*)mapCamera + g_lookTarget, 12);
+}
+
 void GlobeSetCameraHeight(void* mapCamera, float height) {
     // The eye (and its target) moved along the line from the look-at, so the camera keeps its angle.
     float eyeY = Rd<float>(mapCamera, g_eye + 4), lookY = Rd<float>(mapCamera, g_look + 4);
