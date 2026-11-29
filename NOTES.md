@@ -9447,3 +9447,27 @@ target (`GlobeSnapToTarget`) in that place's mode. **Not seen in game:** every t
 nothing while it was still deploying: the owner's test.
 
 Checks: 218/218 signatures, 110/110 shapes on 1.20.1, 1.20, 1.19.5 and 1.19.4.2; smoke passed.
+
+### U25.5: camera jumps, second round; no more falling into a planet (2026-11-29)
+
+Owner: after a double-click into space the port names stayed on screen and the ship wasn't drawn; a
+ship docked in the space dock took the camera onto the planet, zoomed in close, instead of the planet
+in space; low over space near Earth, moving a little over its disc dropped into the planet.
+
+- **The view not updated:** the game updates its view (visible area, map icons, what is drawn) only
+  while its camera moves; the jump put the camera exactly on its target. `GlobeSnapToTarget` now
+  leaves 1% of the way to glide.
+- **Docks:** they lie on the space map under the planet's disc, so the jump went into space at the
+  game's low zoom, under the disc, and SpaceFrame took that as zooming into the planet. A jump onto a
+  disc now raises the camera to space_height x the planet's scale + its orbit radius (where zooming
+  out of its globe arrives), the planet in space.
+- **Falling in:** SpaceFrame went into a planet whenever the camera or the cursor was over its disc
+  below the matching height (1256 for the test's Earth, the space map arriving at 1362), panning
+  included. Now only zooming in does (the height falling this frame), with the cursor on the disc
+  (without a fresh hover: the camera's look-at). In game: low over space, dragged across Earth's disc
+  and left under the centre: stays in space; zooming in with the cursor on it: into Earth at 1256, on
+  to its flat map. The ping-pong in the owner's log (into Earth, 25 ms later sent back to space) came
+  from the same rule.
+
+**Not seen in game:** the jumps themselves (the owner's test: double-clicking a ship in the dock, a
+wing or a fleet in space).

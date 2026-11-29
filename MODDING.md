@@ -2397,7 +2397,9 @@ space hulls out of the naval tab, a button at x = 265 in its copy of the product
 - **Jumps:** when the game moves the camera to something on another planet or on the space map (a
   fleet, an air wing, a province: double-clicking it, an event's "go to"), the camera goes there at
   once, flat on that planet or over the space map (kept on the current planet, it would glide to its
-  edge and stay). Log: `globe: the camera sent to <planet> (x, z)` / `to the space map`.
+  edge and stay). Onto a planet's disc in space (its docks lie under it) it shows the planet in space,
+  at the height zooming out of its globe arrives at. Log: `globe: the camera sent to <planet> (x, z)` /
+  `to the space map (x, z, height h)`.
 - **Planet -> space:** zoomed out past `space_height` over a planet's globe, the camera moves over the
   planet's orbit in the space map, at the height where the planet's disc there looks exactly as the
   globe did. From there it is an ordinary flat camera over a sea: the game draws the space zones,
@@ -2410,8 +2412,9 @@ space hulls out of the naval tab, a button at x = 265 in its copy of the product
   draws only the planets' terrain for their discs, and only while a disc is in view: their icons,
   cities, trees, shadows and railways are left out (drawn at full detail when zoomed in, they would
   cost most of the frame rate).
-- **Space -> planet:** zooming in over a planet's disc (the camera or the cursor on it) below the
-  matching height goes back to that planet's globe, then its flat map.
+- **Space -> planet:** zooming in with the cursor on a planet's disc below the matching height goes
+  back to that planet's globe, then its flat map. Only zooming in does: moving over the disc low down
+  (to look at the ships by it) stays in space.
 - With `space` the Part T overview is not used. Hovering and clicking a disc find that planet's
   provinces; the space map is picked by the game as any map.
 

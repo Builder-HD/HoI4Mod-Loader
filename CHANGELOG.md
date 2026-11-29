@@ -30,7 +30,8 @@ A–F; NOTES.md has the findings and test results behind each.
   on 1.20.1, 1.20, 1.19.5 and 1.19.4.2.
 - **`globe`: camera jumps to other planets and the space map.** The game centring the camera on
   something on another planet or on the space map takes the camera there (it stopped at the current
-  planet's edge).
+  planet's edge); onto a planet's disc (its docks) it shows the planet in space. Over space only
+  zooming in with the cursor on a planet enters it (moving over it low down did).
 - The planets test: Space Fighters in the Plane Designer (vanilla's carrier fighter blueprints) and the
   production list (its picture); the air wing test decision adds 40 of each fighter to the stockpile.
 - **New feature `terrain_speed`** (engine tier; guard `hoi4_loader_feature_terrain_speed`; MODDING.md
