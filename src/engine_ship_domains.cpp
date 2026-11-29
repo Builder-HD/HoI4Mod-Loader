@@ -764,6 +764,9 @@ bool __fastcall HookMayUseBase(uint8_t* wing, uint8_t* base) {
     return false;
 }
 
+// --- The domain whose map mode is on (plugin_ship_domains; NOTES.md U26.9) ---------------------------
+std::atomic<int> g_mapModeDomain{0};
+
 // --- Theaters of one domain ----------------------------------------------------------------------------
 // A naval theater (CNavyTheaterGroup) holds fleets of one domain, and so its reserve (the fleets on no
 // mission). A fleet without a theater goes to the country's first theater (FUN_1415b6f60(manager,
@@ -887,6 +890,65 @@ void CountryDailyListener(void* country) {
     if (!g_off && country && g_hooks.archetypeDomain && g_theaterFleets) SortTheatersSafe((uint8_t*)country);
 }
 
+// The naval outliner's theaters (FUN_14191e3a0, kSigOutlinerTheaters): one row per theater of the
+// player with a fleet with ships, read from the theater manager's list. While it builds, the list
+// holds only the theaters of the map mode's domain (the space mode: its domain; the naval mode: the
+// navy's and theaters of none), so the other domain's rows are not made (no gaps); put back after.
+using Outliner_t = void(__fastcall*)(void* view, void* a2, void* a3);
+uint8_t* g_outliner = nullptr;
+Outliner_t g_outlinerOrig = nullptr;
+
+bool TheaterShown(uint8_t* t, int mode) {
+    int d = TheaterDomain(t);
+    return mode > 0 ? d == mode : d <= 0;
+}
+
+void __fastcall HookOutliner(void* view, void* a2, void* a3) {
+    uint8_t* manager = nullptr;
+    uint8_t* saved = nullptr;
+    int savedCount = 0;
+    uint8_t* shown[256];
+    if (!g_off && g_theaterFleets && g_hooks.archetypeDomain) {
+        __try {
+            int tag = PlayerCountryTag();
+            void* country = tag > 0 ? g_countryOfBases(&tag) : nullptr;
+            manager = country ? Rd<uint8_t*>(country, g_countryTheaters) : nullptr;
+            if (manager) {
+                saved = Rd<uint8_t*>(manager, g_managerData);
+                savedCount = Rd<int>(manager, g_managerCount);
+                int mode = MapModeDomain(), n = 0;
+                if (savedCount < 1 || savedCount > 256 || !saved) {
+                    manager = nullptr;
+                } else {
+                    for (int i = 0; i < savedCount; ++i) {
+                        uint8_t* t = ((uint8_t**)saved)[i];
+                        if (!IsA(t, g_vtTheater) || TheaterShown(t, mode)) shown[n++] = t;
+                    }
+                    if (n == savedCount) {
+                        manager = nullptr;  // nothing to leave out
+                    } else {
+                        Wr<uint8_t*>(manager, g_managerData, (uint8_t*)shown);
+                        Wr<int>(manager, g_managerCount, n);
+                    }
+                }
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            if (manager && saved) {
+                Wr<uint8_t*>(manager, g_managerData, saved);
+                Wr<int>(manager, g_managerCount, savedCount);
+            }
+            manager = nullptr;
+            g_off = true;
+            Log("ERROR: ship_domains: fault while filtering the outliner's theaters; ship domains are off for this session");
+        }
+    }
+    g_outlinerOrig(view, a2, a3);
+    if (manager) {
+        Wr<uint8_t*>(manager, g_managerData, saved);
+        Wr<int>(manager, g_managerCount, savedCount);
+    }
+}
+
 // The domain of what a command moves: fleets (handles), task forces (handles, minus 0x10), ships
 // (handles); -2 when they differ, -1 when nothing tells.
 int MovedDomain(const uint8_t* cmd, size_t fleetsAt, size_t tfsAt, size_t shipsAt) {
@@ -941,7 +1003,6 @@ bool ReserveFits(const uint8_t* cmd) {
     return moved == -2 ? false : (moved < 0 || there < 0 || moved == there);
 }
 
-// --- A domain's waters in the map's sea zone tooltips -------------------------------------------------
 
 using RegionTooltip_t = uint64_t(__fastcall*)(void* kind, void* out, void* region, uint64_t flag);
 using RegionText_t = uint64_t(__fastcall*)(void* dominance, void* out, void* a3, void* a4);
@@ -1456,6 +1517,9 @@ void ResolveShipDomains() {
 
 bool HaveShipDomains() { return g_deploy != nullptr; }
 
+void SetMapModeDomain(int domain) { g_mapModeDomain.store(domain); }
+int MapModeDomain() { return g_mapModeDomain.load(); }
+
 bool HookShipDomains(const ShipDomainHooks& hooks) {
     if (!g_deploy) return false;
     g_hooks = hooks;
@@ -1590,7 +1654,6 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
             }
         }
     }
-    // Theaters of one domain (optional: without it a theater and its reserve may hold both).
     if (ok) {
         size_t vn = 0;
         g_vtTheater = FindVtableByRtti(".?AVCNavyTheaterGroup@@", &vn);
@@ -1619,6 +1682,18 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
             g_countryDaily = (uint8_t*)(ub + uf->BeginAddress);
             Log("ship_domains: theaters: manager +0x%x (list +0x%x / +0x%x), theater fleets +0x%x / +0x%x, fleet theater +0x%x",
                 g_countryTheaters, g_managerData, g_managerCount, g_theaterFleets, g_theaterFleetCount, g_fleetTheater);
+            // The outliner's theaters by the map mode (optional: without it every theater is listed).
+            uint8_t* os = SigFindUnique("outliner_theaters", kSigOutlinerTheaters);
+            DWORD64 ob = 0;
+            PRUNTIME_FUNCTION of = os ? RtlLookupFunctionEntry((DWORD64)os, &ob, nullptr) : nullptr;
+            uint8_t* getter = os ? SigFollowRel32(os + kSigOutlinerTheatersList) : nullptr;
+            if (os && of && !(of->UnwindData & 1) && !((Rd<uint8_t>((void*)ob, of->UnwindData) >> 3) & 4) && getter &&
+                SigMatchAt(getter, kCodeTheaterListGetter) && Rd<uint8_t>(getter, 3) == g_managerData &&
+                Rd<uint32_t>(os, kSigOutlinerTheatersManager) == g_countryTheaters &&
+                HookQueue((uint8_t*)(ob + of->BeginAddress), (void*)&HookOutliner, (void**)&g_outlinerOrig, "ship_domains_outliner"))
+                g_outliner = (uint8_t*)(ob + of->BeginAddress);
+            else
+                Log("ship_domains: the outliner's theaters are not as analysed; it lists every theater");
             if (!HookQueue(def, (void*)&HookTheaterDefault, (void**)&g_theaterDefaultOrig, "ship_domains_theater_default")) {
                 g_theaterFleets = 0;
             } else {
