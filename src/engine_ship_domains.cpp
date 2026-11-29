@@ -105,12 +105,12 @@ const size_t kLineDeployment = 0x110;  // a naval line's CNavalDeployment (the t
 std::atomic<bool> g_off{false};       // a fault or a layout surprise: everything passes to the game
 std::atomic<int> g_layoutLogs{0};
 
-enum Cmd { kMoveShips, kDetachMerge, kSetFleet, kSetFleetBase, kSetDeployTarget, kReorganize, kCreateFleet, kMergeNavies, kTheaterFleet, kCmdCount };
+enum Cmd { kMoveShips, kDetachMerge, kSetFleet, kSetFleetBase, kSetDeployTarget, kReorganize, kCreateFleet, kMergeNavies, kTheaterFleet, kDeployAirWing, kCmdCount };
 const char* const kCmdClass[kCmdCount] = {".?AVCMoveShipsCommand@@", ".?AVCNavyDetachShipsAndMergeCommand@@",
                                           ".?AVCSetFleetCommand@@", ".?AVCSetFleetHomeBaseCommand@@",
                                           ".?AVCSetNavalDeploymentTargetCommand@@", ".?AVCReorganizeShipsCommand@@",
                                           ".?AVCCreateFleetCommand@@", ".?AVCMergeNaviesCommand@@",
-                                          ".?AVCSetNavyTheaterGroupForCommand@@"};
+                                          ".?AVCSetNavyTheaterGroupForCommand@@", ".?AVCDeployAirWingCommand@@"};
 uint8_t* g_canExec[kCmdCount] = {};
 CanExec_t g_canExecOrig[kCmdCount] = {};
 
@@ -618,6 +618,30 @@ bool WingFitsSafe(uint8_t* wing, uint8_t* base) {
     }
 }
 
+// New wings from the stockpile (CDeployAirWingCommand: the base's handle +0x30; with the flag +0x78
+// the planes are the equipment at +0x38 (a wing's layout: its designs at +0x20 / +0x2c of it), else
+// those of the archetype at +0x80, as a carrier's fill picks them): the planes' domain and the base's.
+bool DeployAirWingFits(const uint8_t* cmd) {
+    uint8_t* base = Lookup(cmd + 0x30);
+    if (!IsA(base, g_vtAirBase)) return true;
+    int b = AirBaseDomain(base);
+    if (b < 0) return true;
+    int w = -1;
+    if (Rd<uint8_t>(cmd, 0x78)) {
+        int n = Rd<int>(cmd, 0x38 + kEquipDesignCount);
+        const uint8_t* list = Rd<const uint8_t*>(cmd, 0x38 + kEquipDesigns);
+        const void* design = n > 0 && n < 16 && list ? Rd<const void*>(list, 0) : nullptr;
+        if (IsA(design, g_vtVariant)) w = ShipDesignDomain(design);
+    } else {
+        const void* type = Rd<const void*>(cmd, 0x80);
+        if (type) {
+            const void* arch = Rd<const void*>(type, TypeArchetypeOffset());
+            w = ArchetypeDomain(arch ? arch : type);
+        }
+    }
+    return w < 0 || w == b;
+}
+
 bool __fastcall HookMayUseBase(uint8_t* wing, uint8_t* base) {
     bool r = g_mayUseBaseOrig(wing, base);
     if (!r || g_off || !wing || !base || !g_hooks.archetypeDomain || !g_hooks.provinceDomain) return r;
@@ -977,6 +1001,8 @@ int DeployCommandDomainSafe(const uint8_t* cmd) {
     }
 }
 
+bool DeployAirWingFits(const uint8_t* cmd);
+
 bool FitsSafe(int which, const uint8_t* cmd) {
     __try {
         switch (which) {
@@ -990,6 +1016,7 @@ bool FitsSafe(int which, const uint8_t* cmd) {
             case kMergeNavies: return TaskForceListFits(cmd, nullptr, 0x28, 0x34, "a merge command's task force is not a task force");
             // Into a theater: whole fleets (+0x38) as they are; task forces (+0x50 / +0x5c) into a new fleet.
             case kTheaterFleet: return TaskForceListFits(cmd, nullptr, 0x50, 0x5c, "a theater command's task force is not a task force");
+            case kDeployAirWing: return DeployAirWingFits(cmd);
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1019,7 +1046,7 @@ uint64_t __fastcall HookCanExec(void* cmd, void* a2, void* a3, void* a4) {
 void* const kCanExecDetours[kCmdCount] = {(void*)&HookCanExec<0>, (void*)&HookCanExec<1>, (void*)&HookCanExec<2>,
                                           (void*)&HookCanExec<3>, (void*)&HookCanExec<4>, (void*)&HookCanExec<5>,
                                           (void*)&HookCanExec<6>, (void*)&HookCanExec<7>,
-                                          (void*)&HookCanExec<8>};
+                                          (void*)&HookCanExec<8>, (void*)&HookCanExec<9>};
 
 bool Fail(const char* why) {
     Log("ship_domains: %s; ship domains unavailable", why);

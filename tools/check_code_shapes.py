@@ -1093,11 +1093,11 @@ def check_ship_domains(img, codes, text_va, text):
     slots = []
     for c in ('CMoveShipsCommand', 'CNavyDetachShipsAndMergeCommand', 'CSetFleetCommand', 'CSetFleetHomeBaseCommand',
               'CSetNavalDeploymentTargetCommand', 'CReorganizeShipsCommand', 'CCreateFleetCommand', 'CMergeNaviesCommand',
-              'CSetNavyTheaterGroupForCommand'):
+              'CSetNavyTheaterGroupForCommand', 'CDeployAirWingCommand'):
         v = img.vtable('.?AV%s@@' % c)
         slots.append(v[1][9] if v and len(v[1]) > 9 else None)
     cmds = all(slots) and len(set(slots)) == len(slots)
-    cmds = cmds and find_in(img, slots[-1], 0x20, codes['kCodeTheaterFleetCanExec']) == slots[-1]
+    cmds = cmds and find_in(img, slots[8], 0x20, codes['kCodeTheaterFleetCanExec']) == slots[8]
     # The map's province tooltip: the convoy line's single reference, its function's prologue.
     trefs, _ = cs.anchor_refs(img.d, text_va, text, 'CONVOY_DOMINANCE_COST_REDUCTION_EXPLANATION')
     tstart = img.func_start(trefs[0]) if len(trefs) == 1 else None
