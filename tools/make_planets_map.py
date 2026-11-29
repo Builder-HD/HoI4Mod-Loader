@@ -689,16 +689,45 @@ def write_space_map_mode(out, game, loc):
         fail("%s: the map mode bar's bottom background was not found (the space map mode's button goes before it)" % src)
     ind = anchor.group(1)
     block = ("\n{i}buttonType = {{\n{i}\tname = \"hl_space_map_mode_button\"\n{i}\tposition = {{ x=508 y=86 }}\n"
-             "{i}\tspriteType =\"GFX_add_prod_naval_line\"\n{i}\tpdx_tooltip = \"HL_SPACE_MAP_MODE\"\n"
+             "{i}\tspriteType =\"GFX_add_prod_naval_line\"\n"
              "{i}\tclicksound = ui_mapmode_strategic_navy\n{i}\toversound = ui_menu_over\n{i}}}\n"
              "\n{i}containerWindowType = {{\n{i}\tname = \"hl_space_map_mode_glow\"\n{i}\tposition = {{ x = 511 y = 85 }}\n"
              "{i}\tsize = {{ width = 60 height = 40 }}\n{i}\tclipping = no\n{i}\talwaystransparent = yes\n{i}\thide = yes\n"
              "{i}\ticonType = {{\n{i}\t\tname = \"hl_space_map_mode_glow_icon\"\n{i}\t\tposition = {{ x = 0 y = 0 }}\n"
              "{i}\t\tspriteType = \"GFX_prod_new_equipment_glow\"\n{i}\t\talwaystransparent = yes\n{i}\t}}\n{i}}}\n").format(i=ind)
     text = text[:anchor.start()] + block + text[anchor.start():]
+    # The naval button's unselected look, over it in each layout of the bar (shown while the space mode
+    # is on: the game would show the naval button selected): its deselected sprite, the naval frame.
+    out_text, pos, count = [], 0, 0
+    for m in re.finditer(r'buttonType = \{\s*\n\s*name = "mapmode_button_2_s"', text):
+        depth, i = 0, text.index("{", m.start())
+        while True:
+            depth += {"{": 1, "}": -1}.get(text[i], 0)
+            i += 1
+            if depth == 0:
+                break
+        block_s = text[m.start():i]
+        where = re.search(r"position = \{[^}]*\}", block_s)
+        ind = re.search(r"\n([ \t]*)$", text[:m.start()]).group(1)
+        out_text.append(text[pos:i])
+        out_text.append(("\n{i}buttonType = {{\n{i}\tname = \"hl_space_naval_button\"\n{i}\t{p}\n"
+                         "{i}\tquadTextureSprite = \"GFX_mapmode_buttons_deselected_big\"\n{i}\tframe = 3\n"
+                         "{i}\tclicksound = ui_mapmode_strategic_navy\n{i}\toversound = ui_menu_over\n{i}\thide = yes\n{i}}}").format(
+            i=ind, p=where.group(0)))
+        pos = i
+        count += 1
+    if not count:
+        fail("%s: no mapmode_button_2_s (the naval button's unselected look goes after it)" % src)
+    text = "".join(out_text) + text[pos:]
     write_text(os.path.join(out, "interface", "mapmodes_interface.gui"), text)
-    loc.append(' HL_SPACE_MAP_MODE:0 "Space map mode\\nThe naval map mode for spaceships and space: the space theaters, '
-               'fleets and zones. Click again (or pick another map mode) to leave it."')
+    # Its tooltip is the naval button's, its keys read as KEY_space (ship_domains).
+    loc.extend([
+        ' MAPMODE_STRATEGIC_NAVY_space:0 "\u00a7HSpace\u00a7! map mode"',
+        ' MAPMODE_STRATEGIC_NAVY_DESCRIPTION_space:0 "Shows the space zones and what your space fleets are doing '
+        'there: the space theaters, their fleets and missions. \\nThe planets\' seas are greyed out."',
+        ' MAP_MODE_CLICK_INFO_space:0 "\u00a7GClick\u00a7! to change map mode \\n\u00a7GClick\u00a7! again to leave it"',
+        ' SHORTCUT_space:0 ""',
+    ])
 
 
 def write_space_domain(out, loc):
@@ -710,7 +739,7 @@ def write_space_domain(out, loc):
                "# The spaceships' domain (hoi4_loader ship_domains, MODDING.md).\n"
                "space = {\n\tarchetypes = { space_hull_light space_hull_cruiser space_hull_heavy space_fighter_airframe }\n\tcontinents = { space }\n"
                "\tterrains = { space_deep space_asteroids space_hyperlane }\n"
-               "\tmap_mode = { button = hl_space_map_mode_button glow = hl_space_map_mode_glow }\n}\n")
+               "\tmap_mode = { button = hl_space_map_mode_button glow = hl_space_map_mode_glow naval_look = hl_space_naval_button }\n}\n")
     loc.extend([
         ' MINIMUM_SEAZONE_DOMINANCE_NEEDED_space:0 "This space zone needs at least $VALUE|0Y$ \u00a3naval_dominance_texticon\u00a3 '
         '\u00a7HSpace Dominance\u00a7! to count as under friendly control."',
