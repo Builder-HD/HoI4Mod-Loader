@@ -9627,3 +9627,33 @@ Checks: 221/221 signatures, 111/111 shapes on four builds; smoke passed.
   way round; the planets' sea zones greyed (the water and terrain shaders: a flag in the globe's
   constants, the zones on a planet desaturated while it is set); the Navy Overview's rows likewise.
 - Not changed by the space flag: zooming to the space map keeps the current mode (U26.5).
+
+### U26.9: step 3, the space map mode (2026-11-29)
+
+**Engine (`engine_map_mode.cpp`):** the map mode change `FUN_140ab9e60(dispatcher, mode, flag)`
+(`kSigMapModeSet`; the current mode `**(dispatcher + 8)`), the map mode bar's click `FUN_141614310(bar,
+button)` (`kSigMapBarClick`: the slot's mode from `bar + 0x3240 + slot * 4`, the dispatcher from its
+global getter, both read from `kCodeMapBarClickSet`), the bar's setup `FUN_141614ed0(bar)`
+(`kSigMapBarSetup`: its root window at +0x3358; buttons found by name through the root's vtable
++0x68 (`kCodeMapBarFind`), windows through +0x108, whose element part is +0x30 as the setup hides its
+own). The naval map mode is **2** (a first logging build read 8: that is a small mode of the right
+column; logged again by clicking the naval button: `0 -> 2`).
+
+**ship_domains:** a domain's `map_mode = { button glow }`. At the bar's setup the button is bound
+(`BindButtonClick`), the glow window found. Its click: the naval mode (`MapModeSet(2)` when not
+already), `SetMapModeDomain(domain)`, the camera to the space map (`Globe::RequestSpaceView`: the
+current planet's orbit at the height zooming out of its globe arrives at); a second click, the bar's
+click (hooked: before its change) or a change to another mode turns it off. The naval outliner
+(`FUN_14191e3a0`, found by its read of the player's theater list, `kSigOutlinerTheaters`) builds one row
+per theater with ships: while it builds, the manager's list holds only the mode's theaters (a copy
+in its place, put back after), so no gaps. **globe:** `HL_GlobeU.z` set while a domain's mode is on;
+`HL_GlobeGreySea` in the terrain's final output greys the planets' seas (blended at the coast).
+
+**In game (1.20.1):** the button left of the naval one (`GFX_add_prod_naval_line` for now), bound with
+its glow. Click: `the space map mode on`, `map mode 0 -> 2`, the camera to Earth A's orbit, the glow
+on, the outliner only Earth A Theater 1 (the spaceships); Earth's seas grey. The naval button or a
+second click: off, the outliner only Earth A Theater 2 (the test destroyer's). **Not yet:** the Navy
+Overview's lists, the seas greyed on the flat map (the globe publishes no constants while flat), the
+space wording, the button's own icon (step 5).
+Checks: 225/225 signatures, 112/112 shapes on four builds; globe_test 398 checks, shaders compiled;
+smoke passed.

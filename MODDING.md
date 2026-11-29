@@ -2497,6 +2497,15 @@ space = {
   a module with `add_equipment_type = carrier` and `carrier_size` (the game's carrier test reads the
   design's types), e.g. a hangar on a cruiser's custom slot; planes for it need `carrier_capable =
   yes` and a wing type (`common/units`) that needs their airframe, as vanilla's `cv_fighter`.
+- **A map mode of its own:** `map_mode = { button = <name> glow = <name> }` in a domain's block. The
+  mod adds a `buttonType` of that name (and optionally a `containerWindowType`, the glow, shown while
+  the mode is on) to its copy of `interface/mapmodes_interface.gui`, inside `MapmodesInterface_Ingame`.
+  The button turns the domain's map mode on: the game's naval map mode for the domain, the camera to
+  the space map (the current planet's orbit) when there is one. While it is on the naval outliner
+  lists only the domain's theaters (the naval mode otherwise only the theaters of no domain), and the
+  planets' seas are greyed on the globe and over space. A second click, a click on any button of the
+  map mode bar or another map mode turns it off. Log: `<domain>: map mode button <name> bound`,
+  `the <domain> map mode on` / `off`.
 - **Theaters:** a naval theater holds fleets of one domain, and so does its reserve. A fleet without
   a theater goes to the first theater of its domain (one is made, as the game makes the first, when
   there is none: "<country> Theater 2"); each day a fleet in a theater of another domain moves to one

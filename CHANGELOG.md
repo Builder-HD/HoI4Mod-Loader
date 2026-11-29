@@ -41,6 +41,12 @@ A–F; NOTES.md has the findings and test results behind each.
   fleets out of a theater of another domain, and moving fleets into a theater or its reserve of
   another domain is refused. The country's daily update is now one hook shared by engine_events and
   ship_domains. 3 new signatures, 1 anchor, 1 code shape, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2.
+- **`ship_domains`: a domain's map mode.** `map_mode = { button glow }`: a button of the mod in the
+  map mode bar turns on the naval map mode for the domain (its theaters only in the outliner, the
+  planets' seas greyed, the camera to the space map); the naval mode lists the other theaters. New
+  engine part `engine_map_mode.cpp` (the map mode change, the bar's click and setup): 4 new
+  signatures and 1 code shape, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2. The planets test: a
+  Space map mode button left of the naval one.
 - **New feature `terrain_speed`** (engine tier; guard `hoi4_loader_feature_terrain_speed`; MODDING.md
   "Ship speed by terrain and module", NOTES.md U24). Ships' travel speed in a terrain by their
   designs' modules: `space_hyperlane = { naval_speed = -0.75 modules = { space_hyper_engine_light = 2.0 } }`
