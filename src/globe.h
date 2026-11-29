@@ -132,13 +132,15 @@ struct View {
     std::vector<float> lastLook;     // per planet: x, z where it was last looked at
     bool background = false;
     bool space = false;              // over the space map: every planet with an orbit as a disc there
+    bool greySeas = false;           // a domain's map mode: the planets' seas greyed (theirs are the space's)
 };
 
 // The shader's constants (register b13): four globals and 8 float4 per planet (NOTES.md T9).
 //   A = (fold t of the current planet, overview p, map width, 1 / map width)
 //   B = (planet count, current planet, name alpha, background on)
 //   E = (ice colour, 0), F = (polar sea colour, 0)
-//   S = the space map's rectangle (x0, z0, w, h); U = (over space, the camera's look-at x, 0, 0)
+//   S = the space map's rectangle (x0, z0, w, h); U = (over space, the camera's look-at x, planets' seas
+//   greyed, 0)
 //   per planet: 0 rectangle (x0, z0, w, h); 1 centre xyz, radius; 2 look-at x, z, cos, sin of its
 //   latitude; 3 equator z, radians per z, radians per x, kind (0 hidden, 1 its map, 2 its image);
 //   4 ice north z, ice south z, ice edge width, height scale; 5 name row v0, dv, length, height (in
@@ -206,5 +208,10 @@ std::string PatchSkyShader(const std::string& sky);
 const char* HlslCode();
 std::string PatchVertexCode(const std::string& code, int mode, int* count);
 std::string PatchPixelCode(const std::string& code, int* count);
+
+// The camera to the space map (the current planet's orbit, at the height zooming out of its globe at
+// space_height arrives at), at the next frame; nothing when already over space or without one.
+// Any thread (plugin_globe.cpp).
+void RequestSpaceView();
 
 }  // namespace Globe

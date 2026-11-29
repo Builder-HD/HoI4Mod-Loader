@@ -270,6 +270,7 @@ bool MakeParams(const Settings& s, const std::vector<Planet>& planets, float map
     out->e[0] = s.polarColor[0], out->e[1] = s.polarColor[1], out->e[2] = s.polarColor[2];
     out->f[0] = s.polarSeaColor[0], out->f[1] = s.polarSeaColor[1], out->f[2] = s.polarSeaColor[2];
     out->u[1] = v.lookX;
+    out->u[2] = v.greySeas ? 1.0f : 0.0f;
     if (v.space) {
         out->a[0] = 1.0f, out->b[2] = 1.0f, out->u[0] = 1.0f;
         out->s[0] = s.spaceX, out->s[1] = s.spaceY, out->s[2] = s.spaceW, out->s[3] = s.spaceH;
@@ -436,7 +437,7 @@ const char kHlsl[] =
     "\tfloat4 HL_GlobeE;\t// the ice's colour\n"
     "\tfloat4 HL_GlobeF;\t// the polar seas' colour\n"
     "\tfloat4 HL_GlobeS;\t// the space map's rectangle (x0, z0, w, h)\n"
-    "\tfloat4 HL_GlobeU;\t// over the space map (1), the camera's look-at x, 0, 0\n"
+    "\tfloat4 HL_GlobeU;\t// over the space map (1), the camera's look-at x, planets' seas greyed (1), 0\n"
     "\tfloat4 HL_GlobeP[ 128 ];\t// 8 per planet (globe.h)\n"
     "};\n"
     "Texture2D HL_GlobeSpace : register( t20 );\n"
@@ -680,9 +681,20 @@ const char kHlsl[] =
     "\tfloat4 vC = HL_GlobeP[ i * 8 + 1 ];\n"
     "\treturn ( q.xz - vC.xz ) / vC.w;\n"
     "}\n"
+    "// A domain's map mode (the space mode): the planets' seas greyed, their zones not the mode's (blended at\n"
+    "// the coast as HL_GlobeSea).\n"
+    "float3 HL_GlobeGreySea( float3 vColor, float3 vPrepos )\n"
+    "{\n"
+    "\tif ( HL_GlobeU.z <= 0.5f || HL_GlobePlanetOf( vPrepos ) < 0 )\n"
+    "\t\treturn vColor;\n"
+    "\tfloat fSea = saturate( ( WATER_HEIGHT - vPrepos.y ) * 1.5f );\n"
+    "\tfloat fGrey = dot( vColor, float3( 0.299f, 0.587f, 0.114f ) ) * 0.75f;\n"
+    "\treturn lerp( vColor, float3( fGrey, fGrey, fGrey ), fSea * 0.85f );\n"
+    "}\n"
     "// The names over the terrain's final output (in the overview); its alpha is the glow, cleared under them.\n"
     "float4 HL_GlobeNameOut( float4 vOut, float3 vPrepos )\n"
     "{\n"
+    "\tvOut.rgb = HL_GlobeGreySea( vOut.rgb, vPrepos );\n"
     "\t// The space map: the background image added to its (dark) lit ground; the map modes and borders\n"
     "\t// stay over it. It glows as the sky beside it does (alpha 1), so the two match.\n"
     "\tif ( HL_GlobeU.x > 0.5f && vPrepos.x >= HL_GlobeS.x && vPrepos.x <= HL_GlobeS.x + HL_GlobeS.z && vPrepos.z >= HL_GlobeS.y && vPrepos.z <= HL_GlobeS.y + HL_GlobeS.w )\n"

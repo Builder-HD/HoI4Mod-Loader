@@ -164,6 +164,7 @@ std::vector<float> g_lastLook;         // per planet x, z
 float g_focus[2] = {0, 0};             // the overview layout point under the camera
 bool g_othersVisible = false;          // in the overview, another planet is on screen
 bool g_space = false;                  // over the space map (NOTES.md Part U)
+std::atomic<bool> g_wantSpace{false};  // RequestSpaceView
 bool g_discsInView = true;             // over space: a planet's disc is in the game's view area
 float g_aspect = 16.0f / 9.0f;         // the view's, last frame
 bool g_namesBuilt = false;
@@ -281,6 +282,7 @@ void Apply(void* mapCamera, bool fresh) {
     if (!g_space) lz = Clampf(lz, cur.z0, cur.z0 + cur.h);
     Globe::View v;
     v.space = g_space;
+    v.greySeas = Engine::MapModeDomain() > 0;
     v.current = g_cur, v.t = g_t, v.p = g_p, v.lookX = lx, v.lookZ = lz;
     v.focusX = g_focus[0], v.focusY = g_focus[1];
     v.fullHeight = g_settings.overviewFullHeight;
@@ -353,6 +355,30 @@ int ZoomTarget() {
         if (d < bestD) bestD = d, best = (int)i;
     }
     return best;
+}
+
+// The camera to the space map over the current planet's orbit (or the first planet with one), at
+// the height zooming out of its globe at space_height arrives at (RequestSpaceView: a map mode).
+void GoToSpace(void* cam) {
+    float lx = 0, lz = 0, height = 0;
+    if (!LookAt(cam, &lx, &lz, &height)) return;
+    int j = g_cur;
+    if (j < 0 || j >= (int)g_planets.size() || !g_planets[(size_t)j].hasOrbit) {
+        j = -1;
+        for (size_t i = 0; i < g_planets.size() && j < 0; ++i)
+            if (g_planets[i].hasOrbit) j = (int)i;
+    }
+    if (j < 0) return;
+    const Globe::Planet& c = g_planets[(size_t)j];
+    if (g_cur >= 0 && g_cur < (int)g_planets.size()) g_lastLook[g_cur * 2] = lx, g_lastLook[g_cur * 2 + 1] = lz;
+    float scale = c.orbitR / (c.w / 6.2831853f);
+    float over = g_settings.spaceHeight * scale + c.orbitR;
+    Engine::GlobeShiftCamera(cam, c.orbitX - lx, c.orbitZ - lz);
+    Engine::GlobeSetCameraHeight(cam, over);
+    g_space = true;
+    g_t = 1.0f, g_p = 0.0f, g_othersVisible = false;
+    g_prevHeight = over;
+    Log("globe: to the space map at %s's orbit (a map mode; camera height %.0f)", c.name.c_str(), over);
 }
 
 // The game moving the camera onto another planet or onto the space map (centring on a unit, a base,
@@ -457,6 +483,7 @@ void Frame() {
     if (!g_namesBuilt && (g_settings.overviewHeight > 0 || g_settings.hasSpace) && GlobeD3D::Ready()) BuildNames();
     float lx = 0, lz = 0, height = 0;
     if (wanted) FollowJump(cam);
+    if (g_wantSpace.exchange(false) && wanted && g_settings.hasSpace && !g_space) GoToSpace(cam);
     if (!LookAt(cam, &lx, &lz, &height)) return;
     g_height = height;
     if (g_settings.hasSpace && SpaceFrame(cam, wanted, &lx, &lz, &height)) return;
@@ -990,6 +1017,10 @@ void BuildOutline(const std::vector<uint8_t>& fill, int W, int H, int RH, std::v
 }
 
 }  // namespace
+
+namespace Globe {
+void RequestSpaceView() { g_wantSpace.store(true); }
+}  // namespace Globe
 
 bool GlobeInit() {
     if (!Engine::HaveGlobe() || !Engine::HaveAttentionCamera() || !Engine::HaveFlags() || !Engine::HaveTokens() ||
