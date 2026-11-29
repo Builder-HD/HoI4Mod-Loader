@@ -2407,8 +2407,9 @@ space hulls out of the naval tab, a button at x = 265 in its copy of the product
   The loader draws every planet with an orbit as its globe in its hole (centred on the map's level, so
   from any angle it covers its whole hole; turned as it was last looked at, its name on it), and the
   background image over the space map's ground, glowing as the sky beside it does. Fleet counters show
-  over space as over any sea (at the game's own zoom cutoff); the naval map mode's sea colours do not
-  yet (the game's water, which carries them, is hidden while the map is bent). Over space the game
+  over space as over any sea (at the game's own zoom cutoff); so does the naval map mode (the zones'
+  borders, missions, patrolled and dominated zones), the game's water drawn over space with only its
+  map mode layers. Over space the game
   draws only the planets' terrain for their discs, and only while a disc is in view: their icons,
   cities, trees, shadows and railways are left out (drawn at full detail when zoomed in, they would
   cost most of the frame rate).

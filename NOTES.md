@@ -9549,3 +9549,34 @@ theater's reserve fleet may hold both navies; left until now on purpose).
 - In space mode, should the planets' own zones (seas on Earth) be greyed, or the mode only shows
   space (the camera over the space map)?
 - Dock colours: own green, ally blue as drafted?
+
+### U26.5: the owner's answers (2026-11-29)
+
+- Zooming out to the space map keeps the current map mode; the space mode only by its button.
+- A spaceship's first theater is made by the loader (as the game does for the navy), and the player
+  may still make theaters by hand.
+- In space mode the planets' sea zones are greyed out.
+- Dock colours as drafted: own green, allies blue.
+
+### U26.6: step 1, the naval map mode over the space map (2026-11-29)
+
+**Why nothing showed:** the naval map mode's sea colours are the water's: `pdxwater.shader` lays the
+gradient borders (with the sea's cutoffs, `GB_OUTLINE_CUTOFF_SEA`), the secondary colour mask and
+`dominance_fx_apply` (its third gradient border texture, the friendly and enemy colours, bound only for
+the water) over the sea. The terrain's own `gradient_border_apply` uses the land's settings, and the
+loader hides the water while the map is bent, the space map included.
+
+**Now:** over space the water stays, every vertex of it (`HL_GlobeHide`): its grid is coarse, and the
+first try kept only vertices on the space map, which dropped every quad with a corner beyond it (a test
+that painted the space water red showed nothing; keeping every vertex painted the whole view). Its
+pixel shader (`kSpaceWater`, before its lighting) cuts pixels off the space map and in a planet's hole
+(the second try: there the water's depth kept the sky pass from drawing the disc's polar cap, a black
+cap on Earth's disc), and on the space map draws no sea, only the map mode's layers as the water calls
+them: each is a blend toward its colour, so applied over black and over white the two results give the
+colour and its coverage, drawn with the water's own alpha blending over the space ground.
+
+**In game (1.20.1):** normal map mode over space unchanged; naval map mode: the zones' borders glow as
+the seas' do; the First Space Fleet's patrol over Asteroid Belt 2: the mission's outline at once, the
+zone filled blue once it operates there (April 1936). Not seen: dominance colours (150 needed, the
+fleet's not that strong) and the selected zone's highlight (not drawn over space: another layer).
+Checks: globe_test 398 checks, 121 vertex and 150 pixel shaders compiled (36 water).

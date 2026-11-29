@@ -34,6 +34,8 @@ A–F; NOTES.md has the findings and test results behind each.
   zooming in with the cursor on a planet enters it (moving over it low down did).
 - The planets test: Space Fighters in the Plane Designer (vanilla's carrier fighter blueprints) and the
   production list (its picture); the air wing test decision adds 40 of each fighter to the stockpile.
+- **`globe`: the naval map mode over the space map.** The zones' borders, missions and dominance show
+  over space as over the sea (the game's water drawn there with only its map mode layers).
 - **New feature `terrain_speed`** (engine tier; guard `hoi4_loader_feature_terrain_speed`; MODDING.md
   "Ship speed by terrain and module", NOTES.md U24). Ships' travel speed in a terrain by their
   designs' modules: `space_hyperlane = { naval_speed = -0.75 modules = { space_hyper_engine_light = 2.0 } }`
