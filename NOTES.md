@@ -9397,3 +9397,53 @@ the tenth in `ship_domains`' list (can-execute, slot 9): refused when the planes
 base's differ ("an air wing at an air base refused"). Checks: 214/214 signatures, 109/109 shapes (10
 can-execute slots distinct) on four builds; smoke passed. **The owner's test again**: the deploy
 needs planes in the stockpile, which the fresh test start doesn't have.
+
+### U25.4: plane lists by domain, camera jumps, Space Fighters in the designer (2026-11-29)
+
+Owner: the Plane Designer for space fighters; double-clicking a plane in space doesn't move the
+camera right; space fighters not in a land base's list, carrier planes not in a space carrier's, space
+fighters not among a carrier's planes.
+
+**Designer (generator):** the plane designer finds an airframe's blueprint by name
+(`equipment_designer_<type>[_<culture>]`, interface/equipmentdesigner/planes): vanilla's 8 blueprints
+of `cv_small_plane_airframe_1` copied under the space fighter's name. Its list picture: the graphic
+database (gfx/interface/equipmentdesigner/graphic_db) default entry for both space fighter types,
+vanilla's basic small airframe icon and light plane model. In game: the designer opens it with the
+blueprint, the wing shows the picture.
+
+**Plane lists.** The base view's "Create new Air Wing" list (`CPlaneTypeSelectionWindow`, entries
+`CPlaneTypeSelectionEntry`) and its quick-deploy buttons (`CWingQuickDeployWidget`) ask
+`FUN_141f0dd80(entry, base)`: planes in stock and the planes fit the base's kind; a no only
+*disables* (vtable +0x298 enable / +0x2a0 disable; the hide idiom is +0x80 and the flag,
+kSigGuiHideShow). The entry: +8 its wing type (`CSubUnitDefinition`), +0x10 its planes'
+`CEquipmentType` (both found by logging the RTTI of their vtables). Now that check also says no for
+another domain (`kSigAirQuickDeployFits`), and after each entry's and button's update
+(`kSigQuickDeployEntryUpdate`, `kSigQuickDeployButtonUpdate`) its window's element (window +0x40 /
++0x10; a window's element part at +0x30, `GuiWindowElementOffset`, the designers'
+`kCodeEqdSlotGuiBase`) is hidden or shown by domain. Two mistakes on the way: the first try took +8
+for an equipment type (both types no domain), the second read the entry's type disp one byte early
+(+47, the ModRM byte 0x4d: a fault; the fail-safe switched ship domains off for the session).
+
+**Wing types' domains.** The deploy command's +0x80 (no design: quick-deploy) is the wing type too.
+Its domain by its need: `FUN_140cb0a20` (the plane check's "an unlocked wing type needs this design's
+type", `kSigSubUnitNeedsType`) looks up `unit+0x310` by `design+0x3f0` (its type) with
+`FUN_1410980f0`, which takes the type's archetype (+0x538, production data's archetype offset) and
+searches an array of {archetype, amount} (16 bytes, data +8, count +0x14), found only with the
+archetype's byte +0x10 set (`kCodeSubUnitNeedLookup`). The loader reads the array itself against the
+domains' archetypes (new `archetypeAt` in ShipDomainHooks), once production data's offsets are
+resolved (after the hooks: the first try checked them at hook time and turned itself off).
+
+**In game (1.20.1):** at the Hangar Cruiser the list shows Space Fighter only (an empty row where
+Fighter (Carrier) was), its quick-deploy button deploys a wing ("Deploying", 10/30); at Berlin the list
+has every land type and Fighter (Carrier), no Space Fighter, and no Space Fighter button.
+
+**Camera jumps (globe).** A game "go to" sets the camera's eye and look-at targets and the camera
+glides there; the flat camera is kept on its planet each frame (Confine shifts the camera and its
+targets), so a target on another planet or on the space map was never reached: the camera stopped at
+the planet's edge. Now each frame the target look-at is read (`GlobeCameraTarget`); on another
+planet, or on the space map off every planet (over space: on a planet), the camera is put at the
+target (`GlobeSnapToTarget`) in that place's mode. **Not seen in game:** every test fleet is docked
+(double-clicking a docked fleet doesn't move the camera), and double-clicking the new wing did
+nothing while it was still deploying: the owner's test.
+
+Checks: 218/218 signatures, 110/110 shapes on 1.20.1, 1.20, 1.19.5 and 1.19.4.2; smoke passed.

@@ -2394,6 +2394,10 @@ globe and space follows it, as does its name); its hole should be as big. The pl
 space provinces, each hole ringed by hidden ports (their spaceports' naval bases, see the generator) under a disc reaching
 its corners, spaceship hulls and units, and a production tab of their own (`production_tabs`: the
 space hulls out of the naval tab, a button at x = 265 in its copy of the production view).
+- **Jumps:** when the game moves the camera to something on another planet or on the space map (a
+  fleet, an air wing, a province: double-clicking it, an event's "go to"), the camera goes there at
+  once, flat on that planet or over the space map (kept on the current planet, it would glide to its
+  edge and stay). Log: `globe: the camera sent to <planet> (x, z)` / `to the space map`.
 - **Planet -> space:** zoomed out past `space_height` over a planet's globe, the camera moves over the
   planet's orbit in the space map, at the height where the planet's disc there looks exactly as the
   globe did. From there it is an ordinary flat camera over a sea: the game draws the space zones,
@@ -2483,7 +2487,9 @@ space = {
   A plane of a domain may only use air bases of its domain, every other plane only bases of none: a
   carrier's base is its ship's domain, a land air base its state's (by the continents). Moving a
   wing there and deploying new wings from the stockpile there are refused, as the game refuses any
-  it doesn't allow. **Any ship can be a carrier** without the loader:
+  it doesn't allow; a base's "Create new Air Wing" list and its quick-deploy buttons leave out plane
+  types of another domain (a wing type's domain: of the domain archetype its `need` holds). A hidden
+  entry keeps its row (an empty row where it was). **Any ship can be a carrier** without the loader:
   a module with `add_equipment_type = carrier` and `carrier_size` (the game's carrier test reads the
   design's types), e.g. a hangar on a cruiser's custom slot; planes for it need `carrier_capable =
   yes` and a wing type (`common/units`) that needs their airframe, as vanilla's `cv_fighter`.

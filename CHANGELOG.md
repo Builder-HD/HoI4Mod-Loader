@@ -24,6 +24,15 @@ A–F; NOTES.md has the findings and test results behind each.
   signature, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2. The planets test: a Space Hangar module
   (any cruiser or heavy spaceship becomes a carrier), Space Fighters (vanilla's carrier fighter
   copied) and test decisions.
+- **`ship_domains`: plane lists by domain.** A base's "Create new Air Wing" list and quick-deploy
+  buttons leave out plane types of another domain (the game showed them, disabled); deploying by wing
+  type (quick-deploy) is checked by the wing type's need. 4 new signatures and 1 code shape, checked
+  on 1.20.1, 1.20, 1.19.5 and 1.19.4.2.
+- **`globe`: camera jumps to other planets and the space map.** The game centring the camera on
+  something on another planet or on the space map takes the camera there (it stopped at the current
+  planet's edge).
+- The planets test: Space Fighters in the Plane Designer (vanilla's carrier fighter blueprints) and the
+  production list (its picture); the air wing test decision adds 40 of each fighter to the stockpile.
 - **New feature `terrain_speed`** (engine tier; guard `hoi4_loader_feature_terrain_speed`; MODDING.md
   "Ship speed by terrain and module", NOTES.md U24). Ships' travel speed in a terrain by their
   designs' modules: `space_hyperlane = { naval_speed = -0.75 modules = { space_hyper_engine_light = 2.0 } }`
