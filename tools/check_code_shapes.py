@@ -1106,6 +1106,15 @@ def check_ship_domains(img, codes, text_va, text):
     tok = bool(tadd) and rel32(img, td + k['kSigTheaterDefaultAdd2']) == tadd and img.match_at(tadd, codes['kCodeTheaterAdd']) and \
         bool(tget) and img.match_at(tget, codes['kCodeFleetTheater']) and bool(cu) and rel32(img, cu + k['kSigCountryFleetUpdateCall']) == td and \
         bool(img.func_start(cu)) and img.is_code(rel32(img, td + k['kSigTheaterDefaultNew']))
+    # Map modes: the bar's click calls the change through the dispatcher's getter; the bar's setup has a
+    # button lookup; the outliner's theater list getter.
+    ms, mc, mb, ot = one('kSigMapModeSet'), one('kSigMapBarClick'), one('kSigMapBarSetup'), one('kSigOutlinerTheaters')
+    mcs = find_in(img, mc, 0x400, codes['kCodeMapBarClickSet']) if mc else None
+    fb = find_in(img, mb, 0x800, codes['kCodeMapBarFind']) if mb else None
+    og = rel32(img, ot + k['kSigOutlinerTheatersList']) if ot else None
+    mok = bool(ms and mcs and fb and og) and rel32(img, mcs + k['kCodeMapBarClickSetCall']) == ms and \
+        img.is_code(rel32(img, mcs + k['kCodeMapBarClickSetGetter'])) and img.match_at(og, codes['kCodeTheaterListGetter']) and \
+        img.d[img.va2off(fb + k['kCodeMapBarFindSlot'])] % 8 == 0 and bool(img.func_start(ot))
     # A wing type's need: the lookup the plane check calls, keyed by the type's archetype.
     nt = one('kSigSubUnitNeedsType')
     lk = rel32(img, nt + k['kSigSubUnitNeedsTypeLookup']) if nt else None
@@ -1129,6 +1138,9 @@ def check_ship_domains(img, codes, text_va, text):
             ('kCodeContinentRead (continent +0x%x)' % cont, bool(read) and 0x40 <= cont < 0x1000, hex(read) if read else 'missing'),
             ('ship_domains classes and commands (CShip, CTaskForce, CFleet, CNavalProductionLine; %d can-execute slots distinct: %s)'
              % (len(slots), cmds), classes and cmds, ' '.join(hex(x) for x in slots if x)),
+            ('kSigMapModeSet / kSigMapBarClick / kSigMapBarSetup / kSigOutlinerTheaters (bar root +0x%x, button lookup +0x%x)'
+             % ((u32(mb + k['kSigMapBarSetupRoot']), img.d[img.va2off(fb + k['kCodeMapBarFindSlot'])]) if mok else (0, 0)),
+             mok, hex(ms) if ms else 'missing'),
             ('kSigTheaterDefault / kCodeTheaterAdd / kCodeFleetTheater / kSigCountryFleetUpdate (manager +0x%x, theater fleets +0x%x, fleet theater +0x%x)'
              % ((u32(cu + k['kSigCountryFleetUpdateManager']), img.d[img.va2off(tadd + k['kCodeTheaterAddData'])], u32(tget + 3)) if tok else (0, 0, 0)),
              tok, hex(td) if td else 'missing'),

@@ -1653,6 +1653,26 @@ static const size_t kSigCountryFleetUpdateManager = 6, kSigCountryFleetUpdateCal
 // The country's daily update (FUN_1407303a0(country), 1.20.1; its profiler zone's name, lea at +0x32;
 // one caller, the game's daily loop on the main thread).
 ANCHOR(kAnchorCountryDaily, "country.daily")
+// The map mode change (FUN_140ab9e60(dispatcher, mode, flag), 1.20.1; CMapModeDispatcher): mode 3
+// asks a DLC first.
+SIG(kSigMapModeSet, "40 56 41 55 41 57 48 83 EC 40 45 0F B6 E8 8B F2 4C 8B F9 83 FA 03 75 ?? B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 75")
+// The map mode bar's click (FUN_141614310(bar, button), 1.20.1; CMapModesInterface): the slot's mode
+// from the bar's table, the dispatcher from its getter (call +0), the change (call +16).
+SIG(kSigMapBarClick, "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 30 48 8B F9 48 8B DA 48 8B 89 ?? ?? ?? ?? E8 ?? ?? ?? ?? 0F B6 F0 48 8B CB 48 8B 03 FF 90 ?? ?? ?? ?? 84 C0 74 ?? 0F B6 83 ED 00 00 00")
+CODE(kCodeMapBarClickSet, "E8 ?? ?? ?? ?? 8B 96 ?? ?? ?? ?? 45 33 C0 48 8B C8 E8")
+static const size_t kCodeMapBarClickSetGetter = 0, kCodeMapBarClickSetCall = 17;
+// The map mode bar's setup (FUN_141614ed0(bar), 1.20.1): its root window stored at +disp32 (+69), the
+// first lookup (an icon's) through the root's vtable +disp32 (+79); the buttons' lookup (container,
+// name, 1) through +disp8 (kCodeMapBarFind +10); windows through the first one.
+SIG(kSigMapBarSetup, "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 F8 48 81 EC 08 01 00 00 4C 8B E9 33 FF 44 8B E7 89 7D 50 48 8B 81 ?? ?? ?? ?? 48 8B 88 ?? ?? ?? ?? 48 8B 01 49 8D 95 ?? ?? ?? ?? 45 33 C0 FF 50 60 49 89 85 ?? ?? ?? ?? 48 8B 08 4C 8B 89")
+static const size_t kSigMapBarSetupRoot = 69, kSigMapBarSetupIconSlot = 79;
+CODE(kCodeMapBarFind, "41 B0 01 48 8D 54 24 ?? FF 50 ??")
+static const size_t kCodeMapBarFindSlot = 10;
+// The naval outliner's theater rows (FUN_14191e3a0, 1.20.1): the player's theater manager (+disp32
+// at +10), its list (getter call +14: `lea rax, [rcx+disp8]; ret`, {data, count at +0xc}).
+SIG(kSigOutlinerTheaters, "80 7D 58 00 74 01 CC 48 8B 8B ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 38 48 63 40 0C")
+static const size_t kSigOutlinerTheatersManager = 10, kSigOutlinerTheatersList = 14;
+CODE(kCodeTheaterListGetter, "48 8D 41 ?? C3")
 CODE(kCodeTheaterFleetCanExec, "83 79 28 00 7E ?? 83 79 44 00 75 ?? 83 79 5C 00 0F 95 C0 C3")
 // The list's naval base entries (in the builder): an entry made (the pool's count at +3; the size at
 // +14, operator new call +18, the constructor (entry, gui, window) call +44), filled with its base (the

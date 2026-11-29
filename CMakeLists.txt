@@ -88,6 +88,7 @@ add_library(hoi4_loader SHARED
     src/engine_ship_domains.cpp
     src/plugin_ship_domains.cpp
     src/engine_terrain_speed.cpp
+    src/engine_map_mode.cpp
     src/plugin_terrain_speed.cpp
     src/engine_events.cpp
     src/plugin_engine_on_actions.cpp

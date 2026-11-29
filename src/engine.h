@@ -346,10 +346,31 @@ struct ShipDomainHooks {
 };
 const void* RegionDominanceObject(int regionId);  // the region's CNavalRegionDominance, null if unresolved
 bool HookShipDomains(const ShipDomainHooks& hooks);
+// The domain whose map mode is on (0: none; the naval mode then shows domain 0). Main thread.
+void SetMapModeDomain(int domain);
+int MapModeDomain();
 // After each country's daily update (FUN_1407303a0, main thread; engine_events' research update, one
 // hook for both): listener(country). Init only, at most four. False if it can't be hooked.
 using CountryDailyListener_t = void (*)(void* country);
 bool AddCountryDailyListener(void* countryDaily, CountryDailyListener_t listener);
+
+// --- Map modes (engine_map_mode.cpp, NOTES.md U26.9) --------------------------------------------
+// The game's map mode change, the map mode bar's click and setup; for loader map modes built on a
+// game mode (the space mode: the naval map mode for a domain). Main thread.
+const int kMapModeNaval = 2;  // the game's strategic navy map mode (its bar's naval button sets it: logged, 1.20.1)
+struct MapModeHooks {
+    void (*changed)(int from, int to, bool loader);  // after any change call (loader: MapModeSet's)
+    void (*barClicked)();                            // a bar button clicked (before its change)
+    void (*barReady)();                              // the bar was set up (its elements can be found)
+};
+void ResolveMapModes();
+bool HaveMapModes();
+bool HookMapModes(const MapModeHooks& hooks);  // init only
+int MapModeCurrent();                           // -1 unknown
+bool MapModeSet(int mode);                      // false when the dispatcher isn't there yet
+// An element of the map mode bar's window by name: a button, else a window (its element part, for
+// SetElementVisible); null if none.
+void* MapBarElement(const char* name, bool button);
 
 // --- Terrain speed (terrain_speed; engine_terrain_speed.cpp, NOTES.md U24) ----------------------
 struct TerrainSpeedHooks {
