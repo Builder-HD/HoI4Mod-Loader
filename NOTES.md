@@ -9609,3 +9609,21 @@ the next day `a theater made for the fleets of domain 0`, `1 fleet(s) moved to a
 domain`: Earth A Theater 2 with the destroyer, Earth A Theater 1 the six spaceships. **Not tested:**
 the refused commands (dragging a fleet into the other theater or its reserve; the owner's test).
 Checks: 221/221 signatures, 111/111 shapes on four builds; smoke passed.
+
+### U26.8: step 3, the space mode: what it will take (research, 2026-11-29)
+
+- The map mode bar (`interface/mapmodes_interface.gui`, `MapmodesInterface_Ingame`) is numbered slots
+  (`mapmode_button_N`, `_s` the selected look) the code binds to its modes (`CMapModeWithButton`,
+  `CMapModeDispatcher`); the naval one sounds `ui_mapmode_strategic_navy`. Vanilla's scripted map
+  modes (common/map_modes) only colour countries and states, and the naval UI (the theaters' outliner,
+  the mission bar, the zones' colours) comes with the hard-coded naval mode only.
+- So the Space button is the loader's: a button added to that window by a file patch (as the
+  production tab button, U13), its click bound by `BindButtonClick` (as province building removal's
+  cross): it switches the game to its naval map mode (the function the naval button calls: to find)
+  and sets the space flag; the naval button (or any other mode: the dispatcher's current mode, to
+  find) clears it. Its selected look while the flag is set (`SetElementVisible` on a `_s` copy).
+- In space mode: the theaters' outliner rows (`CNavyTheaterGroupItem`, its fleet and reserve rows)
+  of the other domain hidden after their update (as the plane lists, U25.4), the naval mode the other
+  way round; the planets' sea zones greyed (the water and terrain shaders: a flag in the globe's
+  constants, the zones on a planet desaturated while it is set); the Navy Overview's rows likewise.
+- Not changed by the space flag: zooming to the space map keeps the current mode (U26.5).
