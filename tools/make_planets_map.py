@@ -466,6 +466,27 @@ def write_space_content(out, game, sp, tags, loc):
         loc.append(' %s:0 "Space Fighter"' % k)
         loc.append(' %s_short:0 "Space Fighter"' % k)
         loc.append(' %s_desc:0 "A fighter for space: it flies only from spaceships with a hangar."' % k)
+    # Its Plane Designer blueprints: vanilla's for the carrier fighter's 1936 model, per graphical
+    # culture (equipment_designer_<type>[_<culture>]), under the space fighter's name.
+    bp = []
+    for path in sorted(glob.glob(os.path.join(game, "interface", "equipmentdesigner", "planes", "*.gui"))):
+        for _, _, v in parse(read_text(path)):
+            for k, o, w in v if isinstance(v, list) else []:
+                name = (get(w, "name") or "").strip('"') if k == "containerWindowType" and isinstance(w, list) else ""
+                if re.fullmatch(r"equipment_designer_cv_small_plane_airframe_1(_[a-z]+)?", name):
+                    bp.append((k, o, [(k2, o2, '"%s"' % name.replace("cv_small_plane_airframe", "space_fighter_airframe"))
+                                      if k2 == "name" else (k2, o2, v2) for k2, o2, v2 in w]))
+    if not bp:
+        fail("interface/equipmentdesigner/planes: no blueprint of cv_small_plane_airframe_1")
+    write_text(os.path.join(out, "interface", "equipmentdesigner", "planes", "hoi4_loader_space_fighter_blueprints.gui"),
+               "\n".join(dump([("guiTypes", "=", bp)])) + "\n")
+    # Its pictures (the production list, the air view) and its 3D model: the graphic database's
+    # default entry, vanilla's basic carrier fighter picture and the light plane model.
+    entry = ("\t\tpool = {\n\t\t\ticons = {\n\t\t\t\tGFX_basic_small_airframe_medium\n\t\t\t}\n"
+             "\t\t\tmodels = {\n\t\t\t\tlight_plane_entity\n\t\t\t}\n\t\t}\n")
+    write_text(os.path.join(out, "gfx", "interface", "equipmentdesigner", "graphic_db", "hoi4_loader_space_plane_icons.txt"),
+               "default = {\n" + "".join("\t%s = {\n%s\t}\n" % (k, entry)
+                                         for k in ("space_fighter_airframe", "space_fighter_airframe_1")) + "}\n")
     # The hangar: any spaceship with a slot for it (cruiser and heavy hulls' custom slots) becomes a
     # carrier for planes (the game's carrier test reads the design's type: add_equipment_type).
     write_text(os.path.join(out, "common", "units", "equipment", "modules", "hoi4_loader_space_hangar.txt"),
@@ -698,9 +719,13 @@ def write_space_tests(out, loc, tags):
               "Frigate. Give both a patrol in the lane's last zone and see which arrives first."),
              ("hl_test_create_hangar", "create_ship = { type = space_hull_cruiser_1 equipment_variant = \"Hangar Cruiser\" creator = ROOT }",
               "Test: build a hangar cruiser", "Creates a Hangar Cruiser (an Orbital Cruiser with three Space Hangars): room for 30 space fighters."),
-             ("hl_test_air_wings", "if = { limit = { tag = %s } load_oob = \"%s_air_test\" }" % (tags[0], tags[0]),
-              "Test: air wings in the capital", "A wing of Space Fighters and one of carrier fighters in the capital: the space "
-              "fighters may not move to a land air base, the carrier fighters not onto a spaceship."))
+             ("hl_test_air_wings", "if = { limit = { tag = %s } load_oob = \"%s_air_test\" } "
+              "add_equipment_to_stockpile = { type = space_fighter_airframe_1 amount = 40 variant_name = \"Space Fighter\" } "
+              "add_equipment_to_stockpile = { type = cv_small_plane_airframe_1 amount = 40 variant_name = \"Test Carrier Fighter\" }"
+              % (tags[0], tags[0]),
+              "Test: air wings in the capital", "A wing of Space Fighters and one of carrier fighters in the capital, and 40 of "
+              "each in the stockpile: the space fighters may not move or deploy to a land air base, the carrier fighters not "
+              "onto a spaceship."))
     body = ["hl_space_tests = {"]
     for key, effect, name, desc in tests:
         body += ["\t%s = {" % key, "\t\tcost = 0", "\t\tfire_only_once = no", "\t\tcomplete_effect = {", "\t\t\t" + effect, "\t\t}", "\t}"]
