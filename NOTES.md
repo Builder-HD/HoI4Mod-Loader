@@ -9382,3 +9382,18 @@ by; "Test Carrier Fighters" (no domain) the same way: "To Mecklenburg". The Hang
 docks are under the planet's disc, and selecting a wing and then a fleet in space is beyond the test
 automation): the owner's test. New wings from the stockpile (`CDeployAirWingCommand`, its own
 checks) are not hooked yet, nor the AI's own air basing (it asks the same check, 4 more callers).
+
+### U25.3: new wings from the stockpile (2026-11-29)
+
+Owner's test: both Test Carrier Fighters and Space Fighters could be put onto the Hangar Cruiser.
+A debug build logging every air command's can-execute and execute (removed) showed the owner had
+**deployed new wings** from the stockpile through the cruiser's air base window:
+`CDeployAirWingCommand` (three executes per click), not the transfer, and the base check was never
+asked. Its execute (`FUN_1411e3c50`): the base's handle +0x30 (a `CAirBase`); with the flag +0x78 the
+planes are the equipment at +0x38 (`FUN_1411fee90` returns it: a wing's layout, designs at +0x20 /
++0x2c of it), else those of the archetype at +0x80 (an equipment type: its +0x5a8 type bits against
+the air mask), as a carrier's fill picks them; then `FUN_140caed90` makes the wing. Now the command is
+the tenth in `ship_domains`' list (can-execute, slot 9): refused when the planes' domain and the
+base's differ ("an air wing at an air base refused"). Checks: 214/214 signatures, 109/109 shapes (10
+can-execute slots distinct) on four builds; smoke passed. **The owner's test again**: the deploy
+needs planes in the stockpile, which the fresh test start doesn't have.
