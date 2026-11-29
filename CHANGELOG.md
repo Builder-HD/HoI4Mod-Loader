@@ -36,6 +36,11 @@ A–F; NOTES.md has the findings and test results behind each.
   production list (its picture); the air wing test decision adds 40 of each fighter to the stockpile.
 - **`globe`: the naval map mode over the space map.** The zones' borders, missions and dominance show
   over space as over the sea (the game's water drawn there with only its map mode layers).
+- **`ship_domains`: theaters of one domain.** A naval theater and its reserve hold fleets of one
+  domain: fleets without a theater go to one of their domain (made when none), a daily pass moves
+  fleets out of a theater of another domain, and moving fleets into a theater or its reserve of
+  another domain is refused. The country's daily update is now one hook shared by engine_events and
+  ship_domains. 3 new signatures, 1 anchor, 1 code shape, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2.
 - **New feature `terrain_speed`** (engine tier; guard `hoi4_loader_feature_terrain_speed`; MODDING.md
   "Ship speed by terrain and module", NOTES.md U24). Ships' travel speed in a terrain by their
   designs' modules: `space_hyperlane = { naval_speed = -0.75 modules = { space_hyper_engine_light = 2.0 } }`

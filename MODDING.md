@@ -2497,6 +2497,12 @@ space = {
   a module with `add_equipment_type = carrier` and `carrier_size` (the game's carrier test reads the
   design's types), e.g. a hangar on a cruiser's custom slot; planes for it need `carrier_capable =
   yes` and a wing type (`common/units`) that needs their airframe, as vanilla's `cv_fighter`.
+- **Theaters:** a naval theater holds fleets of one domain, and so does its reserve. A fleet without
+  a theater goes to the first theater of its domain (one is made, as the game makes the first, when
+  there is none: "<country> Theater 2"); each day a fleet in a theater of another domain moves to one
+  of its own (from a save, or where the game puts new ships into a theater itself). Moving a fleet or
+  task forces into a theater, or into its reserve, of another domain is refused. The player may make
+  theaters as before ("New Theater").
 - **Domains of things:** a ship's by its hull's archetype, a task force's by its ships, a fleet's by
   its task forces (an empty one by its home base), a naval base's by its state's continent.
 - Archetypes are archetypes (`is_archetype = yes`): listing an equipment type takes its archetype

@@ -9580,3 +9580,32 @@ the seas' do; the First Space Fleet's patrol over Asteroid Belt 2: the mission's
 zone filled blue once it operates there (April 1936). Not seen: dominance colours (150 needed, the
 fleet's not that strong) and the selected zone's highlight (not drawn over space: another layer).
 Checks: globe_test 398 checks, 121 vertex and 150 pixel shaders compiled (36 water).
+
+### U26.7: step 2, theaters of one domain (2026-11-29)
+
+**Where theaters mix.** A fleet without a theater goes to the country's first theater:
+`FUN_1415b6f60(manager, fleet)` (the manager at country +0x160: its theaters, raw pointers, list +0x10
+/ count +0x1c; none: one made by `FUN_1415b71f0(manager)`, a `CNavyTheaterGroup` named by the game);
+it adds with `FUN_141659450(theater, fleet)` (the fleet's theater at +0xd0, the theater's fleets list
++0x20 / count +0x2c). Callers: the country's fleet update `FUN_1407471c0` (at setup only), two more.
+A reserve is not a fleet of its own: the theater's fleets whose task forces are on mission 8 (no
+mission). `create_ship` and deliveries with a target theater add a new fleet to that theater
+directly, and the map's fleets get their theater while still empty (no domain yet).
+
+**Now (ship_domains):** the default placement is hooked (`kSigTheaterDefault`): a fleet of a known
+domain goes to the first theater of its domain, else an empty one, else a new one. Each day, after
+the country's daily update (`FUN_1407303a0`, found by its profiler zone `country.daily`,
+`kAnchorCountryDaily`), a theater's fleets of another domain than its first fleet's move to a theater
+of theirs. That function is engine_events' research update too (`MH_ERROR_ALREADY_CREATED` on the
+first try): it is now one hook, `AddCountryDailyListener` (engine_events' detour calls the listeners
+after the original; whichever registers first installs it). Commands: `CSetNavyTheaterGroupForCommand`
+into an existing theater (+0x30, not new: flag +0x2c) checks the moved fleets' (+0x38) and task
+forces' (+0x50) domain against the theater's; `CSetAsReserveFleetCommand` (fleet +0x28, task forces
++0x30, ships +0x48, theater +0x60) the same (refused command 10, "a fleet into a theater's reserve").
+
+**In game (1.20.1):** at the start both test countries' theaters hold only spaceships (the test map
+has no navy). "Test: build a destroyer": the destroyer (`create_ship`) went into Earth A Theater 1;
+the next day `a theater made for the fleets of domain 0`, `1 fleet(s) moved to a theater of their
+domain`: Earth A Theater 2 with the destroyer, Earth A Theater 1 the six spaceships. **Not tested:**
+the refused commands (dragging a fleet into the other theater or its reserve; the owner's test).
+Checks: 221/221 signatures, 111/111 shapes on four builds; smoke passed.
