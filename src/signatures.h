@@ -1610,6 +1610,30 @@ static const size_t kSigNavalSpeedStat = 32, kSigNavalSpeedProvince = 0x38;
 // +0x68, a carrier's its ship's handle at +0x60 (the base kind FUN_140fea180 reads them so). A wing's
 // equipment at +0x1d8 (its designs, {CEquipmentVariant*, amount}, at +0x20 / +0x2c of that).
 SIG(kSigAirWingMayUseBase, "40 53 56 57 48 83 EC 20 48 8B F9 48 8B F2 48 81 C1 ?? ?? ?? ?? 83 39 00 75 06 83 79 04 00 74 ?? E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8D 88 ?? ?? ?? ?? E8")
+// May a quick-deploy plane type deploy at an air base (FUN_141f0dd80(entry, base), 1.20.1): planes in
+// stock and the planes fit the base's kind (land, carrier, submarine carrier). Asked by the base's
+// quick-deploy buttons (shown when yes), the plane type list's entries and their tooltip. The entry's
+// equipment type at +8.
+SIG(kSigAirQuickDeployFits, "48 89 74 24 10 57 48 83 EC 20 48 8B FA 48 8B F1 48 8B D1 48 8B 09 E8 ?? ?? ?? ?? 85 C0 7E ?? 48 89 5C 24 30 33 DB 48 39 5F 68 75 ?? 39 5F 60 75 09 39 5F 64 75 04 8B C3 EB 09 48 8D 4F 60 E8")
+// Does an unlocked wing type need a plane design's type (FUN_140cb0a20(type, unit types), 1.20.1; the
+// plane design check's "Unbuildable plane variant")? A CSubUnitDefinition's flags at +0x5a8, its need
+// at +0x310 (disp at +86; the lookup call at +95), looked up by the design's type (disp at +79).
+SIG(kSigSubUnitNeedsType, "48 89 5C 24 08 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 20 48 8B 5A 20 48 8B F1 48 63 42 2C 48 8D 2C C3 48 3B DD 74 ?? 0F 1F 84 00 00 00 00 00 48 8B 3B 80 BF ?? ?? ?? ?? 00 74 ?? 48 8B 87 ?? ?? ?? ?? 48 85 86 ?? ?? ?? ?? 74 ?? 4C 8B 86 ?? ?? ?? ?? 48 8D 8F ?? ?? ?? ?? 48 8D 54 24 38 E8")
+static const size_t kSigSubUnitNeedsTypeKey = 79, kSigSubUnitNeedsTypeNeed = 86, kSigSubUnitNeedsTypeLookup = 95;
+// The need's lookup (FUN_1410980f0(need, out, type)): by the type's archetype (+disp at +3), found
+// only when the archetype's byte +0x10 is set; the need an array of {key, amount} (16 bytes) at +8,
+// its count at +0x14; the amount (+8 of the entry) out, else 0.
+CODE(kCodeSubUnitNeedLookup, "4D 8B 88 ?? ?? ?? ?? 41 80 79 10 00 74 ?? 48 63 41 14 45 33 C0 85 C0 7E ?? 4C 8B 59 08 4C 8B D0 49 8B C3 33 C9 4C 39 08 74 ?? 41 FF C0 48 FF C1 48 83 C0 10 49 3B CA 7C")
+// The plane type list's entry update (FUN_142049ad0(entry, base), 1.20.1; CPlaneTypeSelectionEntry):
+// the base stored at +0x58 (disp8 at +32), the plane type read at +disp8 (+48); its background enabled
+// when the quick-deploy check says yes.
+SIG(kSigQuickDeployEntryUpdate, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 30 48 8B E9 48 89 51 58 48 83 C1 60 4C 8B F2 E8 ?? ?? ?? ?? 48 8B 4D 50 48 8B F8 4C 8B 00 49 8B 98 B0 00 00 00 E8")
+static const size_t kSigQuickDeployEntryBase = 32, kSigQuickDeployEntryType = 48;
+// A base's quick-deploy button update (FUN_1420c7020(button), 1.20.1; CWingQuickDeployWidget): the
+// quick-deploy check (call at +33) of its plane type (+disp8 at +32) and base (+disp8 at +25), then the
+// button enabled or disabled.
+SIG(kSigQuickDeployButtonUpdate, "48 89 5C 24 08 57 48 83 EC 20 48 8B D9 48 83 C1 30 E8 ?? ?? ?? ?? 48 8B 53 28 48 8B F8 48 8B 4B 20 E8 ?? ?? ?? ?? 48 8B 17 48 8B CF 84 C0 74 11")
+static const size_t kSigQuickDeployButtonBase = 25, kSigQuickDeployButtonType = 32, kSigQuickDeployButtonFits = 33;
 CODE(kCodeTheaterFleetCanExec, "83 79 28 00 7E ?? 83 79 44 00 75 ?? 83 79 5C 00 0F 95 C0 C3")
 // The list's naval base entries (in the builder): an entry made (the pool's count at +3; the size at
 // +14, operator new call +18, the constructor (entry, gui, window) call +44), filled with its base (the

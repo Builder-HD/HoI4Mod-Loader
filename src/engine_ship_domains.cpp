@@ -618,6 +618,54 @@ bool WingFitsSafe(uint8_t* wing, uint8_t* base) {
     }
 }
 
+// Planes by their equipment type (or archetype): the archetype's domain, -1 none.
+int PlaneTypeDomain(const void* type) {
+    if (!type) return -1;
+    const void* arch = Rd<const void*>(type, TypeArchetypeOffset());
+    return ArchetypeDomain(arch ? arch : type);
+}
+
+// A wing type's (CSubUnitDefinition) domain: of the first domain archetype its need holds (as the
+// game's lookup: keyed by the archetype, its byte +0x10 set), 0 none, -1 unknown (unresolved).
+uint32_t g_subUnitNeed = 0;
+uint8_t* g_needsType = nullptr;   // kSigSubUnitNeedsType
+uint8_t* g_needLookup = nullptr;  // its lookup (kCodeSubUnitNeedLookup)
+std::atomic<int> g_needState{0};  // 0 not yet, 1 resolved, -1 off
+
+// The need's offset, once production data's design -> type -> archetype offsets are known (resolved
+// after the hooks): the plane check must look up by a design's type's archetype.
+bool NeedResolved() {
+    int st = g_needState.load(std::memory_order_acquire);
+    if (st) return st > 0;
+    uint32_t arch = TypeArchetypeOffset(), type = EquipmentTypeOffset();
+    if (!arch || !type) return false;  // not yet
+    uint32_t need = Rd<uint32_t>(g_needsType, kSigSubUnitNeedsTypeNeed);
+    bool ok = Rd<uint32_t>(g_needsType, kSigSubUnitNeedsTypeKey) == type && Rd<uint32_t>(g_needLookup, 3) == arch && need && need < 0x1000;
+    if (ok) {
+        g_subUnitNeed = need;
+    } else {
+        Log("ship_domains: a wing type's need is not looked up by a design's archetype (type +0x%x, archetype +0x%x); deploying by wing type is not kept to its domain", type, arch);
+    }
+    g_needState.store(ok ? 1 : -1, std::memory_order_release);
+    return ok;
+}
+
+int SubUnitDomain(const void* unit) {
+    if (!unit || !g_needsType || !g_hooks.archetypeAt || !NeedResolved()) return -1;
+    const uint8_t* need = (const uint8_t*)unit + g_subUnitNeed;
+    int n = Rd<int>(need, 0x14);
+    const uint8_t* data = Rd<const uint8_t*>(need, 8);
+    if (n < 0 || n > 64 || (n > 0 && !data)) return -1;
+    const void* arch = nullptr;
+    for (int j = 0, d; (d = g_hooks.archetypeAt(j, &arch)) >= 0; ++j) {
+        const uint8_t* key = (const uint8_t*)arch;
+        if (!key || !Rd<uint8_t>(key, 0x10)) continue;
+        for (int i = 0; i < n; ++i)
+            if (Rd<const void*>(data, 16 * i) == key && Rd<int64_t>(data, 16 * i + 8) > 0) return d;
+    }
+    return 0;
+}
+
 // New wings from the stockpile (CDeployAirWingCommand: the base's handle +0x30; with the flag +0x78
 // the planes are the equipment at +0x38 (a wing's layout: its designs at +0x20 / +0x2c of it), else
 // those of the archetype at +0x80, as a carrier's fill picks them): the planes' domain and the base's.
@@ -633,13 +681,78 @@ bool DeployAirWingFits(const uint8_t* cmd) {
         const void* design = n > 0 && n < 16 && list ? Rd<const void*>(list, 0) : nullptr;
         if (IsA(design, g_vtVariant)) w = ShipDesignDomain(design);
     } else {
-        const void* type = Rd<const void*>(cmd, 0x80);
-        if (type) {
-            const void* arch = Rd<const void*>(type, TypeArchetypeOffset());
-            w = ArchetypeDomain(arch ? arch : type);
-        }
+        w = SubUnitDomain(Rd<const void*>(cmd, 0x80));  // the wing type (as the quick-deploy entry's)
     }
     return w < 0 || w == b;
+}
+
+// A quick-deploy plane type at a base (FUN_141f0dd80(entry, base): stock and the base's kind): the
+// entry's wing type (CSubUnitDefinition) at +8 (as the deploy command's +0x80; its planes' equipment
+// type at +0x10) and the base of one domain.
+// The base's quick-deploy buttons and the plane type list's deploy marks show only when it answers yes.
+using QuickDeployFits_t = bool(__fastcall*)(uint8_t* entry, uint8_t* base);
+QuickDeployFits_t g_quickDeployOrig = nullptr;
+
+bool QuickDeployDomainFits(uint8_t* entry, uint8_t* base) {
+    int b = AirBaseDomain(base);
+    if (b < 0) return true;
+    int w = SubUnitDomain(Rd<const void*>(entry, 8));
+    if (w < 0) w = PlaneTypeDomain(Rd<const void*>(entry, 0x10));
+    return w < 0 || w == b;
+}
+
+bool QuickDeployFitsSafe(uint8_t* entry, uint8_t* base) {
+    __try {
+        return QuickDeployDomainFits(entry, base);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_off = true;
+        Log("ERROR: ship_domains: fault while checking a quick-deploy plane type; ship domains are off for this session");
+        return true;
+    }
+}
+
+// The base's quick-deploy buttons and the plane type list's entries of another domain hidden (the
+// game only disables them): after each one's update, its root element shown or hidden by the domains.
+// An entry (CPlaneTypeSelectionEntry): its plane type and base at +disp (kSigQuickDeployEntryUpdate),
+// its window at +0x40 (its children are looked up there); a button (CWingQuickDeployWidget): its plane
+// type and base at +disp (kSigQuickDeployButtonUpdate), its window at +0x10. A window's element part
+// at GuiWindowElementOffset() (the plane type window's constructor hides its own at +0x30 so).
+using EntryUpdate_t = void(__fastcall*)(uint8_t* entry, uint8_t* base);
+using ButtonUpdate_t = void(__fastcall*)(uint8_t* button);
+EntryUpdate_t g_entryUpdateOrig = nullptr;
+ButtonUpdate_t g_buttonUpdateOrig = nullptr;
+uint32_t g_entryType = 0, g_buttonType = 0, g_buttonBase = 0;
+const uint32_t kEntryRoot = 0x40, kButtonRoot = 0x10;
+
+void ShowByDomainSafe(uint8_t* window, uint8_t* entry, uint8_t* base) {
+    uint32_t part = GuiWindowElementOffset();
+    if (!window || !part) return;
+    __try {
+        bool show = !entry || !base || QuickDeployDomainFits(entry, base);
+        uint8_t* element = window + part;
+        if (ElementVisible(element) != show) SetElementVisible(element, show);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_off = true;
+        Log("ERROR: ship_domains: fault while hiding a quick-deploy plane type; ship domains are off for this session");
+    }
+}
+
+void __fastcall HookEntryUpdate(uint8_t* entry, uint8_t* base) {
+    g_entryUpdateOrig(entry, base);
+    if (g_off || !entry || !g_hooks.archetypeDomain || !g_hooks.provinceDomain) return;
+    ShowByDomainSafe(Rd<uint8_t*>(entry, kEntryRoot), Rd<uint8_t*>(entry, g_entryType), base);
+}
+
+void __fastcall HookButtonUpdate(uint8_t* button) {
+    g_buttonUpdateOrig(button);
+    if (g_off || !button || !g_hooks.archetypeDomain || !g_hooks.provinceDomain) return;
+    ShowByDomainSafe(Rd<uint8_t*>(button, kButtonRoot), Rd<uint8_t*>(button, g_buttonType), Rd<uint8_t*>(button, g_buttonBase));
+}
+
+bool __fastcall HookQuickDeployFits(uint8_t* entry, uint8_t* base) {
+    bool r = g_quickDeployOrig(entry, base);
+    if (!r || g_off || !entry || !base || !g_hooks.archetypeDomain || !g_hooks.provinceDomain) return r;
+    return QuickDeployFitsSafe(entry, base);
 }
 
 bool __fastcall HookMayUseBase(uint8_t* wing, uint8_t* base) {
@@ -1194,6 +1307,37 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
             Log("ship_domains: the air wings' base check is not as analysed; planes are not kept to their domain");
         } else if (HookQueue(mu, (void*)&HookMayUseBase, (void**)&g_mayUseBaseOrig, "ship_domains_air_base")) {
             g_mayUseBase = mu;
+            // Wing types' domains by their need (optional: without it deploying by wing type is not
+            // checked, and the quick-deploy check goes by the entry's equipment type).
+            uint8_t* nt = SigFindUnique("sub_unit_needs_type", kSigSubUnitNeedsType);
+            uint8_t* lk = nt ? SigFollowRel32(nt + kSigSubUnitNeedsTypeLookup) : nullptr;
+            if (nt && lk && SigMatchAt(lk, kCodeSubUnitNeedLookup)) {
+                g_needsType = nt;
+                g_needLookup = lk;
+            } else {
+                Log("ship_domains: a wing type's need is not as analysed; deploying by wing type is not kept to its domain");
+            }
+            // The quick-deploy buttons (optional: without it a base offers planes it then refuses).
+            uint8_t* qd = SigFindUnique("air_quick_deploy_fits", kSigAirQuickDeployFits);
+            if (!qd || !HookQueue(qd, (void*)&HookQuickDeployFits, (void**)&g_quickDeployOrig, "ship_domains_quick_deploy")) {
+                Log("ship_domains: the quick-deploy check could not be hooked; bases offer planes of another domain (deploying them is refused)");
+            } else if (HaveElementVisibility()) {
+                // Their entries and buttons hidden (optional: without it they show disabled).
+                uint8_t* eu = SigFindUnique("quick_deploy_entry_update", kSigQuickDeployEntryUpdate);
+                uint8_t* bu = SigFindUnique("quick_deploy_button_update", kSigQuickDeployButtonUpdate);
+                if (eu && Rd<uint8_t>(eu, kSigQuickDeployEntryBase) == 0x58 && Rd<uint8_t>(eu, kSigQuickDeployEntryType) == 0x50 &&
+                    HookQueue(eu, (void*)&HookEntryUpdate, (void**)&g_entryUpdateOrig, "ship_domains_quick_deploy_entry"))
+                    g_entryType = Rd<uint8_t>(eu, kSigQuickDeployEntryType);
+                else
+                    Log("ship_domains: the plane type list's entry update is not as analysed; its entries of another domain show disabled");
+                if (bu && SigFollowRel32(bu + kSigQuickDeployButtonFits) == qd &&
+                    HookQueue(bu, (void*)&HookButtonUpdate, (void**)&g_buttonUpdateOrig, "ship_domains_quick_deploy_button")) {
+                    g_buttonType = Rd<uint8_t>(bu, kSigQuickDeployButtonType);
+                    g_buttonBase = Rd<uint8_t>(bu, kSigQuickDeployButtonBase);
+                } else {
+                    Log("ship_domains: the quick-deploy button update is not as analysed; buttons of another domain show disabled");
+                }
+            }
         }
     }
     // A task force's nearest base (optional: without it an automated space fleet may get a base at sea).

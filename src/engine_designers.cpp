@@ -683,6 +683,8 @@ const char* __fastcall XpIconDetour(uint64_t mask) {
 
 }  // namespace
 
+uint32_t GuiWindowElementOffset() { return g_guiBase; }
+
 void ResolveDesigners() {
     if (!ResolveAll()) {
         g_canOpenFn = nullptr;

@@ -75,6 +75,12 @@ int ArchetypeDomain(const void* archetype) {
     return lo < g_archetypes.size() && g_archetypes[lo].first == archetype ? g_archetypes[lo].second : 0;
 }
 
+int ArchetypeAt(int index, const void** archetype) {
+    if (!g_ready.load(std::memory_order_acquire) || index < 0 || (size_t)index >= g_archetypes.size()) return -1;
+    *archetype = g_archetypes[(size_t)index].first;
+    return g_archetypes[(size_t)index].second;
+}
+
 int ProvinceDomain(int id) {
     if (!g_ready.load(std::memory_order_acquire)) return 0;
     return id > 0 && (size_t)id < g_provinces.size() ? g_provinces[(size_t)id] : 0;
@@ -327,7 +333,7 @@ bool ShipDomainsInit() {
         return false;
     }
     g_waterKeys.assign(g_domains.size(), {});
-    if (!Engine::HookShipDomains({&ArchetypeDomain, &ProvinceDomain, &Delivered, &Refused, &DomainProvinces, &RegionDomain, &WaterKey})) {
+    if (!Engine::HookShipDomains({&ArchetypeDomain, &ProvinceDomain, &Delivered, &Refused, &DomainProvinces, &RegionDomain, &WaterKey, &ArchetypeAt})) {
         Log("%s: hooks could not be queued", kFeature);
         return false;
     }

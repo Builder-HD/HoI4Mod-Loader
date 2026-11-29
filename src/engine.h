@@ -338,6 +338,10 @@ struct ShipDomainHooks {
     // While a tooltip of a zone of a domain's waters is written: the localisation key to read
     // instead of `key` (null: `key`). UI thread. Optional.
     const char* (*waterKey)(int domain, const char* key);
+    // The archetypes of the domains, one by one: the domain (> 0) of the index'th and the archetype,
+    // -1 past the last. Any thread. Optional (without it wing types have no domain: deploying by type
+    // is not checked).
+    int (*archetypeAt)(int index, const void** archetype);
 };
 const void* RegionDominanceObject(int regionId);  // the region's CNavalRegionDominance, null if unresolved
 bool HookShipDomains(const ShipDomainHooks& hooks);
@@ -812,6 +816,9 @@ uint64_t PtabTypeMask(const char* name);
 // only, main thread. Types are CEquipmentType; a view is a CEquipmentDesignerView.
 void ResolveDesigners();  // after ResolveData (production_data's type offsets)
 bool HaveDesigners();
+// A container window's GUI element part (+offset; the one SetElementVisible takes), as the designers
+// resolve it (kCodeEqdSlotGuiBase); 0 if unresolved.
+uint32_t GuiWindowElementOffset();
 // Window kinds, as the game numbers them (view kind, TitleText).
 const int kDesignerShip = 0, kDesignerTank = 1, kDesignerPlane = 2;
 // The window the plugin wants for a type (or its archetype), or -1: such a type may open that

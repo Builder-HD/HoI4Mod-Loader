@@ -1098,6 +1098,11 @@ def check_ship_domains(img, codes, text_va, text):
         slots.append(v[1][9] if v and len(v[1]) > 9 else None)
     cmds = all(slots) and len(set(slots)) == len(slots)
     cmds = cmds and find_in(img, slots[8], 0x20, codes['kCodeTheaterFleetCanExec']) == slots[8]
+    # A wing type's need: the lookup the plane check calls, keyed by the type's archetype.
+    nt = one('kSigSubUnitNeedsType')
+    lk = rel32(img, nt + k['kSigSubUnitNeedsTypeLookup']) if nt else None
+    nok = bool(lk) and img.match_at(lk, codes['kCodeSubUnitNeedLookup']) and 0 < u32(nt + k['kSigSubUnitNeedsTypeNeed']) < 0x1000 and \
+        0 < u32(lk + 3) < 0x1000 and 0 < u32(nt + k['kSigSubUnitNeedsTypeKey']) < 0x1000
     # The map's province tooltip: the convoy line's single reference, its function's prologue.
     trefs, _ = cs.anchor_refs(img.d, text_va, text, 'CONVOY_DOMINANCE_COST_REDUCTION_EXPLANATION')
     tstart = img.func_start(trefs[0]) if len(trefs) == 1 else None
@@ -1115,7 +1120,10 @@ def check_ship_domains(img, codes, text_va, text):
              ok, hex(br)),
             ('kCodeContinentRead (continent +0x%x)' % cont, bool(read) and 0x40 <= cont < 0x1000, hex(read) if read else 'missing'),
             ('ship_domains classes and commands (CShip, CTaskForce, CFleet, CNavalProductionLine; %d can-execute slots distinct: %s)'
-             % (len(slots), cmds), classes and cmds, ' '.join(hex(x) for x in slots if x))]
+             % (len(slots), cmds), classes and cmds, ' '.join(hex(x) for x in slots if x)),
+            ('kSigSubUnitNeedsType / kCodeSubUnitNeedLookup (need +0x%x, archetype +0x%x, by the design type +0x%x)'
+             % ((u32(nt + k['kSigSubUnitNeedsTypeNeed']), u32(lk + 3), u32(nt + k['kSigSubUnitNeedsTypeKey'])) if nok else (0, 0, 0)),
+             nok, hex(lk) if lk else 'missing')]
 
 
 def check_province_terrain(img, codes, text_va, text):
