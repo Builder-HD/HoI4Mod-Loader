@@ -572,11 +572,27 @@ const char kHlsl[] =
     "\t\treturn vPos;\n"
     "\treturn HL_GlobeCull( vPos );\n"
     "}\n"
+    "// Over space (the camera over the space map).\n"
+    "bool HL_GlobeSpaceOn()\n"
+    "{\n"
+    "\treturn HL_GlobeU.x > 0.5f && HL_GlobeA.x > 0.0f;\n"
+    "}\n"
+    "// Over the space map, on it (the main camera's pass: it draws everything there).\n"
+    "bool HL_GlobeOverSpace( float3 p )\n"
+    "{\n"
+    "\treturn HL_GlobeU.x > 0.5f && p.x >= HL_GlobeS.x && p.x <= HL_GlobeS.x + HL_GlobeS.z && p.z >= HL_GlobeS.y &&\n"
+    "\t       p.z <= HL_GlobeS.y + HL_GlobeS.w && round( ( vCamPos.x - HL_GlobeU.y ) * HL_GlobeA.w ) == 0.0f;\n"
+    "}\n"
     "// Nothing of it is drawn while bent (every vertex in one point): the game's water, whose coarse grid\n"
-    "// would sink under the curved seabed; the seabed shows the sea instead (HL_GlobeSea).\n"
+    "// would sink under the curved seabed; the seabed shows the sea instead (HL_GlobeSea). Over space it\n"
+    "// stays (flat, as the space map is), every vertex of it: its grid is coarse, so a quad over the\n"
+    "// space map has corners beyond it. Its pixels off the space map are cut, those on it carry the naval\n"
+    "// map mode's colours (kSpaceWater); the planets' discs in their holes rise above it.\n"
     "float4 HL_GlobeHide( float4 vPos )\n"
     "{\n"
     "\tif ( HL_GlobeA.x <= 0.0f )\n"
+    "\t\treturn vPos;\n"
+    "\tif ( HL_GlobeU.x > 0.5f )\n"
     "\t\treturn vPos;\n"
     "\treturn float4( vCamPos + float3( 0.0f, -1000000.0f, 0.0f ), 1.0f );\n"
     "}\n"
@@ -783,6 +799,8 @@ const char kHlsl[] =
     "float4 HL_GlobeLabel( float4 vPos ) { return vPos; }\n"
     "float4 HL_GlobeSurface( float4 vPos ) { return vPos; }\n"
     "float4 HL_GlobeHide( float4 vPos ) { return vPos; }\n"
+    "bool HL_GlobeOverSpace( float3 p ) { return false; }\n"
+    "bool HL_GlobeSpaceOn() { return false; }\n"
     "float3 HL_GlobeFogDiff( float3 vDiff ) { return vDiff; }\n"
     "float3 HL_GlobeWater( float3 vColor ) { return vColor; }\n"
     "float4 HL_GlobeSky( float3 vColor, float3 vPos ) { return float4( vColor, 1.0f ); }\n"
@@ -850,6 +868,30 @@ std::string PatchCode(const std::string& code, int mode, int* count) {
 }
 
 // Pixel shader code: `X = tex2D( WaterRefraction, ... ).rgb;` gets `X = HL_GlobeWater( X );` after it.
+// The water's pixel shader over space: off the space map nothing, nor in a planet's hole (its depth
+// would keep the sky pass from drawing the planet's polar caps there); on the space map no sea
+// (waves, reflections, light), only what the map mode lays over water (its gradient borders with the sea's cutoffs, the secondary colour mask, the
+// dominance effect), as the game's water calls them. Each is a blend toward its colour: applied over
+// black and over white, the two give that colour and its coverage, drawn with the water's own alpha
+// blending over the space ground.
+const char kSpaceWater[] =
+    "\n\t\t\tif ( HL_GlobeSpaceOn() )\n"
+    "\t\t\t{\n"
+    "\t\t\t\tclip( HL_GlobeOverSpace( Input.pos ) && HL_GlobeSpaceCover( Input.pos ) > 0.5f ? 1.0f : -1.0f );\n"
+    "\t\t\t\tfloat3 vHL0 = float3( 0.0f, 0.0f, 0.0f ), vHL1 = float3( 1.0f, 1.0f, 1.0f );\n"
+    "\t\t\t\tfloat3 vHLUp = float3( 0.0f, 1.0f, 0.0f );\n"
+    "\t\t\t\tfloat vHLBloom0 = 0.0f, vHLBloom1 = 0.0f;\n"
+    "\t\t\t\tgradient_border_apply( vHL0, vHLUp, Input.uv, GradientBorderChannel1, GradientBorderChannel2, 0.0f, vGBCamDistOverride_GBOutlineCutoff.zw * GB_OUTLINE_CUTOFF_SEA, vGBCamDistOverride_GBOutlineCutoff.xy, vHLBloom0 );\n"
+    "\t\t\t\tgradient_border_apply( vHL1, vHLUp, Input.uv, GradientBorderChannel1, GradientBorderChannel2, 0.0f, vGBCamDistOverride_GBOutlineCutoff.zw * GB_OUTLINE_CUTOFF_SEA, vGBCamDistOverride_GBOutlineCutoff.xy, vHLBloom1 );\n"
+    "\t\t\t\tsecondary_color_mask( vHL0, vHLUp, Input.uv, ProvinceSecondaryColorMap, vHLBloom0 );\n"
+    "\t\t\t\tsecondary_color_mask( vHL1, vHLUp, Input.uv, ProvinceSecondaryColorMap, vHLBloom1 );\n"
+    "\t\t\t\tdominance_fx_apply( vHL0, vHLUp, Input.uv, GradientBorderChannel1, GradientBorderChannel2, GradientBorderChannel3, vGBCamDistOverride_GBOutlineCutoff.zw * GB_OUTLINE_CUTOFF_SEA, vGBCamDistOverride_GBOutlineCutoff.xy, 0.0f );\n"
+    "\t\t\t\tdominance_fx_apply( vHL1, vHLUp, Input.uv, GradientBorderChannel1, GradientBorderChannel2, GradientBorderChannel3, vGBCamDistOverride_GBOutlineCutoff.zw * GB_OUTLINE_CUTOFF_SEA, vGBCamDistOverride_GBOutlineCutoff.xy, 0.0f );\n"
+    "\t\t\t\tfloat3 vHLA = saturate( 1.0f - ( vHL1 - vHL0 ) );\n"
+    "\t\t\t\tfloat fHLA = max( vHLA.r, max( vHLA.g, vHLA.b ) );\n"
+    "\t\t\t\treturn float4( fHLA > 0.001f ? saturate( vHL0 / fHLA ) : vHL0, fHLA );\n"
+    "\t\t\t}\n";
+
 std::string PixelCode(const std::string& code, int* count) {
     static const std::regex rx(R"((?:float3\s+)?([A-Za-z_]\w*)\s*=\s*tex2D\s*\(\s*WaterRefraction\s*,[^;]*;)");
     std::string res;
@@ -863,6 +905,15 @@ std::string PixelCode(const std::string& code, int* count) {
         ++*count;
     }
     res.append(code, pos, std::string::npos);
+    // The water over space (kSpaceWater): before its lighting.
+    static const std::string kLight = "LightingProperties lightingProperties;";
+    size_t lp = res.find(kLight);
+    if (lp != std::string::npos && res.find("WaterRefraction") != std::string::npos && res.find("dominance_fx_apply") != std::string::npos &&
+        res.find("GradientBorderChannel3") != std::string::npos && res.find("Input.pos") != std::string::npos) {
+        size_t ls = res.rfind('\n', lp);
+        res.insert(ls == std::string::npos ? lp : ls, kSpaceWater);
+        ++*count;
+    }
     // The terrain's colour before the map modes are laid over it: the seabed gets the sea's colour on
     // the sphere (`diffuse.rgb = HL_GlobeSea( diffuse.rgb, TerrainColor.rgb, Input.prepos.y );`).
     static const std::regex gbRx(R"(\n([ \t]*)gradient_border_apply\s*\(\s*diffuse\.rgb)");
