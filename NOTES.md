@@ -9235,3 +9235,20 @@ Space Zone 26 in 8 to 9 days each). No error.log or loader.log errors. Checks: 2
 
 **Not yet:** the arrival time the UI shows (the UI caller goes through the same function, so it
 should match; not compared), the pathfinder (by distance).
+
+### U24.2: the space hulls in the Ship Designer (2026-11-29)
+
+Owner: "the ships should be designable. like tanks with the DLC." (Man the Guns is base game now:
+no `dlc024` folder, and the Ship Designer opens.) The designer opens from the round button on the
+right of a production list row (wrench and hammer for tanks, anchor for ships); the space hulls had
+no layout window, so they showed no picture. The designer finds a hull's layout as the window
+`equipment_designer_<archetype>` (`interface/equipmentdesigner/ships/ship_hull_light.gui` etc.):
+the generator copies vanilla's three under `equipment_designer_space_hull_light/cruiser/heavy`
+(the space hulls copy vanilla's slots, so the slot names match) and adds `GFX_SMI_space_hyper_engine_*`
+icons (vanilla's best engine's picture). No loader code.
+
+**In game (1.20.1):** the space designs and hulls show their ship pictures in the spaceship tab;
+Orbital Frigate's button opens the "Ship Designer" with the light hull's blueprint and slots;
+battery, fire control, radar/sonar, torpedo and rear custom slots list their modules; the engine slot
+lists Light Engine I-III and **Hyper Engine** (IV); choosing it makes "Orbital Frigate Mk2", save
+3 naval experience (as for any ship). No error.log lines.

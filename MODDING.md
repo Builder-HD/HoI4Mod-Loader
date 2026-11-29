@@ -2555,6 +2555,10 @@ space_hyperlane = {                     # a terrain (common/terrain)
   `movement_cost` already works).
 - Same terrain in several files or mods: the module lists add up, the last `naval_speed` wins.
 - The ship stays its unit type: the module only changes its speed.
+- **New hulls in the Ship Designer** need no loader feature: the designer draws a hull by the window
+  `equipment_designer_<archetype>` (vanilla's in `interface/equipmentdesigner/ships/`). A copy of
+  vanilla's layout under the new archetype's name (the slot names match when the hull copies
+  vanilla's slots) makes it designable like vanilla's; a new module needs a `GFX_SMI_<module>` icon.
 
 `loader.log`: `terrain_speed: 1 terrain(s) from common/hoi4_loader_terrain_speed`, per game
 `terrain_speed: space_hyperlane: naval_speed -0.75, 3 module(s)`; an unknown terrain is logged and

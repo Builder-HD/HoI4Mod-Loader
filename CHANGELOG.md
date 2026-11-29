@@ -72,7 +72,9 @@ A–F; NOTES.md has the findings and test results behind each.
   hidden spaceport docks per planet, a spaceport building, spaceship hulls and units, a
   spaceships production tab, the spaceships' ship domain and test decisions that build a spaceship
   and a destroyer, "Deep Space" and "Asteroid Belt" sea terrains (a belt column of zones between
-  each two planets; the space domain's waters, with space wording in its tooltips);
+  each two planets; the space domain's waters, with space wording in its tooltips), ship designer
+  layouts for the space hulls (vanilla's, under the space archetypes' names: the hulls open the Ship
+  Designer like vanilla's), hyperlanes with hyper engines (`terrain_speed`);
   `--planet-sizes` gives each planet its own size in space (its hole's side in
   cells, its disc's radius from it), and a run now replaces the generator's earlier output (stale
   dock states from a bigger planet broke the map). Fixed: a space zone's name crossing a planet's
