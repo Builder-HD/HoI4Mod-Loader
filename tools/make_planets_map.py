@@ -457,6 +457,25 @@ def write_space_content(out, game, sp, tags, loc):
         loc.append(' space_hyper_engine_%s_desc:0 "Lets the ship race through hyperlanes."' % h)
     mods.append("}")
     write_text(os.path.join(out, "common", "units", "equipment", "modules", "hoi4_loader_space_modules.txt"), "\n".join(mods) + "\n")
+    # The ship designer (Man the Guns): it draws a hull by its archetype's window
+    # equipment_designer_<archetype>; the space hulls get vanilla's layouts under their names (the same
+    # slots), and the hyper engines an icon (vanilla's best engine's).
+    for hull, _ in hulls:
+        src = os.path.join(game, "interface", "equipmentdesigner", "ships", "ship_hull_%s.gui" % hull)
+        if not os.path.isfile(src):
+            fail("%s missing: the ship designer's layout of the %s hull" % (src, hull))
+        gui = read_text(src)
+        name = 'name = "equipment_designer_ship_hull_%s"' % hull
+        if gui.count(name) != 1:
+            fail("%s: expected one window %s" % (src, name))
+        gui = gui.replace(name, 'name = "equipment_designer_space_hull_%s"' % hull)
+        write_text(os.path.join(out, "interface", "equipmentdesigner", "ships", "space_hull_%s.gui" % hull), gui)
+    icons = ["spriteTypes = {"]
+    for h in ("light", "cruiser", "heavy"):
+        icons += ["\tspriteType = {", "\t\tname = \"GFX_SMI_space_hyper_engine_%s\"" % h,
+                  "\t\ttextureFile = \"gfx/interface/equipmentdesigner/naval/modules/icons/engine_icn_4.dds\"", "\t}"]
+    icons.append("}")
+    write_text(os.path.join(out, "interface", "hoi4_loader_space_modules.gfx"), "\n".join(icons) + "\n")
     # The hyper engines' speed in the hyperlanes (hoi4_loader's terrain_speed): a ship with one three
     # times as fast, any other at a quarter; a fleet at its slowest ship's.
     write_text(os.path.join(out, "common", "hoi4_loader_terrain_speed", "hoi4_loader_space_speed.txt"),
