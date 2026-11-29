@@ -1115,6 +1115,9 @@ def check_ship_domains(img, codes, text_va, text):
     mok = bool(ms and mcs and fb and og) and rel32(img, mcs + k['kCodeMapBarClickSetCall']) == ms and \
         img.is_code(rel32(img, mcs + k['kCodeMapBarClickSetGetter'])) and img.match_at(og, codes['kCodeTheaterListGetter']) and \
         img.d[img.va2off(fb + k['kCodeMapBarFindSlot'])] % 8 == 0 and bool(img.func_start(ot))
+    # The tooltip provider's tables, the setup's tooltip attach, the theater select's target.
+    tp, tsel = one('kSigMapBarTooltip'), one('kSigTheaterSelect')
+    mok = mok and bool(tp and tsel) and bool(find_in(img, tp, 0xc00, codes['kCodeMapBarTooltipTables'])) and         bool(find_in(img, mb, 0x800, codes['kCodeMapBarSetTooltip'])) and         img.match_at(rel32(img, tsel + k['kSigTheaterSelectCall']), codes['kCodeTheaterSelect'])
     # A wing type's need: the lookup the plane check calls, keyed by the type's archetype.
     nt = one('kSigSubUnitNeedsType')
     lk = rel32(img, nt + k['kSigSubUnitNeedsTypeLookup']) if nt else None

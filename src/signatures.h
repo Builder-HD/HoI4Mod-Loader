@@ -1673,6 +1673,22 @@ static const size_t kCodeMapBarFindSlot = 10;
 SIG(kSigOutlinerTheaters, "80 7D 58 00 74 01 CC 48 8B 8B ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 38 48 63 40 0C")
 static const size_t kSigOutlinerTheatersManager = 10, kSigOutlinerTheatersList = 14;
 CODE(kCodeTheaterListGetter, "48 8D 41 ?? C3")
+// The map mode bar's tooltip provider (FUN_141613820(bar + 0x28, button, out), 1.20.1): a button of
+// slot i (its index from the button) is the bar's +disp32 (+4) or +disp32 (+14) table entry (the
+// normal and the selected button), the text from the slot's mode, +disp32 (+33).
+SIG(kSigMapBarTooltip, "4C 89 44 24 18 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 48 FC FF FF 48 81 EC B8 04 00 00 4D 8B E8 48 8B DA 48 8B F9 C7 85 00 04 00 00 00 00 00 00 48 3B 91 ?? ?? ?? ?? 0F 85")
+// In the bar's setup, each slot button gets the bar's click listener (its +disp32 (+18) list, +8 add)
+// and the tooltip provider (bar + 0x28) through its vtable +disp32 (+44).
+CODE(kCodeMapBarSetTooltip, "48 8B 06 41 8B D6 48 8B CE FF 90 ?? ?? ?? ?? 48 8D 8E ?? ?? ?? ?? 48 8B 01 49 8D 55 ?? FF 50 08 48 8B 06 48 8B 55 ?? 48 8B CE FF 90")
+static const size_t kCodeMapBarSetTooltipSlot = 44;
+CODE(kCodeMapBarTooltipTables, "4A 39 9C F7 ?? ?? ?? ?? 74 0E 4A 39 9C F7 ?? ?? ?? ?? 0F 85 ?? ?? ?? ?? E8 ?? ?? ?? ?? 42 8B 94 B7")
+static const size_t kCodeMapBarTooltipButtons = 4, kCodeMapBarTooltipSelected = 14, kCodeMapBarTooltipModes = 33;
+// A theater selected for the naval UI (in CSetNavyTheaterGroupForCommand's execute, 1.20.1): the in-game
+// UI's global (rip-relative at +3), its selection through its vtable +disp32 (+61), the select call
+// (FUN_140bc1ab0(selection, theater): the theater's handle +8 stored at selection +0x44c) at +71.
+SIG(kSigTheaterSelect, "48 8B 1D ?? ?? ?? ?? 48 85 DB 74 ?? 48 8B 03 48 8B CB FF 90 A0 00 00 00 8B 08 41 8B 17 3B CA 74 ?? 85 C9 74 ?? 85 D2 74 ?? 48 8B C8 E8 ?? ?? ?? ?? 84 C0 74 ?? 48 8B 03 48 8B CB FF 90 B8 00 00 00 49 8B D4 48 8B C8 E8")
+static const size_t kSigTheaterSelectGlobal = 3, kSigTheaterSelectSlot = 61, kSigTheaterSelectCall = 71;
+CODE(kCodeTheaterSelect, "40 53 48 83 EC 30 48 8B D9 48 85 D2 0F 84 ?? ?? ?? ?? 80 3D ?? ?? ?? ?? 00 48 8B 42 08")
 CODE(kCodeTheaterFleetCanExec, "83 79 28 00 7E ?? 83 79 44 00 75 ?? 83 79 5C 00 0F 95 C0 C3")
 // The list's naval base entries (in the builder): an entry made (the pool's count at +3; the size at
 // +14, operator new call +18, the constructor (entry, gui, window) call +44), filled with its base (the

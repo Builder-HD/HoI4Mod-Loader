@@ -362,14 +362,26 @@ struct MapModeHooks {
     void (*changed)(int from, int to, bool loader);  // after any change call (loader: MapModeSet's)
     void (*barClicked)();                            // a bar button clicked (before its change)
     void (*barReady)();                              // the bar was set up (its elements can be found)
+    // A loader button's tooltip is the naval button's, its keys read through this: the key to read
+    // instead (stays valid) or null. Any thread the game localises on (only while that tooltip builds).
+    const char* (*tooltipKey)(int domain, const char* key);
 };
 void ResolveMapModes();
 bool HaveMapModes();
 bool HookMapModes(const MapModeHooks& hooks);  // init only
 int MapModeCurrent();                           // -1 unknown
 bool MapModeSet(int mode);                      // false when the dispatcher isn't there yet
-// An element of the map mode bar's window by name: a button, else a window (its element part, for
-// SetElementVisible); null if none.
+// An element of the map mode bar's window by name: a button (also in the bar's layout windows, the
+// active one first), else a window (its element part, for SetElementVisible); null if none.
+// A loader button of the bar for a domain's map mode: its tooltip is the naval button's (through
+// tooltipKey). Main thread, after the bar's setup.
+void MapBarRegisterButton(void* button, int domain);
+// The naval button's selected look hidden (a domain's mode is on; the mod's unselected look of it is
+// shown instead), or back as the game has it. Main thread.
+void MapBarNavalLook(bool selected);
+// The theater the naval UI shows (its fleets and admirals at the bottom): when the shown one is not
+// of the map mode's domain (MapModeDomain), the first one that is. Main thread.
+void SelectTheaterForMapMode();
 void* MapBarElement(const char* name, bool button);
 
 // --- Terrain speed (terrain_speed; engine_terrain_speed.cpp, NOTES.md U24) ----------------------
