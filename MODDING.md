@@ -2497,9 +2497,16 @@ space = {
   a module with `add_equipment_type = carrier` and `carrier_size` (the game's carrier test reads the
   design's types), e.g. a hangar on a cruiser's custom slot; planes for it need `carrier_capable =
   yes` and a wing type (`common/units`) that needs their airframe, as vanilla's `cv_fighter`.
-- **A map mode of its own:** `map_mode = { button = <name> glow = <name> }` in a domain's block. The
-  mod adds a `buttonType` of that name (and optionally a `containerWindowType`, the glow, shown while
-  the mode is on) to its copy of `interface/mapmodes_interface.gui`, inside `MapmodesInterface_Ingame`.
+- **A map mode of its own:** `map_mode = { button = <name> glow = <name> naval_look = <name> }` in a
+  domain's block. The mod adds a `buttonType` of that name (and optionally a `containerWindowType`, the
+  glow, shown while the mode is on) to its copy of `interface/mapmodes_interface.gui`, inside
+  `MapmodesInterface_Ingame`. Its tooltip is the naval button's with the keys read as `KEY_<domain>`
+  where the mod defines them (`MAPMODE_STRATEGIC_NAVY_<domain>`, `..._DESCRIPTION_<domain>`,
+  `MAP_MODE_CLICK_INFO_<domain>`, `SHORTCUT_<domain>`). `naval_look` (optional): a `buttonType` in each
+  layout window of the bar (`3_button_mapmode`, `4_button_mapmode`) over the naval button, its
+  unselected look (`GFX_mapmode_buttons_deselected_big`, `frame = 3`), shown while the mode is on
+  instead of the naval button's selected look; clicking it leaves the mode for the naval one. Turning
+  the mode on (or off) also opens the first theater of the mode when the one shown is not.
   The button turns the domain's map mode on: the game's naval map mode for the domain, the camera to
   the space map (the current planet's orbit) when there is one. While it is on the naval outliner
   lists only the domain's theaters (the naval mode otherwise only the theaters of no domain), and the

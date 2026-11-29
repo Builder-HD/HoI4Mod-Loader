@@ -9657,3 +9657,34 @@ Overview's lists, the seas greyed on the flat map (the globe publishes no consta
 space wording, the button's own icon (step 5).
 Checks: 225/225 signatures, 112/112 shapes on four builds; globe_test 398 checks, shaders compiled;
 smoke passed.
+
+### U26.10: the space mode's polish: tooltip, the naval button's look, the shown theater (2026-11-29)
+
+Owner: the button has no tooltip; the naval button shows selected in space mode; switching to space
+mode keeps the navy theater (its fleets and admirals at the bottom) when one was shown.
+
+- **Tooltip:** the bar's `pdx_tooltip` is ignored: the bar is the tooltip provider of its slot
+  buttons (`FUN_141613820(bar + 0x28, button, out)`, `kSigMapBarTooltip`, attached by the setup through
+  the button's vtable +0x238, `kCodeMapBarSetTooltip`), and it builds a slot's text from its mode
+  (`FUN_140e74790`: `MAPMODE_<name>`, its description, `MAP_MODE_CLICK_INFO`, `SHORTCUT`). The loader
+  attaches the provider to its button too, and for it calls the provider with the naval slot's button
+  (tables `kCodeMapBarTooltipTables`: buttons self +0x3248, selected +0x32a0, modes +0x3218) while a
+  localisation filter reads the keys as `KEY_<domain>` (ship_domains' WaterKey). In game: "Space map
+  mode", the mod's description and click lines, no shortcut.
+- **The naval button's look:** three tries. Hiding its selected button with the loader's hidden flag
+  left a black slot: the game hides the normal button itself, again each frame (its flags +0x75 bit 8
+  "shown", bit 0x10 the forced hide; vtable +0x78 show, +0x80 hide; shown again each frame: hidden again
+  140 ms later and every frame after). A placeholder mode in the naval slot's table entry made the game
+  draw it unselected, but the slot's icon comes from its mode (the land icon). Now: the selected button
+  kept hidden by the flag while the mode is on, and the mod's `naval_look` button (the deselected big
+  sprite, frame 3, in each layout window; found there, `MapBarElement` searches the layout holding the
+  bar's first slot button) shown over the slot; a click on it: the naval mode, the domain's off.
+- **The shown theater:** the naval UI shows the theater at selection +0x44c (its handle, theater +8),
+  set by `FUN_140bc1ab0(selection, theater)`, the selection from the in-game UI global's vtable +0xb8
+  (`kSigTheaterSelect`, in CSetNavyTheaterGroupForCommand's execute). Turning a domain's mode on or off:
+  when the shown theater is not of the mode, the first one that is (`SelectTheaterForMapMode`).
+
+**In game (1.20.1):** tooltip as vanilla's; space mode: the naval button unselected with its anchor,
+the Space button glowing; clicking the naval look: naval mode, shown selected; the destroyer's fleet
+clicked (Earth A Theater 2 at the bottom: one fleet), then Space: the bottom shows Earth A Theater 1's
+fleets. Checks: 227/227 signatures, 112/112 shapes on four builds; smoke passed.

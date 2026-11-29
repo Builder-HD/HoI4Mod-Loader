@@ -46,7 +46,9 @@ A–F; NOTES.md has the findings and test results behind each.
   planets' seas greyed, the camera to the space map); the naval mode lists the other theaters. New
   engine part `engine_map_mode.cpp` (the map mode change, the bar's click and setup): 4 new
   signatures and 1 code shape, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2. The planets test: a
-  Space map mode button left of the naval one.
+  Space map mode button left of the naval one. Its tooltip (the naval one's keys as `KEY_<domain>`),
+  the naval button shown unselected while it is on (`naval_look`), and the first theater of the mode
+  opened (its fleets and admirals at the bottom); 3 more signatures.
 - **New feature `terrain_speed`** (engine tier; guard `hoi4_loader_feature_terrain_speed`; MODDING.md
   "Ship speed by terrain and module", NOTES.md U24). Ships' travel speed in a terrain by their
   designs' modules: `space_hyperlane = { naval_speed = -0.75 modules = { space_hyper_engine_light = 2.0 } }`
