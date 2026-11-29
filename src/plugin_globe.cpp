@@ -375,7 +375,16 @@ bool FollowJump(void* cam) {
     } else {
         g_space = true;
         g_t = 1.0f, g_p = 0.0f, g_othersVisible = false;
-        Log("globe: the camera sent to the space map (%.0f, %.0f)", tx, tz);
+        // Onto a planet's disc (its docks lie under it): the planet in space, at the height zooming out
+        // of its globe at space_height arrives at, not under the disc.
+        for (const Globe::Planet& c : g_planets) {
+            float dx = tx - c.orbitX, dz = tz - c.orbitZ;
+            if (!c.hasOrbit || dx * dx + dz * dz > c.orbitR * c.orbitR) continue;
+            float over = s.spaceHeight * (c.orbitR / (c.w / 6.2831853f)) + c.orbitR;
+            if (th < over) Engine::GlobeSetCameraHeight(cam, over), th = over;
+            break;
+        }
+        Log("globe: the camera sent to the space map (%.0f, %.0f, height %.0f)", tx, tz, th);
     }
     g_prevHeight = th;
     return true;
@@ -400,14 +409,17 @@ bool SpaceFrame(void* cam, bool wanted, float* plx, float* plz, float* pheight) 
     else if (lz > s.spaceY + s.spaceH) dz = s.spaceY + s.spaceH - lz;
     if (dx != 0.0f || dz != 0.0f) Engine::GlobeShiftCamera(cam, dx, dz), lx += dx, lz += dz;
     bool hovered = GetTickCount64() - g_hoverTick < 500;
+    // Only zooming in goes into a planet (not moving over its disc low down, to look at the ships by it).
+    bool zoomingIn = height < g_prevHeight - 0.5f;
     for (size_t j = 0; j < g_planets.size(); ++j) {
         const Globe::Planet& c = g_planets[j];
-        if (!c.hasOrbit) continue;
+        if (!c.hasOrbit || !zoomingIn) continue;
         float scale = c.orbitR / (c.w / 6.2831853f);
         float ddx = lx - c.orbitX, ddz = lz - c.orbitZ;
-        // Over its disc: the camera looking at it, or the cursor on it (zooming toward the cursor). Its
-        // sphere's top is orbit radius above the map (centred on it), the globe's top at the map.
-        bool over = ddx * ddx + ddz * ddz <= c.orbitR * c.orbitR || (hovered && g_hoverPlanet == (int)j);
+        // Over its disc: the cursor on it (zooming toward the cursor), else (no fresh hover) the camera
+        // looking at it. Its sphere's top is orbit radius above the map (centred on it), the globe's top
+        // at the map.
+        bool over = hovered ? g_hoverPlanet == (int)j : ddx * ddx + ddz * ddz <= c.orbitR * c.orbitR;
         if (!over || height >= s.spaceHeight * scale * 0.9f + c.orbitR) continue;
         float globe = (height - c.orbitR) / scale;
         if (globe < 1.0f) globe = 1.0f;

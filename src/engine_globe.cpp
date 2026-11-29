@@ -356,8 +356,15 @@ bool GlobeCameraTarget(void* mapCamera, float eye[3], float look[3]) {
 }
 
 void GlobeSnapToTarget(void* mapCamera) {
-    memcpy((uint8_t*)mapCamera + g_eye, (uint8_t*)mapCamera + g_eyeTarget, 12);
-    memcpy((uint8_t*)mapCamera + g_look, (uint8_t*)mapCamera + g_lookTarget, 12);
+    // A last bit of the way left to glide: the game updates its view (the visible area, the map icons,
+    // what is drawn) only while the camera moves; put exactly on its target it would keep the old one.
+    const float keep = 0.01f;
+    for (int k = 0; k < 3; ++k) {
+        float e = Rd<float>(mapCamera, g_eye + 4 * k), et = Rd<float>(mapCamera, g_eyeTarget + 4 * k);
+        float l = Rd<float>(mapCamera, g_look + 4 * k), lt = Rd<float>(mapCamera, g_lookTarget + 4 * k);
+        Wr<float>(mapCamera, g_eye + 4 * k, et + (e - et) * keep);
+        Wr<float>(mapCamera, g_look + 4 * k, lt + (l - lt) * keep);
+    }
 }
 
 void GlobeSetCameraHeight(void* mapCamera, float height) {

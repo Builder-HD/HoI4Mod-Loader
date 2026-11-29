@@ -387,7 +387,8 @@ bool GlobeCameraPose(void* mapCamera, float eye[3], float look[3]);
 void GlobeHideCopies(void* mapCamera);                // the two wrap copies off for this frame
 void GlobeShiftCamera(void* mapCamera, float dx, float dz);  // eye, look-at and their targets moved by (dx, dz)
 // Where the camera glides to (its eye and look-at targets: the game's own moves, a jump to a unit or
-// a province included), and the camera put there at once.
+// a province included), and the camera put there at once (1% of the way left, so the game still
+// updates its view).
 bool GlobeCameraTarget(void* mapCamera, float eye[3], float look[3]);
 void GlobeSnapToTarget(void* mapCamera);
 void GlobeOpenFrustum(void* engineCamera);            // the six planes accept everything
