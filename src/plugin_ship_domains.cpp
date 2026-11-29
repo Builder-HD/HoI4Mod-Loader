@@ -18,6 +18,8 @@
 //       map_mode = {                                   # optional: a map mode of its own (NOTES.md U26)
 //           button = hl_space_map_mode_button          # a buttonType in the mod's mapmodes_interface.gui
 //           glow = hl_space_map_mode_glow              # optional: a containerWindowType shown while it is on
+//           naval_look = hl_space_naval_button         # optional: a buttonType over the naval button, its
+//                                                      # unselected look, shown while it is on
 //       }
 //   }
 // A domain's map mode is the game's naval map mode for its ships and waters: its button turns it on
@@ -53,9 +55,10 @@ struct Entry {
 struct Domain {
     std::string name;
     std::vector<Entry> archetypes, continents, terrains;
-    std::string modeButton, modeGlow;  // its map mode (empty: none)
-    void* buttonEl = nullptr;          // bound in the current bar (main thread)
+    std::string modeButton, modeGlow, modeNaval;  // its map mode (empty: none)
+    void* buttonEl = nullptr;                     // bound in the current bar (main thread)
     void* glowEl = nullptr;
+    void* navalEl = nullptr;
 };
 int g_modeOn = 0;  // the domain whose map mode is on (0: none; main thread)
 std::vector<Domain> g_domains;  // domain i + 1
@@ -178,7 +181,7 @@ void ParseFile(const std::string& text, const std::string& shown) {
                 Log("%s: %s line %d: more than %d domains; %s skipped", kFeature, shown.c_str(), n.line, kMaxDomains, n.key.c_str());
                 continue;
             }
-            g_domains.push_back({n.key, {}, {}, {}, {}, {}});
+            g_domains.push_back({n.key, {}, {}, {}, {}, {}, {}});
             d = &g_domains.back();
         }
         for (const ScriptTree::Node& c : n.children) {
@@ -190,6 +193,7 @@ void ParseFile(const std::string& text, const std::string& shown) {
                 for (const ScriptTree::Node& m : c.children) {
                     if (ScriptTree::EqualsNoCase(m.key, "button") && !m.block) d->modeButton = m.value;
                     else if (ScriptTree::EqualsNoCase(m.key, "glow") && !m.block) d->modeGlow = m.value;
+                    else if (ScriptTree::EqualsNoCase(m.key, "naval_look") && !m.block) d->modeNaval = m.value;
                     else Log("%s: %s line %d: unknown key '%s' in map_mode", kFeature, shown.c_str(), m.line, m.key.c_str());
                 }
                 continue;
@@ -347,8 +351,11 @@ void ResolveAfterEntry(bool) {
 // --- A domain's map mode (NOTES.md U26.9) -----------------------------------------------------------
 
 void ShowModeGlows() {
-    for (size_t i = 0; i < g_domains.size(); ++i)
-        if (g_domains[i].glowEl) Engine::SetElementVisible(g_domains[i].glowEl, g_modeOn == (int)i + 1);
+    for (size_t i = 0; i < g_domains.size(); ++i) {
+        bool on = g_modeOn == (int)i + 1;
+        if (g_domains[i].glowEl) Engine::SetElementVisible(g_domains[i].glowEl, on);
+        if (g_domains[i].navalEl) Engine::SetElementVisible(g_domains[i].navalEl, on && Engine::MapModeCurrent() == Engine::kMapModeNaval);
+    }
 }
 
 void SetMode(int domain) {
@@ -356,6 +363,8 @@ void SetMode(int domain) {
     g_modeOn = domain;
     Engine::SetMapModeDomain(domain);
     ShowModeGlows();
+    Engine::MapBarNavalLook(domain == 0);  // a domain's mode: its own button shows it
+    if (Engine::MapModeCurrent() == Engine::kMapModeNaval) Engine::SelectTheaterForMapMode();
     Log("%s: %s", kFeature, domain ? ("the " + g_domains[(size_t)domain - 1].name + " map mode on").c_str() : "the domain map mode off");
 }
 
@@ -365,14 +374,17 @@ void ModeClicked(int domain) {
         return;
     }
     SetMode(domain);
-    int before = Engine::MapModeCurrent();
-    if (before != Engine::kMapModeNaval) Engine::MapModeSet(Engine::kMapModeNaval);
-    Log("%s: map mode %d -> %d", kFeature, before, Engine::MapModeCurrent());
+    if (Engine::MapModeCurrent() != Engine::kMapModeNaval) Engine::MapModeSet(Engine::kMapModeNaval);
+    Engine::MapBarNavalLook(false);
+    ShowModeGlows();
+    Engine::SelectTheaterForMapMode();
     Globe::RequestSpaceView();
 }
 
 void ModeChanged(int /*from*/, int to, bool loader) {
     if (g_modeOn && !loader && to >= 0 && to != Engine::kMapModeNaval) SetMode(0);
+    if (g_modeOn && to == Engine::kMapModeNaval) Engine::MapBarNavalLook(false);  // the game shows it selected again
+    if (g_modeOn) ShowModeGlows();
 }
 
 void ModeBarClicked() {
@@ -382,7 +394,7 @@ void ModeBarClicked() {
 void ModeBarReady() {
     for (size_t i = 0; i < g_domains.size(); ++i) {
         Domain& d = g_domains[i];
-        d.buttonEl = d.glowEl = nullptr;
+        d.buttonEl = d.glowEl = d.navalEl = nullptr;
         if (d.modeButton.empty()) continue;
         void* button = Engine::MapBarElement(d.modeButton.c_str(), true);
         if (!button) {
@@ -396,6 +408,14 @@ void ModeBarReady() {
             continue;
         }
         d.buttonEl = button;
+        Engine::MapBarRegisterButton(button, domain);
+        // The mod's unselected look of the naval button: a click on it is a click on the naval button
+        // while the mode is on (the naval mode, the domain's off).
+        if (!d.modeNaval.empty()) {
+            void* nb = Engine::MapBarElement(d.modeNaval.c_str(), true);
+            if (nb && Engine::BindButtonClick(nb, []() { SetMode(0); })) d.navalEl = nb;
+            else Log("%s: %s: no button %s in the map mode bar; the naval button shows as selected in its map mode", kFeature, d.name.c_str(), d.modeNaval.c_str());
+        }
         if (!d.modeGlow.empty() && !(d.glowEl = Engine::MapBarElement(d.modeGlow.c_str(), false)))
             Log("%s: %s: no window %s in the map mode bar; its map mode shows no glow", kFeature, d.name.c_str(), d.modeGlow.c_str());
         Log("%s: %s: map mode button %s bound%s", kFeature, d.name.c_str(), d.modeButton.c_str(), d.glowEl ? " (with glow)" : "");
@@ -425,8 +445,9 @@ bool ShipDomainsInit() {
     if (modes) {
         if (!Engine::HaveMapModes() || !Engine::HaveButtonClick() || !Engine::HaveElementVisibility())
             Log("%s: the map mode bar or button binding is not available; the domains' map modes are off", kFeature);
-        else if (!Engine::HookMapModes({&ModeChanged, &ModeBarClicked, &ModeBarReady}))
+        else if (!Engine::HookMapModes({&ModeChanged, &ModeBarClicked, &ModeBarReady, &WaterKey}))
             Log("%s: the map mode hooks could not be queued; the domains' map modes are off", kFeature);
+
     }
     OnGameEntering(&ResolveBeforeEntry);
     OnGameEntered(&ResolveAfterEntry);

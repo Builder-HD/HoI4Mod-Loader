@@ -903,6 +903,43 @@ bool TheaterShown(uint8_t* t, int mode) {
     return mode > 0 ? d == mode : d <= 0;
 }
 
+// The naval UI's selected theater (kSigTheaterSelect): the in-game UI's global, its selection
+// (vtable +slot), FUN_140bc1ab0(selection, theater) (the theater's handle +8 at selection +0x44c).
+using TheaterSelect_t = void(__fastcall*)(void* selection, void* theater);
+using Selection_t = void*(__fastcall*)(void* ui);
+void** g_uiGlobal = nullptr;
+uint32_t g_selectionSlot = 0;
+TheaterSelect_t g_theaterSelect = nullptr;
+const uint32_t kSelectedTheater = 0x44c, kTheaterHandle = 8;
+
+void SelectTheaterForMapModeSafe() {
+    __try {
+        void* ui = *g_uiGlobal;
+        int tag = PlayerCountryTag();
+        void* country = tag > 0 ? g_countryOfBases(&tag) : nullptr;
+        uint8_t* manager = country ? Rd<uint8_t*>(country, g_countryTheaters) : nullptr;
+        if (!ui || !manager) return;
+        uint8_t* selection = (uint8_t*)((Selection_t)(*(void***)ui)[g_selectionSlot / 8])(ui);
+        if (!selection) return;
+        int n = Rd<int>(manager, g_managerCount);
+        uint8_t** list = Rd<uint8_t**>(manager, g_managerData);
+        if (n < 1 || n > 256 || !list) return;
+        int mode = MapModeDomain();
+        uint64_t shown = Rd<uint64_t>(selection, kSelectedTheater);
+        uint8_t* first = nullptr;
+        for (int i = 0; i < n; ++i) {
+            uint8_t* t = list[i];
+            if (!IsA(t, g_vtTheater) || !TheaterShown(t, mode)) continue;
+            if (shown && Rd<uint64_t>(t, kTheaterHandle) == shown) return;  // the shown one is of the mode
+            if (!first) first = t;
+        }
+        if (first) g_theaterSelect(selection, first);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_off = true;
+        Log("ERROR: ship_domains: fault while selecting a theater; ship domains are off for this session");
+    }
+}
+
 void __fastcall HookOutliner(void* view, void* a2, void* a3) {
     uint8_t* manager = nullptr;
     uint8_t* saved = nullptr;
@@ -1518,6 +1555,9 @@ void ResolveShipDomains() {
 bool HaveShipDomains() { return g_deploy != nullptr; }
 
 void SetMapModeDomain(int domain) { g_mapModeDomain.store(domain); }
+void SelectTheaterForMapMode() {
+    if (!g_off && g_uiGlobal && g_theaterSelect && g_theaterFleets && g_hooks.archetypeDomain) SelectTheaterForMapModeSafe();
+}
 int MapModeDomain() { return g_mapModeDomain.load(); }
 
 bool HookShipDomains(const ShipDomainHooks& hooks) {
@@ -1682,6 +1722,16 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
             g_countryDaily = (uint8_t*)(ub + uf->BeginAddress);
             Log("ship_domains: theaters: manager +0x%x (list +0x%x / +0x%x), theater fleets +0x%x / +0x%x, fleet theater +0x%x",
                 g_countryTheaters, g_managerData, g_managerCount, g_theaterFleets, g_theaterFleetCount, g_fleetTheater);
+            // The theater the naval UI shows, by the map mode (optional).
+            uint8_t* ts = SigFindUnique("theater_select", kSigTheaterSelect);
+            uint8_t* tf = ts ? SigFollowRel32(ts + kSigTheaterSelectCall) : nullptr;
+            if (ts && tf && SigMatchAt(tf, kCodeTheaterSelect) && Rd<uint32_t>(ts, kSigTheaterSelectSlot) < 0x800) {
+                g_uiGlobal = (void**)(ts + kSigTheaterSelectGlobal + 4 + Rd<int32_t>(ts, kSigTheaterSelectGlobal));
+                g_selectionSlot = Rd<uint32_t>(ts, kSigTheaterSelectSlot);
+                g_theaterSelect = (TheaterSelect_t)tf;
+            } else {
+                Log("ship_domains: the naval UI's theater selection is not as analysed; a map mode keeps the shown theater");
+            }
             // The outliner's theaters by the map mode (optional: without it every theater is listed).
             uint8_t* os = SigFindUnique("outliner_theaters", kSigOutlinerTheaters);
             DWORD64 ob = 0;
