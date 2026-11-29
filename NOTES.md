@@ -9310,3 +9310,46 @@ air wings on the carrier sub-unit (or its hull), not on the stat.
 
 **Order (B):** 1. RE of the carrier decision and the plane transfer, as far as it goes; a short
 report with what is one place and what is many. 2. If feasible, the feature; else option A.
+
+### U25.1: research for option B (2026-11-29)
+
+**A ship is a carrier by its design's equipment type, not its unit or hull.** `FUN_140c93370(ship)`
+(1.20; 49 callers: combat, deployment, the fleet UI) is true when the ship's type bits (+0x628) or
+its equipment's have the carrier bit (0x400000) or the submarine-carrier bit (0x2000000000).
+`FUN_140caa5a0(manager, ship)` gives such a ship its own `CAirBase` (ship +0x730; base +0x60 the
+ship's handle, +0x7c its kind from `FUN_140c93150`); a land base has +0x68 (its province) instead.
+`FUN_140fea180(base)`: 0 land, 1 carrier, 2 submarine carrier.
+
+**In game:** the hangar module with `add_equipment_type = carrier` (and `carrier_size = 1`): the
+"Hangar Cruiser" (three hangars on an Orbital Cruiser's custom slots) stays a Space Cruiser (CL in
+the fleet window) and **is an air base: "Capacity 0/30 airplanes"** (3 x 1 x
+`CARRIER_SIZE_STAT_INCREMENT` 10), with the plane icons on its fleet and task force. (The first try,
+without the carrier type, had none.) So **part 1 is data**: any hull with a slot that takes the
+hangar's category hosts planes. The production line still has no air wing composition button (a
+UI test of its own, by unit type; not needed: wings can be sent to the ship).
+
+**Parts 2 and 3 (which planes may use which base): the loader.**
+- `CStratAirTransferCommand` (moving wings; can-execute `FUN_1419d8370`) asks
+  `FUN_140fe4940(air wing, base)` whether the wing may use the base; it has 5 callers (the transfer,
+  4 more to identify: likely the AI's and the automatic rebasing).
+- `CDeployAirWingCommand` (new wings from the stockpile; can-execute `FUN_1411f2270`, a long one
+  that writes its reasons as text) has checks of its own: still to read.
+- Still to look at: wings that rebase on their own when a base is lost, and the AI.
+
+**Proposed design (instead of a new `ship_hangars` feature): planes in `ship_domains`.** A domain
+lists plane archetypes too; a plane of a domain may only use air bases of its domain, every other
+plane only those of no domain:
+```
+space = {
+    archetypes = { space_hull_light space_hull_cruiser space_hull_heavy }
+    continents = { space }
+    terrains = { space_deep space_asteroids space_hyperlane }
+    planes = { space_fighter_airframe }        # new
+}
+```
+A carrier's domain is its ship's (by hull archetype), a land air base's is its state's (by the
+continents, as naval bases): so space fighters fly only from spaceships with a hangar (and air bases
+on the space continent, if a mod gives those any), sea planes never land on a spaceship, and space
+fighters never on a sea carrier. The hangar module and the space fighter airframe are data (the
+test map gets them). Hooks: `FUN_140fe4940` (refused across domains) and the deploy command's
+can-execute (refused the same way), the others as found.
