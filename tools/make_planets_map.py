@@ -677,6 +677,30 @@ def write_space_tab(out, game, loc):
     loc.append(' HL_SPACE_TAB:0 "Spaceships\\nAdd a production line for ships built for space."')
 
 
+def write_space_map_mode(out, game, loc):
+    """The space map mode's button (hoi4_loader ship_domains' map_mode): in the map mode bar's window,
+    left of the naval map mode's big button, with a glow while it is on (a window around the glow: the
+    loader shows and hides windows of the bar; vanilla's file with both added before its bottom
+    background)."""
+    src = os.path.join(game, "interface", "mapmodes_interface.gui")
+    text = read_text(src)
+    anchor = re.search(r'\n([ \t]*)iconType = \{\s*\n\s*name = "map_modes_bottom_bg"', text)
+    if not anchor:
+        fail("%s: the map mode bar's bottom background was not found (the space map mode's button goes before it)" % src)
+    ind = anchor.group(1)
+    block = ("\n{i}buttonType = {{\n{i}\tname = \"hl_space_map_mode_button\"\n{i}\tposition = {{ x=508 y=86 }}\n"
+             "{i}\tspriteType =\"GFX_add_prod_naval_line\"\n{i}\tpdx_tooltip = \"HL_SPACE_MAP_MODE\"\n"
+             "{i}\tclicksound = ui_mapmode_strategic_navy\n{i}\toversound = ui_menu_over\n{i}}}\n"
+             "\n{i}containerWindowType = {{\n{i}\tname = \"hl_space_map_mode_glow\"\n{i}\tposition = {{ x = 511 y = 85 }}\n"
+             "{i}\tsize = {{ width = 60 height = 40 }}\n{i}\tclipping = no\n{i}\talwaystransparent = yes\n{i}\thide = yes\n"
+             "{i}\ticonType = {{\n{i}\t\tname = \"hl_space_map_mode_glow_icon\"\n{i}\t\tposition = {{ x = 0 y = 0 }}\n"
+             "{i}\t\tspriteType = \"GFX_prod_new_equipment_glow\"\n{i}\t\talwaystransparent = yes\n{i}\t}}\n{i}}}\n").format(i=ind)
+    text = text[:anchor.start()] + block + text[anchor.start():]
+    write_text(os.path.join(out, "interface", "mapmodes_interface.gui"), text)
+    loc.append(' HL_SPACE_MAP_MODE:0 "Space map mode\\nThe naval map mode for spaceships and space: the space theaters, '
+               'fleets and zones. Click again (or pick another map mode) to leave it."')
+
+
 def write_space_domain(out, loc):
     """The spaceships' domain (hoi4_loader's ship_domains): the space hulls, their bases on the space
     continent (the hidden spaceport docks), its waters (the space terrains). Built spaceships go only to
@@ -685,7 +709,8 @@ def write_space_domain(out, loc):
     write_text(os.path.join(out, "common", "hoi4_loader_ship_domains", "hoi4_loader_space_domain.txt"),
                "# The spaceships' domain (hoi4_loader ship_domains, MODDING.md).\n"
                "space = {\n\tarchetypes = { space_hull_light space_hull_cruiser space_hull_heavy space_fighter_airframe }\n\tcontinents = { space }\n"
-               "\tterrains = { space_deep space_asteroids space_hyperlane }\n}\n")
+               "\tterrains = { space_deep space_asteroids space_hyperlane }\n"
+               "\tmap_mode = { button = hl_space_map_mode_button glow = hl_space_map_mode_glow }\n}\n")
     loc.extend([
         ' MINIMUM_SEAZONE_DOMINANCE_NEEDED_space:0 "This space zone needs at least $VALUE|0Y$ \u00a3naval_dominance_texticon\u00a3 '
         '\u00a7HSpace Dominance\u00a7! to count as under friendly control."',
@@ -1312,6 +1337,7 @@ def main():
         write_space_content(out, game, space, tags, loc)
         write_space_tab(out, game, loc)
         write_space_domain(out, loc)
+        write_space_map_mode(out, game, loc)
         write_space_tests(out, loc, tags)
         write_space_start(out, space, tags, capitals, variants)
     # Character names (generals, admirals, ministers), the same plain list for every planet.
