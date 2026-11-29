@@ -563,6 +563,69 @@ void* __fastcall HookNearestBase(uint8_t* tf) {
     return NearestBaseFixSafe(tf, r);
 }
 
+// --- Air wings: only at air bases of their domain ---------------------------------------------------
+
+using MayUseBase_t = bool(__fastcall*)(uint8_t* wing, uint8_t* base);
+uint8_t* g_mayUseBase = nullptr;
+MayUseBase_t g_mayUseBaseOrig = nullptr;
+void** g_vtAirWing = nullptr;
+void** g_vtAirBase = nullptr;
+void** g_vtVariant = nullptr;
+void** g_vtState = nullptr;
+const size_t kWingEquipment = 0x1d8, kEquipDesigns = 0x20, kEquipDesignCount = 0x2c, kAirBaseShip = 0x60,
+             kAirBaseState = 0x68;
+
+uint8_t* ShipOf(const uint8_t* h);
+
+// An air wing's domain by its planes' design (its first; a wing is of one design), -1 unknown.
+int WingDomain(uint8_t* wing) {
+    if (!IsA(wing, g_vtAirWing)) return -1;
+    const uint8_t* equip = wing + kWingEquipment;
+    int n = Rd<int>(equip, kEquipDesignCount);
+    const uint8_t* list = Rd<const uint8_t*>(equip, kEquipDesigns);
+    if (n < 1 || n > 16 || !list) return -1;
+    const void* design = Rd<const void*>(list, 0);
+    if (!IsA(design, g_vtVariant)) {
+        Layout("an air wing's design is not a CEquipmentVariant");
+        return -1;
+    }
+    return ShipDesignDomain(design);
+}
+
+// An air base's domain: a carrier's is its ship's, a land base's its state's (by its provinces, as
+// naval bases). -1 unknown.
+int AirBaseDomain(uint8_t* base) {
+    if (!IsA(base, g_vtAirBase)) return -1;
+    void* state = Rd<void*>(base, kAirBaseState);
+    if (state) {
+        void* const* provinces = nullptr;
+        int n = 0;
+        if (!IsA(state, g_vtState) || !StateObjectProvinces(state, &provinces, &n) || n < 1 || !provinces || !provinces[0]) return -1;
+        return ProvinceDomainOf(ProvinceIdOf(provinces[0]));
+    }
+    uint8_t* ship = ShipOf(base + kAirBaseShip);
+    return ship ? ShipDomain(ship) : -1;
+}
+
+bool WingFitsSafe(uint8_t* wing, uint8_t* base) {
+    __try {
+        int w = WingDomain(wing), b = AirBaseDomain(base);
+        return w < 0 || b < 0 || w == b;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_off = true;
+        Log("ERROR: ship_domains: fault while checking an air wing's base; ship domains are off for this session");
+        return true;
+    }
+}
+
+bool __fastcall HookMayUseBase(uint8_t* wing, uint8_t* base) {
+    bool r = g_mayUseBaseOrig(wing, base);
+    if (!r || g_off || !wing || !base || !g_hooks.archetypeDomain || !g_hooks.provinceDomain) return r;
+    if (WingFitsSafe(wing, base)) return r;
+    if (g_hooks.refused) g_hooks.refused(9);
+    return false;
+}
+
 // --- A domain's waters in the map's sea zone tooltips -------------------------------------------------
 
 using RegionTooltip_t = uint64_t(__fastcall*)(void* kind, void* out, void* region, uint64_t flag);
@@ -1090,6 +1153,20 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
                 g_sort[0] = g_sort[1] = nullptr;
                 Log("ship_domains: the deploy target list's sort could not be hooked; a domain's bases are not offered");
             }
+        }
+    }
+    // Air wings at air bases of their domain (optional: without it planes go anywhere).
+    if (ok) {
+        size_t vn = 0;
+        g_vtAirWing = FindVtableByRtti(".?AVCAirWing@@", &vn);
+        g_vtAirBase = FindVtableByRtti(".?AVCAirBase@@", &vn);
+        g_vtVariant = FindVtableByRtti(".?AVCEquipmentVariant@@", &vn);
+        g_vtState = FindVtableByRtti(".?AVCState@@", &vn);
+        uint8_t* mu = SigFindUnique("air_wing_may_use_base", kSigAirWingMayUseBase);
+        if (!mu || !g_vtAirWing || !g_vtAirBase || !g_vtVariant || !g_vtState) {
+            Log("ship_domains: the air wings' base check is not as analysed; planes are not kept to their domain");
+        } else if (HookQueue(mu, (void*)&HookMayUseBase, (void**)&g_mayUseBaseOrig, "ship_domains_air_base")) {
+            g_mayUseBase = mu;
         }
     }
     // A task force's nearest base (optional: without it an automated space fleet may get a base at sea).

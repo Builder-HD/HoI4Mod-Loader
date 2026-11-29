@@ -1605,6 +1605,11 @@ CODE(kCodeFleetSetHomeBaseStore, "4C 89 B3 D8 00 00 00")
 // (a virtual, times NAVAL_SPEED_MODIFIER), the UI's, and the task force's stats refresh.
 SIG(kSigNavalSpeed, "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 30 48 8B 5C 24 68 49 8B F1 49 8B 81 ?? ?? ?? ?? 4D 8B D0 48 89 01")
 static const size_t kSigNavalSpeedStat = 32, kSigNavalSpeedProvince = 0x38;
+// May an air wing use an air base (FUN_140fe4940(CAirWing, CAirBase), 1.20.1)? Asked by the air
+// transfer command's can-execute and four other callers. A base: a land one has its CState at
+// +0x68, a carrier's its ship's handle at +0x60 (the base kind FUN_140fea180 reads them so). A wing's
+// equipment at +0x1d8 (its designs, {CEquipmentVariant*, amount}, at +0x20 / +0x2c of that).
+SIG(kSigAirWingMayUseBase, "40 53 56 57 48 83 EC 20 48 8B F9 48 8B F2 48 81 C1 ?? ?? ?? ?? 83 39 00 75 06 83 79 04 00 74 ?? E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8D 88 ?? ?? ?? ?? E8")
 CODE(kCodeTheaterFleetCanExec, "83 79 28 00 7E ?? 83 79 44 00 75 ?? 83 79 5C 00 0F 95 C0 C3")
 // The list's naval base entries (in the builder): an entry made (the pool's count at +3; the size at
 // +14, operator new call +18, the constructor (entry, gui, window) call +44), filled with its base (the
