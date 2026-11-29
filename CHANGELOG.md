@@ -19,6 +19,11 @@ A–F; NOTES.md has the findings and test results behind each.
   (space wording instead of the navy's), also the sea zone window's tooltips (terrain picture,
   dominance bar, the static ones of its .gui such as the bar's marker); 1 new anchor, 1 signature
   and 3 code shapes, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2.
+- **`ship_domains`: planes.** A domain's `archetypes` may list plane archetypes; such planes use
+  only air bases of their domain (a spaceship with a hangar), and other planes none of them. 1 new
+  signature, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2. The planets test: a Space Hangar module
+  (any cruiser or heavy spaceship becomes a carrier), Space Fighters (vanilla's carrier fighter
+  copied) and test decisions.
 - **New feature `terrain_speed`** (engine tier; guard `hoi4_loader_feature_terrain_speed`; MODDING.md
   "Ship speed by terrain and module", NOTES.md U24). Ships' travel speed in a terrain by their
   designs' modules: `space_hyperlane = { naval_speed = -0.75 modules = { space_hyper_engine_light = 2.0 } }`

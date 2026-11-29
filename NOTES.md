@@ -9353,3 +9353,32 @@ on the space continent, if a mod gives those any), sea planes never land on a sp
 fighters never on a sea carrier. The hangar module and the space fighter airframe are data (the
 test map gets them). Hooks: `FUN_140fe4940` (refused across domains) and the deploy command's
 can-execute (refused the same way), the others as found.
+
+### U25.2: planes in ship domains, built (2026-11-29)
+
+Owner: "the space fighters can mostly behave like carrier planes". So: a space fighter is vanilla's
+carrier fighter copied, and the loader only decides which bases a plane may use.
+
+**Generator:** `space_fighter_airframe` (vanilla's `cv_small_plane_airframe` and its 1936 model,
+`parent` dropped, `derived_variant_name` kept: without it the design is "Unbuildable plane
+variant"; air range x10), its wing type `space_fighter` (vanilla's `cv_fighter`, `need =
+space_fighter_airframe`: a plane design is buildable only when an unlocked unit needs it,
+`FUN_140cb0a20`), unlocked by `space_hyper_drive`; the module `space_hangar` (category
+`ship_airplane_launcher`, so the cruiser and heavy hulls' custom slots take it, `add_equipment_type =
+carrier`, `carrier_size = 1`); designs "Hangar Cruiser", "Space Fighter", "Test Carrier Fighter";
+test decisions "build a hangar cruiser", "air wings in the capital" (a wing of each in Berlin).
+
+**Loader** (`ship_domains`, `kSigAirWingMayUseBase`, hooked after the game's own answer): a wing's
+domain by its design's archetype (wing +0x1d8 +0x20: `{CEquipmentVariant*, amount}`), a base's: a
+land base's +0x68 is its **CState** (not a province: the first try read it as one and let every
+plane through), its domain its first province's; a carrier's +0x60 its ship, the ship's domain.
+Different domains: false, logged ("an air wing at an air base refused").
+
+**In game (1.20.1):** "Test Space Fighters" (domain space) from Berlin to Hamburg: refused, standing
+by; "Test Carrier Fighters" (no domain) the same way: "To Mecklenburg". The Hangar Cruiser is a
+30-plane air base and stays a Space Cruiser.
+
+**Not tested:** a space fighter onto the Hangar Cruiser and a carrier fighter refused there (the
+docks are under the planet's disc, and selecting a wing and then a fleet in space is beyond the test
+automation): the owner's test. New wings from the stockpile (`CDeployAirWingCommand`, its own
+checks) are not hooked yet, nor the AI's own air basing (it asks the same check, 4 more callers).

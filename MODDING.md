@@ -2479,6 +2479,13 @@ space = {
 - **Home bases:** a fleet of a domain keeps a base of its domain. Where the game picks a base itself
   (the nearest base of an automated fleet, a task force put into another fleet, the reserve fleet's
   moves), a base of another domain becomes the best base of the fleet's own.
+- **Planes:** a domain's `archetypes` may list plane archetypes too (e.g. `space_fighter_airframe`).
+  A plane of a domain may only use air bases of its domain, every other plane only bases of none: a
+  carrier's base is its ship's domain, a land air base its state's (by the continents). Refused as
+  the game refuses any transfer it doesn't allow. **Any ship can be a carrier** without the loader:
+  a module with `add_equipment_type = carrier` and `carrier_size` (the game's carrier test reads the
+  design's types), e.g. a hangar on a cruiser's custom slot; planes for it need `carrier_capable =
+  yes` and a wing type (`common/units`) that needs their airframe, as vanilla's `cv_fighter`.
 - **Domains of things:** a ship's by its hull's archetype, a task force's by its ships, a fleet's by
   its task forces (an empty one by its home base), a naval base's by its state's continent.
 - Archetypes are archetypes (`is_archetype = yes`): listing an equipment type takes its archetype
