@@ -1,0 +1,10 @@
+# The province building removal opt-in: without this global flag the loader leaves the state view
+# vanilla (MODDING.md "Removing province buildings"). Global flags are saved with the game, so
+# setting it once at game start is enough; the test mod's decisions can clear and set it again.
+on_actions = {
+	on_startup = {
+		effect = {
+			set_global_flag = hoi4_loader_province_building_dismantling
+		}
+	}
+}

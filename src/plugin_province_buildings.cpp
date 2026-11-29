@@ -8,6 +8,10 @@
 // the local player owns the state, controls the province and the building has a level, enabled unless vanilla's
 // wartime removal cooldown blocks it. Single player only: a click happens on one machine, so in
 // multiplayer the cross stays hidden.
+//
+// Opt-in: the cross shows only while a mod has set the global flag
+// hoi4_loader_province_building_dismantling (the separate mod Province Building Dismantle does).
+// Without it the state view stays vanilla: the patched button is kept hidden and clicks do nothing.
 #include <atomic>
 #include <string>
 
@@ -20,7 +24,36 @@ namespace {
 const char* const kFeature = "province_building_removal";
 std::atomic<int> g_generation{0};  // a new game or a loaded save: pending clicks no longer apply
 
+// --- The opt-in flag -------------------------------------------------------------------------
+// Read at game entry, and in single player every 30 frames (a mod's on_game_loaded, a decision or
+// the console counts within a second). The cross is single player only, so multiplayer never
+// shows it whatever the flag says.
+const char kOptInFlag[] = "hoi4_loader_province_building_dismantling";
+int g_optInToken = 0;
+std::atomic<bool> g_optIn{false};      // read by Allowed() on the UI thread
+std::atomic<bool> g_optInLive{false};  // single player: the frame read is on
+int g_optInFrames = 0;
+
+void InternOptIn() { g_optInToken = Engine::Intern(kOptInFlag); }
+
+bool ReadOptIn() {
+    bool on = false;
+    if (g_optInToken)
+        Engine::ForEachGlobalFlag(
+            [](const Engine::FlagEntry& f, void* ctx) {
+                if (f.token == g_optInToken) *(bool*)ctx = true;
+            },
+            &on);
+    return on;
+}
+
+void SetOptIn(bool on) {
+    if (g_optIn.exchange(on) != on)
+        Log(on ? "%s: cross ON (a mod set %s)" : "%s: cross off: vanilla state view (%s not set)", kFeature, kOptInFlag);
+}
+
 bool Allowed() {
+    if (!g_optIn.load()) return false;
     const char* why = nullptr;
     return CurrentSessionSinglePlayer(&why);
 }
@@ -65,7 +98,24 @@ void OnFault(const char* where) {
     FeatureDeactivate(kFeature, (std::string("fault in the ") + where).c_str());
 }
 
-void OnEntered(bool) { ++g_generation; }
+void OnEntering() {
+    g_optInLive.store(false);
+    SetOptIn(false);  // no previous game's choice during the entry
+}
+
+void OnEntered(bool) {
+    ++g_generation;
+    const char* why = "";
+    g_optInLive.store(SessionAllowsLocalWrites(&why));
+    bool on = ReadOptIn();
+    SetOptIn(on);
+    if (!on) Log("%s: %s not set; the state view stays vanilla (no cross)", kFeature, kOptInFlag);
+}
+
+void Frame() {
+    if (!g_optInLive.load() || Engine::GameDateHours() <= 0 || ++g_optInFrames % 30) return;
+    SetOptIn(ReadOptIn());
+}
 
 }  // namespace
 
@@ -91,6 +141,9 @@ bool ProvinceBuildingRemovalInit() {
         Engine::UnhookProvinceBuildingRemoval();
         return false;
     }
+    OnLexerReady(&InternOptIn);
+    OnGameEntering(&OnEntering);
     OnGameEntered(&OnEntered);
+    OnMainThreadFrame(&Frame);
     return true;
 }

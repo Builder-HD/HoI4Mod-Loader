@@ -47,6 +47,24 @@ hoi4_loader_province_building_category = {
 		ai_will_do = { base = 0 }
 	}
 
+	# The opt-in flag (set at on_startup by hoi4_loader_test_province_building_on_actions.txt): without
+	# it the state view has no removal cross. In single player a change counts within a second.
+	hoi4_pb_test_cross_off = {
+		icon = generic_construction
+		cost = 0
+		visible = { hoi4_loader_feature_province_building_removal = yes has_global_flag = hoi4_loader_province_building_dismantling }
+		complete_effect = { clr_global_flag = hoi4_loader_province_building_dismantling }
+		ai_will_do = { base = 0 }
+	}
+
+	hoi4_pb_test_cross_on = {
+		icon = generic_construction
+		cost = 0
+		visible = { hoi4_loader_feature_province_building_removal = yes NOT = { has_global_flag = hoi4_loader_province_building_dismantling } }
+		complete_effect = { set_global_flag = hoi4_loader_province_building_dismantling }
+		ai_will_do = { base = 0 }
+	}
+
 	# Rebuilds both hubs after the probes (vanilla, instant).
 	hoi4_pb_test_rebuild_hubs = {
 		icon = generic_construction
