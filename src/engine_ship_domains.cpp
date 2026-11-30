@@ -840,6 +840,31 @@ void __fastcall HookSetLeader(uint8_t* fleet, uint8_t* leader) {
     g_setLeaderOrig(fleet, leader);
 }
 
+// The leader pickers' filter (kSigLeaderPickerFilter): in the fleet commander picker (CNavyLeaderWindow,
+// its fleet at +0x1e08), admirals of another domain are left out.
+using PickerFilter_t = bool(__fastcall*)(uint8_t* picker, uint8_t* leader);
+uint8_t* g_pickerFilter = nullptr;
+PickerFilter_t g_pickerFilterOrig = nullptr;
+const uint32_t kPickerFleet = 0x1e08;
+void** g_vtNavyLeaderWindow = nullptr;  // the fleet commander picker
+
+bool PickerFitsSafe(uint8_t* picker, uint8_t* leader) {
+    __try {
+        if (!IsA(picker, g_vtNavyLeaderWindow)) return true;
+        uint8_t* fleet = Lookup(picker + kPickerFleet);
+        if (!IsA(leader, g_vtNavyLeader) || !IsA(fleet, g_vtFleet)) return true;
+        return LeaderFits(fleet, leader);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return true;
+    }
+}
+
+bool __fastcall HookPickerFilter(uint8_t* picker, uint8_t* leader) {
+    bool r = g_pickerFilterOrig(picker, leader);
+    if (!r || g_off || !picker || !leader || !g_leaderDomains) return r;
+    return PickerFitsSafe(picker, leader);
+}
+
 // The set-fleet-leader command (fleet +0x30, the admiral +0x28): refused as the setter would.
 bool FleetLeaderCommandFits(const uint8_t* cmd) {
     if (!g_leaderDomains || !g_setLeaderOrig) return true;
@@ -1831,6 +1856,12 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
             g_characterFlags = Rd<uint32_t>(get, 3);
             g_flagLookup = (FlagLookup_t)look;
             g_scopeCharacter = (ScopeCharacter_t)sc;
+            uint8_t* pf = SigFindUnique("leader_picker_filter", kSigLeaderPickerFilter);
+            g_vtNavyLeaderWindow = FindVtableByRtti(".?AVCNavyLeaderWindow@@", &vn);
+            if (pf && g_vtNavyLeaderWindow && HookQueue(pf, (void*)&HookPickerFilter, (void**)&g_pickerFilterOrig, "ship_domains_leader_picker"))
+                g_pickerFilter = pf;
+            else
+                Log("ship_domains: the fleet commander picker's filter is not as analysed; it lists every admiral");
             g_leaderCharacter = Rd<uint32_t>(store, 3);
             Log("ship_domains: admirals: character handle +0x%x, its flags +0x%x, fleet admiral +0x%x", g_leaderCharacter,
                 g_characterFlags, Rd<uint32_t>(set, kSigFleetSetLeaderField));

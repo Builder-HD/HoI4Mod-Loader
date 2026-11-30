@@ -1714,6 +1714,10 @@ CODE(kCodeNavyLeaderScopeThunk, "49 8B C8 41 B0 01 E9")
 CODE(kCodeNavyLeaderCharacter, "48 8B 87 ?? ?? ?? ?? 48 89 43 50")
 CODE(kCodeCharacterFlags, "48 8D 81 ?? ?? ?? ?? C3")
 CODE(kCodeFlagLookup, "48 63 41 14 45 33 C9 85 C0 7E ?? 4C 8B 59 08")
+// The leader pickers' search filter (FUN_141b647e0(picker, leader), 1.20.1): false leaves the leader
+// out of the list (the fleet commander picker, the army's and others share it). The fleet commander
+// picker's fleet handle at +0x1e08 (its assign handler builds CSetFleetLeaderCommand from it).
+SIG(kSigLeaderPickerFilter, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 60 48 8B F2 48 8B D9 48 83 B9 ?? ?? ?? ?? 00 75 07 B0 01")
 CODE(kCodeTheaterFleetCanExec, "83 79 28 00 7E ?? 83 79 44 00 75 ?? 83 79 5C 00 0F 95 C0 C3")
 // The list's naval base entries (in the builder): an entry made (the pool's count at +3; the size at
 // +14, operator new call +18, the constructor (entry, gui, window) call +44), filled with its base (the
