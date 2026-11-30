@@ -739,6 +739,7 @@ def write_space_domain(out, loc):
                "# The spaceships' domain (hoi4_loader ship_domains, MODDING.md).\n"
                "space = {\n\tarchetypes = { space_hull_light space_hull_cruiser space_hull_heavy space_fighter_airframe }\n\tcontinents = { space }\n"
                "\tterrains = { space_deep space_asteroids space_hyperlane }\n"
+               "\tleader_flag = space_admiral\n"
                "\tmap_mode = { button = hl_space_map_mode_button glow = hl_space_map_mode_glow naval_look = hl_space_naval_button }\n}\n")
     loc.extend([
         ' MINIMUM_SEAZONE_DOMINANCE_NEEDED_space:0 "This space zone needs at least $VALUE|0Y$ \u00a3naval_dominance_texticon\u00a3 '
@@ -773,6 +774,11 @@ def write_space_tests(out, loc, tags):
               "Frigate. Give both a patrol in the lane's last zone and see which arrives first."),
              ("hl_test_create_hangar", "create_ship = { type = space_hull_cruiser_1 equipment_variant = \"Hangar Cruiser\" creator = ROOT }",
               "Test: build a hangar cruiser", "Creates a Hangar Cruiser (an Orbital Cruiser with three Space Hangars): room for 30 space fighters."),
+             ("hl_test_space_admiral", "create_navy_leader = { name = \"Space Admiral Vega\" skill = 3 attack_skill = 3 "
+              "defense_skill = 3 maneuvering_skill = 3 coordination_skill = 3 } random_navy_leader = { limit = { NOT = { "
+              "has_character_flag = space_admiral } } set_character_flag = space_admiral }",
+              "Test: a space admiral", "Hires an admiral and makes one of your admirals without the mark a space admiral "
+              "(the hidden character flag space_admiral): only space fleets take it, and space fleets take only space admirals."),
              ("hl_test_air_wings", "if = { limit = { tag = %s } load_oob = \"%s_air_test\" } "
               "add_equipment_to_stockpile = { type = space_fighter_airframe_1 amount = 40 variant_name = \"Space Fighter\" } "
               "add_equipment_to_stockpile = { type = cv_small_plane_airframe_1 amount = 40 variant_name = \"Test Carrier Fighter\" }"
