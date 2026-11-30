@@ -2514,6 +2514,12 @@ space = {
   planets' seas are greyed on the globe and over space. A second click, a click on any button of the
   map mode bar or another map mode turns it off. Log: `<domain>: map mode button <name> bound`,
   `the <domain> map mode on` / `off`.
+- **Admirals of its own:** `leader_flag = <character flag>` in a domain's block. Admirals whose
+  character has that flag (hidden; `set_character_flag`, `clr_character_flag`, `has_character_flag`)
+  are the domain's: its fleets take only them, every other fleet only admirals without a domain's flag.
+  Otherwise they are ordinary admirals (skills, traits, every effect and trigger). Every path that
+  sets a fleet's admiral is checked (the player, the AI, the game), and the fleet commander picker
+  lists only the fleet's domain's admirals. Log: `an admiral on a fleet of another domain refused`.
 - **Theaters:** a naval theater holds fleets of one domain, and so does its reserve. A fleet without
   a theater goes to the first theater of its domain (one is made, as the game makes the first, when
   there is none: "<country> Theater 2"); each day a fleet in a theater of another domain moves to one

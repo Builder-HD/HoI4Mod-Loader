@@ -9760,3 +9760,28 @@ same." A domain's fleets (spaceships) get admirals of their own; navy admirals c
   every vanilla and loader effect and trigger works on it as on any admiral. The loader only adds the
   rules of U27.2 (commanding, the picker, hiring in the space mode sets the flag).
 - The AI: the same rules wherever it goes through the same commands; checked in step 1.
+
+### U27.6: steps 1 and 2, built (2026-11-30)
+
+- **An admiral's character:** a fleet's admiral is a `CNavyLeader` (a role), not the character; the
+  flags are the character's (`+0x110`, has_character_flag's evaluate: `kCodeCharacterFlagEval`, its
+  scope's character `FUN_14057dbb0` from the scope's handle +0x50, the flag lookup `FUN_140d21700`).
+  The admiral's character handle: `+0xf48`, as every_navy_leader puts it into its scope (vtable slot
+  26, a thunk to `FUN_140583e50`: `mov rax,[rdi+0xf48]; mov [rbx+0x50],rax`). The first try read the
+  flags from the admiral itself (none found: every admiral "of no domain", the space admiral refused
+  on a space fleet); a scan for a CCharacter pointer or handle in the admiral and before it found
+  none either; every_navy_leader showed the link.
+- **Step 1:** the fleet's admiral setter `FUN_140dc3c20(fleet, leader)` (`kSigFleetSetLeader`, exact
+  offsets +0xb0 / +0xb4: with them wildcarded a second setter matched) is hooked: an admiral of another
+  domain is not set (every path: the player, the AI, the game). `CSetFleetLeaderCommand` (admiral
+  +0x28, fleet +0x30) is refused the same way (refused command 11).
+- **Step 2:** the leader pickers' search filter `FUN_141b647e0(picker, leader)` (`kSigLeaderPickerFilter`,
+  shared with other pickers) leaves out admirals of another domain in `CNavyLeaderWindow` (its fleet's
+  handle +0x1e08, as its assign handler builds the command from it).
+- **In game (1.20.1):** "Test: a space admiral" (Space Admiral Vega, flagged): onto the Hyper Squadron
+  (space): commands it; onto Earth A Fleet 1 (the test destroyer's): refused, "No Commander". The
+  picker: Earth A Fleet 1 lists no one, the Hyper Squadron lists Vega. Checks: 230/230 signatures,
+  113/113 shapes on four builds; smoke passed.
+- **Step 3 (hiring in the space mode) is open:** the hire command runs on every machine of a
+  multiplayer game, but the map mode is each player's own; setting the flag from it would differ
+  between machines. Needs the owner's choice (see the report).
