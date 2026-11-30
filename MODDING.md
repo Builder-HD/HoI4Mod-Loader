@@ -2506,7 +2506,8 @@ space = {
   layout window of the bar (`3_button_mapmode`, `4_button_mapmode`) over the naval button, its
   unselected look (`GFX_mapmode_buttons_deselected_big`, `frame = 3`), shown while the mode is on
   instead of the naval button's selected look; clicking it leaves the mode for the naval one. Turning
-  the mode on (or off) also opens the first theater of the mode when the one shown is not.
+  the mode on (or off) also opens the first theater of the mode when the one shown is not. The Navy
+  Overview lists the mode's task forces (the domain's in its mode, else the navy's), built when it opens.
   The button turns the domain's map mode on: the game's naval map mode for the domain, the camera to
   the space map (the current planet's orbit) when there is one. While it is on the naval outliner
   lists only the domain's theaters (the naval mode otherwise only the theaters of no domain), and the

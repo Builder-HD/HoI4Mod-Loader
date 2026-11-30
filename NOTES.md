@@ -9688,3 +9688,20 @@ mode keeps the navy theater (its fleets and admirals at the bottom) when one was
 the Space button glowing; clicking the naval look: naval mode, shown selected; the destroyer's fleet
 clicked (Earth A Theater 2 at the bottom: one fleet), then Space: the bottom shows Earth A Theater 1's
 fleets. Checks: 227/227 signatures, 112/112 shapes on four builds; smoke passed.
+
+### U26.11: the Navy Overview by mode (2026-11-30)
+
+Owner: "fix the fleet list"; the planets' seas on the flat map need no greying (the space mode is
+only seen over space).
+
+The Navy Overview (`CCountryMilitaryOverview`, rows `CNavyMilitaryOverviewItem`) builds its rows in
+`FUN_1417a6480` from the country's list collected by `FUN_14071c270(country, out)`, the same list
+ship_domains already hooks for the deploy target list (a second hook on it: `MH_ERROR_ALREADY_CREATED`).
+Its entries are **task forces** (`CTaskForce`, found by logging an entry's RTTI; the first filter
+read them as fleets and kept them all). Now the existing hook also filters the overview's call, known
+by its return address (`kSigNavyOverviewFleets` + 13; 13 callers in all): task forces of the map mode's
+domain (space mode: the domain's; otherwise the navy's and those of none). In game (1.20.1): normal
+mode "1 Fleets" (the test destroyer's), space mode "2 Fleets" (First Space Fleet, Hyper Squadron).
+The window is built when it opens: one open while the mode changes keeps its list until reopened, and
+its top counters (ships by type, totals) still count every ship. Checks: 228/228 signatures, 112/112
+shapes on four builds; smoke passed.
