@@ -5,6 +5,7 @@
 // fleet at a base of another domain, are refused. The policy (which archetype and province belong to
 // which domain) is the plugin's; this file only reads and calls the game.
 #include <windows.h>
+#include <intrin.h>
 
 #include <atomic>
 #include <mutex>
@@ -445,9 +446,13 @@ void FilterSafe(uint8_t* out, int want) {
     }
 }
 
+uint8_t* g_overviewReturn = nullptr;  // the Navy Overview's call (its return address), null if unknown
+void FilterOverviewSafe(uint8_t* out);
+
 void* __fastcall HookFleetList(void* country, uint8_t* out) {
     void* r = g_fleetListOrig(country, out);
     if (t_listDomain >= 0 && out && !g_off) FilterSafe(out, t_listDomain);
+    else if (out && g_overviewReturn && (uint8_t*)_ReturnAddress() == g_overviewReturn && !g_off) FilterOverviewSafe(out);
     return r;
 }
 
@@ -983,6 +988,30 @@ void __fastcall HookOutliner(void* view, void* a2, void* a3) {
     if (manager) {
         Wr<uint8_t*>(manager, g_managerData, saved);
         Wr<int>(manager, g_managerCount, savedCount);
+    }
+}
+
+// The Navy Overview's rows (kSigNavyOverviewFleets): the country's task forces collected for it (the
+// fleet list HookFleetList hooks, 13 callers: only the overview's call, known by its return address)
+// keep those of the map mode's domain (the space mode: its task forces; otherwise the navy's and those
+// of none).
+
+void FilterOverviewSafe(uint8_t* out) {
+    __try {
+        int n = Rd<int>(out, 0xc);
+        uint8_t** data = Rd<uint8_t**>(out, 0);
+        if (n < 1 || n > 100000 || !data) return;
+        int mode = MapModeDomain(), k = 0;
+        for (int i = 0; i < n; ++i) {
+            uint8_t* f = data[i];
+            int d = IsA(f, g_vtTaskForce) ? TaskForceDomain(f) : IsA(f, g_vtFleet) ? FleetDomain(f) : -1;
+            bool shown = d == -1 || d == -2 || (mode > 0 ? d == mode : d == 0);
+            if (shown) data[k++] = f;
+        }
+        Wr<int>(out, 0xc, k);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_off = true;
+        Log("ERROR: ship_domains: fault while filtering the Navy Overview; ship domains are off for this session");
     }
 }
 
@@ -1731,6 +1760,14 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
                 g_theaterSelect = (TheaterSelect_t)tf;
             } else {
                 Log("ship_domains: the naval UI's theater selection is not as analysed; a map mode keeps the shown theater");
+            }
+            // The Navy Overview's fleets by the map mode (optional: without it it lists every fleet).
+            uint8_t* nov = SigFindUnique("navy_overview_fleets", kSigNavyOverviewFleets);
+            uint8_t* cf = nov ? SigFollowRel32(nov + kSigNavyOverviewFleetsCall) : nullptr;
+            if (nov && cf && g_fleetList && cf == g_fleetList) {
+                g_overviewReturn = nov + kSigNavyOverviewFleetsCall + 5;
+            } else {
+                Log("ship_domains: the Navy Overview's fleet list is not as analysed; it lists every fleet");
             }
             // The outliner's theaters by the map mode (optional: without it every theater is listed).
             uint8_t* os = SigFindUnique("outliner_theaters", kSigOutlinerTheaters);

@@ -1689,6 +1689,11 @@ static const size_t kCodeMapBarTooltipButtons = 4, kCodeMapBarTooltipSelected = 
 SIG(kSigTheaterSelect, "48 8B 1D ?? ?? ?? ?? 48 85 DB 74 ?? 48 8B 03 48 8B CB FF 90 A0 00 00 00 8B 08 41 8B 17 3B CA 74 ?? 85 C9 74 ?? 85 D2 74 ?? 48 8B C8 E8 ?? ?? ?? ?? 84 C0 74 ?? 48 8B 03 48 8B CB FF 90 B8 00 00 00 49 8B D4 48 8B C8 E8")
 static const size_t kSigTheaterSelectGlobal = 3, kSigTheaterSelectSlot = 61, kSigTheaterSelectCall = 71;
 CODE(kCodeTheaterSelect, "40 53 48 83 EC 30 48 8B D9 48 85 D2 0F 84 ?? ?? ?? ?? 80 3D ?? ?? ?? ?? 00 48 8B 42 08")
+// The Navy Overview's fleet rows (FUN_1417a6480, 1.20.1; CCountryMilitaryOverview): the country's
+// fleets collected by the fleet list (FUN_14071c270(country, out), ship_domains' kSigShipDeployList's)
+// (call at +8; out {data, ..., count at +0xc}), one row each.
+SIG(kSigNavyOverviewFleets, "48 8D 54 24 40 48 8B C8 E8 ?? ?? ?? ?? 90 48 63 74 24 4C 48 8D 4C 24 30 E8")
+static const size_t kSigNavyOverviewFleetsCall = 8;
 CODE(kCodeTheaterFleetCanExec, "83 79 28 00 7E ?? 83 79 44 00 75 ?? 83 79 5C 00 0F 95 C0 C3")
 // The list's naval base entries (in the builder): an entry made (the pool's count at +3; the size at
 // +14, operator new call +18, the constructor (entry, gui, window) call +44), filled with its base (the
