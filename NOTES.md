@@ -9749,3 +9749,14 @@ same." A domain's fleets (spaceships) get admirals of their own; navy admirals c
   never? With a trait a mod can do it by script.
 - Does the AI need the same rules from the start (its admirals assigned by its own code, which may not
   go through the command), or is the player enough for now?
+
+### U27.5: the owner's answers (2026-11-30)
+
+- The mark is **hidden**. Traits can't be hidden (vanilla's traits have no such key), so the mark is a
+  **character flag** instead: `leader_flag = space_admiral` in the domain's block; admirals with that
+  character flag are the domain's. Hidden, and ordinary script: `set_character_flag`,
+  `clr_character_flag`, `has_character_flag` (an admiral can change sides by script).
+- A space admiral is an ordinary admiral in every way: the same character, role and skills, and
+  every vanilla and loader effect and trigger works on it as on any admiral. The loader only adds the
+  rules of U27.2 (commanding, the picker, hiring in the space mode sets the flag).
+- The AI: the same rules wherever it goes through the same commands; checked in step 1.
