@@ -1694,6 +1694,26 @@ CODE(kCodeTheaterSelect, "40 53 48 83 EC 30 48 8B D9 48 85 D2 0F 84 ?? ?? ?? ?? 
 // (call at +8; out {data, ..., count at +0xc}), one row each.
 SIG(kSigNavyOverviewFleets, "48 8D 54 24 40 48 8B C8 E8 ?? ?? ?? ?? 90 48 63 74 24 4C 48 8D 4C 24 30 E8")
 static const size_t kSigNavyOverviewFleetsCall = 8;
+// A fleet's admiral set (FUN_140dc3c20(fleet, leader), 1.20.1; the leader's handle +8 stored at the
+// fleet's +0xb0, exact: another setter of the same shape has other offsets): from the set-fleet-leader and theater admiral commands, the AI and the game.
+SIG(kSigFleetSetLeader, "48 89 5C 24 18 48 89 74 24 20 57 48 83 EC 30 83 B9 B0 00 00 00 00 48 8B FA 48 8B F1 75 09 83 B9 B4 00 00 00 00 74")
+static const size_t kSigFleetSetLeaderField = 17;
+// has_character_flag's evaluate (CCharacterFlagTrigger, vtable slot 22): the scope's character (call
+// +32), its flags (call +45: `lea rax, [rcx+disp32]; ret`), the flag looked up by token (call +57:
+// FUN_140d21700(flags, token): entries of 0x30 bytes at +8, the token at +8 of each, count +0x14).
+CODE(kCodeCharacterFlagEval, "48 89 5C 24 08 57 48 83 EC 20 48 8B DA 4C 8B C2 48 8D 54 24 40 48 8B F9 E8 ?? ?? ?? ?? 48 8B CB E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B C8 E8 ?? ?? ?? ?? 8B 54 24 40 48 8B C8 E8")
+static const size_t kCodeCharacterFlagEvalScope = 32, kCodeCharacterFlagEvalFlags = 45, kCodeCharacterFlagEvalLookup = 57,
+                    kCharacterFlagEvalSlot = 22;
+// The scope's character (FUN_14057dbb0): its handle at +0x50, resolved through the character tables.
+CODE(kCodeScopeCharacter, "48 83 C1 50 83 39 00 75 09 83 79 04 00 75 03 33 C0 C3 E9")
+// every_navy_leader puts each admiral (CNavyLeader) into its scope (vtable slot 26, a thunk: `mov rcx,
+// r8; mov r8b, 1; jmp`, the jump at +6): the admiral's character handle +disp32 (+3) into the scope's
+// +0x50 (FUN_140583e50).
+static const size_t kEveryNavyLeaderScopeSlot = 26, kCodeNavyLeaderScopeThunkJump = 6;
+CODE(kCodeNavyLeaderScopeThunk, "49 8B C8 41 B0 01 E9")
+CODE(kCodeNavyLeaderCharacter, "48 8B 87 ?? ?? ?? ?? 48 89 43 50")
+CODE(kCodeCharacterFlags, "48 8D 81 ?? ?? ?? ?? C3")
+CODE(kCodeFlagLookup, "48 63 41 14 45 33 C9 85 C0 7E ?? 4C 8B 59 08")
 CODE(kCodeTheaterFleetCanExec, "83 79 28 00 7E ?? 83 79 44 00 75 ?? 83 79 5C 00 0F 95 C0 C3")
 // The list's naval base entries (in the builder): an entry made (the pool's count at +3; the size at
 // +14, operator new call +18, the constructor (entry, gui, window) call +44), filled with its base (the

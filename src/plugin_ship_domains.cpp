@@ -15,6 +15,7 @@
 //       archetypes = { space_hull_light space_hull_cruiser space_hull_heavy }   # ship archetypes
 //       continents = { space }                         # continents (map/continent.txt) of its bases
 //       terrains = { space_deep space_asteroids }      # its waters: sea provinces of these terrains
+//       leader_flag = space_admiral                    # optional: its admirals have this character flag
 //       map_mode = {                                   # optional: a map mode of its own (NOTES.md U26)
 //           button = hl_space_map_mode_button          # a buttonType in the mod's mapmodes_interface.gui
 //           glow = hl_space_map_mode_glow              # optional: a containerWindowType shown while it is on
@@ -56,6 +57,8 @@ struct Domain {
     std::string name;
     std::vector<Entry> archetypes, continents, terrains;
     std::string modeButton, modeGlow, modeNaval;  // its map mode (empty: none)
+    std::string leaderFlag;                       // its admirals' character flag (empty: none)
+    int leaderToken = 0;                          // its token (interned before each game entry)
     void* buttonEl = nullptr;                     // bound in the current bar (main thread)
     void* glowEl = nullptr;
     void* navalEl = nullptr;
@@ -142,12 +145,23 @@ void Delivered(int tag, const void* design, int count, int domain, int from, int
             count, DomainName(domain));
 }
 
+// A domain's admirals' flag token (interned before each game entry); 0 none (also before that: the
+// flag's name is known, so a domain with one counts at the hooks' setup as 1).
+int LeaderFlag(int domain) {
+    if (domain < 1 || (size_t)domain > g_domains.size()) return 0;
+    const Domain& d = g_domains[(size_t)domain - 1];
+    if (d.leaderFlag.empty()) return 0;
+    int t = d.leaderToken;
+    return t > 0 ? t : -1;
+}
+
 void Refused(int command) {
     static const char* const kNames[] = {"moving ships into a task force", "detaching ships into a task force",
                                          "putting task forces into a fleet", "a fleet's home base", "a naval line's deployment target",
                                          "reorganizing a fleet's ships", "a new fleet from task forces and ships",
                                          "merging task forces", "a fleet into a theater",
-                                         "an air wing at an air base", "a fleet into a theater's reserve"};
+                                         "an air wing at an air base", "a fleet into a theater's reserve",
+                                         "an admiral on a fleet of another domain"};
     // The game asks again while its UI shows the choice: one line per command and second.
     static int lastCommand = -1;
     static ULONGLONG lastTick = 0;
@@ -155,7 +169,7 @@ void Refused(int command) {
     if (command == lastCommand && now - lastTick < 1000) return;
     lastCommand = command, lastTick = now;
     if (g_logged.fetch_add(1) >= 40) return;
-    Log("%s: %s refused: it would put two ship domains together", kFeature, command >= 0 && command < 11 ? kNames[command] : "a command");
+    Log("%s: %s refused: it would put two ship domains together", kFeature, command >= 0 && command < 12 ? kNames[command] : "a command");
 }
 
 // --- The definitions ----------------------------------------------------------------------------
@@ -185,6 +199,11 @@ void ParseFile(const std::string& text, const std::string& shown) {
             d = &g_domains.back();
         }
         for (const ScriptTree::Node& c : n.children) {
+            if (ScriptTree::EqualsNoCase(c.key, "leader_flag")) {
+                if (c.block || c.value.empty()) Log("%s: %s line %d: leader_flag = <character flag>", kFeature, shown.c_str(), c.line);
+                else d->leaderFlag = c.value;
+                continue;
+            }
             if (ScriptTree::EqualsNoCase(c.key, "map_mode")) {
                 if (!c.block) {
                     Log("%s: %s line %d: map_mode is a block (button = ..., glow = ...)", kFeature, shown.c_str(), c.line);
@@ -238,6 +257,8 @@ void ResolveBeforeEntry() {
     g_ready.store(false, std::memory_order_release);
     g_logged = 0;
     g_archetypes.clear();
+    for (Domain& d : g_domains)
+        if (!d.leaderFlag.empty()) d.leaderToken = Engine::Intern(d.leaderFlag.c_str());
     g_continents.clear();
     g_terrains.clear();
     std::vector<std::pair<void*, int>>& continents = g_continents;
@@ -436,7 +457,7 @@ bool ShipDomainsInit() {
         return false;
     }
     g_waterKeys.assign(g_domains.size(), {});
-    if (!Engine::HookShipDomains({&ArchetypeDomain, &ProvinceDomain, &Delivered, &Refused, &DomainProvinces, &RegionDomain, &WaterKey, &ArchetypeAt})) {
+    if (!Engine::HookShipDomains({&ArchetypeDomain, &ProvinceDomain, &Delivered, &Refused, &DomainProvinces, &RegionDomain, &WaterKey, &ArchetypeAt, &LeaderFlag})) {
         Log("%s: hooks could not be queued", kFeature);
         return false;
     }

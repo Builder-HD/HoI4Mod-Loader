@@ -1093,7 +1093,8 @@ def check_ship_domains(img, codes, text_va, text):
     slots = []
     for c in ('CMoveShipsCommand', 'CNavyDetachShipsAndMergeCommand', 'CSetFleetCommand', 'CSetFleetHomeBaseCommand',
               'CSetNavalDeploymentTargetCommand', 'CReorganizeShipsCommand', 'CCreateFleetCommand', 'CMergeNaviesCommand',
-              'CSetNavyTheaterGroupForCommand', 'CDeployAirWingCommand', 'CSetAsReserveFleetCommand'):
+              'CSetNavyTheaterGroupForCommand', 'CDeployAirWingCommand', 'CSetAsReserveFleetCommand',
+              'CSetFleetLeaderCommand'):
         v = img.vtable('.?AV%s@@' % c)
         slots.append(v[1][9] if v and len(v[1]) > 9 else None)
     cmds = all(slots) and len(set(slots)) == len(slots)
@@ -1118,6 +1119,16 @@ def check_ship_domains(img, codes, text_va, text):
     # The tooltip provider's tables, the setup's tooltip attach, the theater select's target.
     tp, tsel = one('kSigMapBarTooltip'), one('kSigTheaterSelect')
     mok = mok and bool(tp and tsel) and bool(find_in(img, tp, 0xc00, codes['kCodeMapBarTooltipTables'])) and         bool(find_in(img, mb, 0x800, codes['kCodeMapBarSetTooltip'])) and         img.match_at(rel32(img, tsel + k['kSigTheaterSelectCall']), codes['kCodeTheaterSelect'])
+    # Admirals: has_character_flag's evaluate (scope character, flags, lookup), every_navy_leader's
+    # scope setter (the admiral's character handle), the fleet's admiral setter.
+    aok = False
+    cfv, env = img.vtable('.?AVCCharacterFlagTrigger@@'), img.vtable('.?AVCEveryNavyLeaderEffect@@')
+    fsl = one('kSigFleetSetLeader')
+    if cfv and env and fsl and len(cfv[1]) > 22 and len(env[1]) > 26:
+        ev, th = cfv[1][22], env[1][26]
+        if img.match_at(ev, codes['kCodeCharacterFlagEval']) and img.match_at(th, codes['kCodeNavyLeaderScopeThunk']):
+            st = find_in(img, rel32(img, th + k['kCodeNavyLeaderScopeThunkJump']), 0x120, codes['kCodeNavyLeaderCharacter'])
+            aok = bool(st) and img.match_at(rel32(img, ev + k['kCodeCharacterFlagEvalScope']), codes['kCodeScopeCharacter']) and                 img.match_at(rel32(img, ev + k['kCodeCharacterFlagEvalFlags']), codes['kCodeCharacterFlags']) and                 img.match_at(rel32(img, ev + k['kCodeCharacterFlagEvalLookup']), codes['kCodeFlagLookup'])
     # A wing type's need: the lookup the plane check calls, keyed by the type's archetype.
     nt = one('kSigSubUnitNeedsType')
     lk = rel32(img, nt + k['kSigSubUnitNeedsTypeLookup']) if nt else None
@@ -1144,6 +1155,7 @@ def check_ship_domains(img, codes, text_va, text):
             ('kSigMapModeSet / kSigMapBarClick / kSigMapBarSetup / kSigOutlinerTheaters (bar root +0x%x, button lookup +0x%x)'
              % ((u32(mb + k['kSigMapBarSetupRoot']), img.d[img.va2off(fb + k['kCodeMapBarFindSlot'])]) if mok else (0, 0)),
              mok, hex(ms) if ms else 'missing'),
+            ('kSigFleetSetLeader / kCodeCharacterFlagEval / kCodeNavyLeaderCharacter (admirals of a domain)', aok, hex(fsl) if fsl else 'missing'),
             ('kSigTheaterDefault / kCodeTheaterAdd / kCodeFleetTheater / kSigCountryFleetUpdate (manager +0x%x, theater fleets +0x%x, fleet theater +0x%x)'
              % ((u32(cu + k['kSigCountryFleetUpdateManager']), img.d[img.va2off(tadd + k['kCodeTheaterAddData'])], u32(tget + 3)) if tok else (0, 0, 0)),
              tok, hex(td) if td else 'missing'),

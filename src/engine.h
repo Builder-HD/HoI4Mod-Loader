@@ -330,7 +330,8 @@ struct ShipDomainHooks {
     void (*refused)(int command);  // a command refused (0 move ships, 1 detach and merge, 2 set fleet,
                                    // 3 fleet home base, 4 deployment target, 5 reorganize, 6 create fleet, 7 merge task forces, 8 a theater's new fleet,
                                    // 9 an air wing at an air base of another domain: moved or deployed,
-                                   // 10 a fleet into a theater's reserve); main thread
+                                   // 10 a fleet into a theater's reserve,
+                                   // 11 an admiral on a fleet of another domain); main thread
     // The provinces of a domain (> 0) in ascending id order, where its naval bases can be; any thread.
     int (*domainProvinces)(int domain, const int** ids);
     // A sea zone's domain (its provinces are the domain's waters) by its CStrategicRegion or that
@@ -343,6 +344,9 @@ struct ShipDomainHooks {
     // -1 past the last. Any thread. Optional (without it wing types have no domain: deploying by type
     // is not checked).
     int (*archetypeAt)(int index, const void** archetype);
+    // A domain's admirals: the token of the character flag that marks them (0: the domain has none:
+    // its fleets take any admiral). Any thread. Optional.
+    int (*leaderFlag)(int domain);
 };
 const void* RegionDominanceObject(int regionId);  // the region's CNavalRegionDominance, null if unresolved
 bool HookShipDomains(const ShipDomainHooks& hooks);

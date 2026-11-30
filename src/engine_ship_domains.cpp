@@ -106,13 +106,13 @@ const size_t kLineDeployment = 0x110;  // a naval line's CNavalDeployment (the t
 std::atomic<bool> g_off{false};       // a fault or a layout surprise: everything passes to the game
 std::atomic<int> g_layoutLogs{0};
 
-enum Cmd { kMoveShips, kDetachMerge, kSetFleet, kSetFleetBase, kSetDeployTarget, kReorganize, kCreateFleet, kMergeNavies, kTheaterFleet, kDeployAirWing, kSetReserve, kCmdCount };
+enum Cmd { kMoveShips, kDetachMerge, kSetFleet, kSetFleetBase, kSetDeployTarget, kReorganize, kCreateFleet, kMergeNavies, kTheaterFleet, kDeployAirWing, kSetReserve, kSetFleetLeader, kCmdCount };
 const char* const kCmdClass[kCmdCount] = {".?AVCMoveShipsCommand@@", ".?AVCNavyDetachShipsAndMergeCommand@@",
                                           ".?AVCSetFleetCommand@@", ".?AVCSetFleetHomeBaseCommand@@",
                                           ".?AVCSetNavalDeploymentTargetCommand@@", ".?AVCReorganizeShipsCommand@@",
                                           ".?AVCCreateFleetCommand@@", ".?AVCMergeNaviesCommand@@",
                                           ".?AVCSetNavyTheaterGroupForCommand@@", ".?AVCDeployAirWingCommand@@",
-                                          ".?AVCSetAsReserveFleetCommand@@"};
+                                          ".?AVCSetAsReserveFleetCommand@@", ".?AVCSetFleetLeaderCommand@@"};
 uint8_t* g_canExec[kCmdCount] = {};
 CanExec_t g_canExecOrig[kCmdCount] = {};
 
@@ -769,6 +769,83 @@ bool __fastcall HookMayUseBase(uint8_t* wing, uint8_t* base) {
     return false;
 }
 
+// --- Admirals of a domain (NOTES.md U27) -----------------------------------------------------------------
+// An admiral is a domain's when it has the domain's character flag (ShipDomainHooks::leaderFlag); a
+// fleet's admiral is set by FUN_140dc3c20(fleet, leader) (kSigFleetSetLeader), from every path (the
+// player's commands, the AI, the game): an admiral of another domain is not set (the fleet keeps its
+// own). The admiral (CNavyLeader) is a role of a character: its handle as every_navy_leader reads it
+// (kCodeNavyLeaderCharacter), the character and its flags as has_character_flag reads them
+// (kCodeCharacterFlagEval).
+using SetLeader_t = void(__fastcall*)(uint8_t* fleet, uint8_t* leader);
+using FlagLookup_t = void*(__fastcall*)(void* flags, int token);
+using ScopeCharacter_t = uint8_t*(__fastcall*)(const uint8_t* scope);
+uint8_t* g_setLeader = nullptr;
+SetLeader_t g_setLeaderOrig = nullptr;
+FlagLookup_t g_flagLookup = nullptr;
+uint32_t g_characterFlags = 0;  // a character -> its CScriptFlags
+uint32_t g_leaderCharacter = 0; // an admiral (CNavyLeader) -> its character's handle
+ScopeCharacter_t g_scopeCharacter = nullptr;  // a scope's character (its handle at +0x50)
+void** g_vtNavyLeader = nullptr;
+void** g_vtCharacter = nullptr;
+int g_leaderDomains = 0;        // domains with a leader flag (so a leader without one is the navy's)
+
+// An admiral's character: its handle (as every_navy_leader puts it into a scope) through the scope's
+// character lookup (as has_character_flag reads a scope).
+uint8_t* LeaderCharacter(uint8_t* leader) {
+    if (!IsA(leader, g_vtNavyLeader) || !g_scopeCharacter) return nullptr;
+    alignas(16) uint8_t scope[0x60] = {};
+    memcpy(scope + 0x50, leader + g_leaderCharacter, 8);
+    uint8_t* c = g_scopeCharacter(scope);
+    return IsA(c, g_vtCharacter) ? c : nullptr;
+}
+
+// An admiral's domain: the first domain whose flag its character has, else 0; -1 if unreadable.
+int LeaderDomain(uint8_t* leader) {
+    if (!leader || !g_flagLookup || !g_hooks.leaderFlag) return -1;
+    uint8_t* character = LeaderCharacter(leader);
+    if (!character) return -1;
+    void* flags = character + g_characterFlags;
+    for (int d = 1; d <= 15; ++d) {
+        int token = g_hooks.leaderFlag(d);
+        if (token > 0 && g_flagLookup(flags, token)) return d;
+    }
+    return 0;
+}
+
+// May the admiral command the fleet? Fleets of a domain with a leader flag take its admirals only,
+// other fleets only admirals of no such domain. Unknown: yes.
+bool LeaderFits(uint8_t* fleet, uint8_t* leader) {
+    if (!fleet || !leader || !IsA(fleet, g_vtFleet)) return true;
+    int f = FleetDomain(fleet), l = LeaderDomain(leader);
+    if (f < 0 || l < 0) return true;
+    bool flagged = f > 0 && g_hooks.leaderFlag(f) > 0;
+    return flagged ? l == f : l == 0;
+}
+
+bool LeaderFitsSafe(uint8_t* fleet, uint8_t* leader) {
+    __try {
+        return LeaderFits(fleet, leader);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_off = true;
+        Log("ERROR: ship_domains: fault while checking a fleet's admiral; ship domains are off for this session");
+        return true;
+    }
+}
+
+void __fastcall HookSetLeader(uint8_t* fleet, uint8_t* leader) {
+    if (!g_off && leader && g_leaderDomains && !LeaderFitsSafe(fleet, leader)) {
+        if (g_hooks.refused) g_hooks.refused(11);
+        return;  // the fleet keeps its admiral
+    }
+    g_setLeaderOrig(fleet, leader);
+}
+
+// The set-fleet-leader command (fleet +0x30, the admiral +0x28): refused as the setter would.
+bool FleetLeaderCommandFits(const uint8_t* cmd) {
+    if (!g_leaderDomains || !g_setLeaderOrig) return true;
+    return LeaderFits(Lookup(cmd + 0x30), Lookup(cmd + 0x28));
+}
+
 // --- The domain whose map mode is on (plugin_ship_domains; NOTES.md U26.9) ---------------------------
 std::atomic<int> g_mapModeDomain{0};
 
@@ -1422,6 +1499,7 @@ int DeployCommandDomainSafe(const uint8_t* cmd) {
 bool DeployAirWingFits(const uint8_t* cmd);
 bool TheaterTargetFits(const uint8_t* cmd);
 bool ReserveFits(const uint8_t* cmd);
+bool FleetLeaderCommandFits(const uint8_t* cmd);
 
 bool FitsSafe(int which, const uint8_t* cmd) {
     __try {
@@ -1438,6 +1516,7 @@ bool FitsSafe(int which, const uint8_t* cmd) {
             case kTheaterFleet: return TaskForceListFits(cmd, nullptr, 0x50, 0x5c, "a theater command's task force is not a task force") &&
                                        TheaterTargetFits(cmd);
             case kSetReserve: return ReserveFits(cmd);
+            case kSetFleetLeader: return FleetLeaderCommandFits(cmd);
             case kDeployAirWing: return DeployAirWingFits(cmd);
         }
         return true;
@@ -1469,7 +1548,7 @@ void* const kCanExecDetours[kCmdCount] = {(void*)&HookCanExec<0>, (void*)&HookCa
                                           (void*)&HookCanExec<3>, (void*)&HookCanExec<4>, (void*)&HookCanExec<5>,
                                           (void*)&HookCanExec<6>, (void*)&HookCanExec<7>,
                                           (void*)&HookCanExec<8>, (void*)&HookCanExec<9>,
-                                          (void*)&HookCanExec<10>};
+                                          (void*)&HookCanExec<10>, (void*)&HookCanExec<11>};
 
 bool Fail(const char* why) {
     Log("ship_domains: %s; ship domains unavailable", why);
@@ -1721,6 +1800,42 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
                 else
                     Log("ship_domains: the sea zone window's static tooltips keep the game's text");
             }
+        }
+    }
+    // Admirals of a domain (optional: only for domains with a leader flag).
+    if (ok && hooks.leaderFlag) {
+        for (int d = 1; d <= 15; ++d) g_leaderDomains += hooks.leaderFlag(d) != 0 ? 1 : 0;
+        size_t vn = 0;
+        void** vt = FindVtableByRtti(".?AVCCharacterFlagTrigger@@", &vn);
+        uint8_t* ev = vt && vn > kCharacterFlagEvalSlot ? (uint8_t*)vt[kCharacterFlagEvalSlot] : nullptr;
+        uint8_t* get = ev && SigMatchAt(ev, kCodeCharacterFlagEval) ? SigFollowRel32(ev + kCodeCharacterFlagEvalFlags) : nullptr;
+        uint8_t* look = get ? SigFollowRel32(ev + kCodeCharacterFlagEvalLookup) : nullptr;
+        uint8_t* sc = get ? SigFollowRel32(ev + kCodeCharacterFlagEvalScope) : nullptr;
+        // every_navy_leader's scope setter: a thunk to the function storing the leader's character handle.
+        void** ve = FindVtableByRtti(".?AVCEveryNavyLeaderEffect@@", &vn);
+        uint8_t* thunk = ve && vn > kEveryNavyLeaderScopeSlot ? (uint8_t*)ve[kEveryNavyLeaderScopeSlot] : nullptr;
+        uint8_t* setter = thunk && SigMatchAt(thunk, kCodeNavyLeaderScopeThunk) ? SigFollowRel32(thunk + kCodeNavyLeaderScopeThunkJump) : nullptr;
+        uint8_t* store = setter ? SigFindIn(setter, 0x120, kCodeNavyLeaderCharacter) : nullptr;
+        g_vtNavyLeader = FindVtableByRtti(".?AVCNavyLeader@@", &vn);
+        g_vtCharacter = FindVtableByRtti(".?AVCCharacter@@", &vn);
+        uint8_t* set = SigFindUnique("fleet_set_leader", kSigFleetSetLeader);
+        if (!g_leaderDomains) {
+            // no domain marks its admirals: nothing to keep apart
+        } else if (!get || !look || !sc || !store || !g_vtNavyLeader || !g_vtCharacter || !SigMatchAt(get, kCodeCharacterFlags) ||
+                   !SigMatchAt(look, kCodeFlagLookup) || !SigMatchAt(sc, kCodeScopeCharacter) || !set || Rd<uint32_t>(get, 3) > 0x1000 ||
+                   Rd<uint32_t>(store, 3) > 0x4000) {
+            g_leaderDomains = 0;
+            Log("ship_domains: the admirals' character flags or the fleet's admiral are not as analysed; any admiral commands any fleet");
+        } else if (HookQueue(set, (void*)&HookSetLeader, (void**)&g_setLeaderOrig, "ship_domains_fleet_leader")) {
+            g_setLeader = set;
+            g_characterFlags = Rd<uint32_t>(get, 3);
+            g_flagLookup = (FlagLookup_t)look;
+            g_scopeCharacter = (ScopeCharacter_t)sc;
+            g_leaderCharacter = Rd<uint32_t>(store, 3);
+            Log("ship_domains: admirals: character handle +0x%x, its flags +0x%x, fleet admiral +0x%x", g_leaderCharacter,
+                g_characterFlags, Rd<uint32_t>(set, kSigFleetSetLeaderField));
+        } else {
+            g_leaderDomains = 0;
         }
     }
     if (ok) {
