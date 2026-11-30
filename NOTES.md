@@ -9705,3 +9705,47 @@ mode "1 Fleets" (the test destroyer's), space mode "2 Fleets" (First Space Fleet
 The window is built when it opens: one open while the mode changes keeps its list until reopened, and
 its top counters (ships by type, totals) still count every ship. Checks: 228/228 signatures, 112/112
 shapes on four builds; smoke passed.
+
+## U27: admirals of a domain (plan, 2026-11-30)
+
+Owner: "there should be their own generals for space ships and navy cause well yeah they arent the
+same." A domain's fleets (spaceships) get admirals of their own; navy admirals command only the navy.
+
+### U27.1: what the game gives
+
+- Admirals are characters with the navy leader role (`CNavyLeader`). The commands and windows:
+  `CSetFleetLeaderCommand` (an admiral to a fleet), `CChangeNavyLeaderDialog` (the picker the fleet
+  window and the bottom panel's portraits open), `CCreateUnitLeaderCommand` (hiring, the bottom panel's
+  "+"), `CAssignAdmiralToNavyHeadquarter` / `CRemoveAdmiralFromNavyHeadquarter` (a theater's admiral),
+  `CPromoteUnitLeaderCommand`. Script: `create_navy_leader`, traits (`common/unit_leader`).
+- Nothing in an admiral says navy or space; the loader needs a mark the mod gives.
+
+### U27.2: the shape
+
+- **The mark: a trait.** A domain's block names one: `leader_trait = space_officer` (a trait the mod
+  defines in `common/unit_leader/`, e.g. "Space Officer", shown in the admiral's traits). Admirals with
+  it are the domain's, every other admiral the navy's. General: any domain, its own trait; the trait is
+  ordinary script (events and decisions can give or test it).
+- **Commanding:** setting an admiral of one domain on a fleet of another is refused (the command can't
+  be executed, as the other ship_domains refusals); the same for a theater's admiral (its theater's
+  domain).
+- **The picker:** the admiral list for a fleet (or a theater) shows only admirals of its domain.
+- **Hiring:** an admiral hired while the domain's map mode is on (the bottom panel's "+", the space
+  theater shown) gets the trait; in the naval mode a navy admiral, as now.
+- **The test mod:** the trait (no effect, an icon and name), two space admirals for each test country
+  at the start, its localisation.
+
+### U27.3: steps (each tested by the owner)
+
+1. The trait in the domain block and the refused commands (fleet, theater): gameplay, logs.
+2. The picker filtered.
+3. Hiring in the space mode with the trait.
+4. The test mod's trait and space admirals; docs.
+
+### U27.4: questions for the owner
+
+- A trait as the mark (visible in the admiral's window as "Space Officer"), or should it be hidden?
+- Can an admiral ever change sides (a decision or focus that makes a navy admiral a space one), or
+  never? With a trait a mod can do it by script.
+- Does the AI need the same rules from the start (its admirals assigned by its own code, which may not
+  go through the command), or is the player enough for now?
