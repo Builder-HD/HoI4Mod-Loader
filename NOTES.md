@@ -9785,3 +9785,19 @@ same." A domain's fleets (spaceships) get admirals of their own; navy admirals c
 - **Step 3 (hiring in the space mode) is open:** the hire command runs on every machine of a
   multiplayer game, but the map mode is each player's own; setting the flag from it would differ
   between machines. Needs the owner's choice (see the report).
+
+### U27.7: step 3, promotion in the space mode (2026-12-01)
+
+Owner: no multiplayer check needed for now. In 1.20 the player gets admirals only by promoting a ship
+captain ("Show Ship Captains", "Promote Captain"): `CUpgradeShipCaptainCommand` (execute slot 10,
+`FUN_1411ed320`; its +0x28 is the **ship**, not a leader: logged by RTTI). `FUN_1414f1160(ship, 2, ..)`
+makes a new navy leader with `FUN_14072f880(country)` (the maker `CCreateUnitLeaderCommand`'s execute
+calls for kind 2, `kCodeHireAdmiral`) from the ship's captain data; a ship holds no pointer or handle to
+a leader or character (scanned). Tries: hooking the hire command flagged nothing the player made; the
+maker hooked alone flagged its result at once, before the game finished the admiral (its character
+then was another: the admiral stayed the navy's); `CPromoteUnitLeaderCommand` never ran.
+Now: while the upgrade command runs in a domain's map mode, the maker's result is kept, and after the
+command its character (U27.6) gets the domain's flag with the game's flag setter (`set_character_flag`'s
+`FUN_140d21a70`, the loader's `pFlagSet`). In game (1.20.1): space mode, Captain Oscar Brandt (Orbital
+Cruiser 1) promoted, `a captain promoted in a map mode is an admiral of domain 1`; the Hyper Squadron's
+picker lists Admiral Oscar Brandt. Checks: 230/230 signatures, 113/113 shapes on four builds; smoke passed.

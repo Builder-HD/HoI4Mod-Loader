@@ -52,8 +52,9 @@ A–F; NOTES.md has the findings and test results behind each.
   mode's task forces; 1 more signature.
 - **`ship_domains`: admirals of a domain.** `leader_flag = <character flag>`: admirals with that
   hidden character flag command only the domain's fleets, and its fleets only them; the fleet
-  commander picker lists only fitting admirals. 2 new signatures and 1 code shape, checked on 1.20.1,
-  1.20, 1.19.5 and 1.19.4.2. The planets test: `space_admiral`, a "Test: a space admiral" decision.
+  commander picker lists only fitting admirals; a captain promoted in the domain's map mode becomes
+  its admiral. 2 new signatures and 1 code shape, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2. The
+  planets test: `space_admiral`, a "Test: a space admiral" decision.
 - **New feature `terrain_speed`** (engine tier; guard `hoi4_loader_feature_terrain_speed`; MODDING.md
   "Ship speed by terrain and module", NOTES.md U24). Ships' travel speed in a terrain by their
   designs' modules: `space_hyperlane = { naval_speed = -0.75 modules = { space_hyper_engine_light = 2.0 } }`

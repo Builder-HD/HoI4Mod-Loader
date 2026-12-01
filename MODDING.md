@@ -2519,7 +2519,10 @@ space = {
   are the domain's: its fleets take only them, every other fleet only admirals without a domain's flag.
   Otherwise they are ordinary admirals (skills, traits, every effect and trigger). Every path that
   sets a fleet's admiral is checked (the player, the AI, the game), and the fleet commander picker
-  lists only the fleet's domain's admirals. Log: `an admiral on a fleet of another domain refused`.
+  lists only the fleet's domain's admirals. A ship captain promoted to admiral while the domain's map
+  mode is on becomes the domain's (meant for single player: the map mode is the local player's). Log:
+  `an admiral on a fleet of another domain refused`, `a captain promoted in a map mode is an admiral
+  of domain N`.
 - **Theaters:** a naval theater holds fleets of one domain, and so does its reserve. A fleet without
   a theater goes to the first theater of its domain (one is made, as the game makes the first, when
   there is none: "<country> Theater 2"); each day a fleet in a theater of another domain moves to one
