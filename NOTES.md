@@ -9866,3 +9866,26 @@ on GitHub); the loader's parts still go to the branches.
 - **Doctrines:** three grand doctrines: a big-ship doctrine, a quantity-over-quality one, and a
   special one (maybe stealth ships).
 - The space commander (the section's chief): later.
+
+### U28.6: step 1, the section and the doctrine folder (2026-12-01)
+
+The space mod's own content is in `tools/space_mod.py` (needs Pillow; `make_planets_map.py` checks for
+it before it writes anything, and calls it after the space map mode), the owner's logo in
+`tools/assets/space_ships_logo.png`. All data, no loader:
+
+- `interface/countryofficercorpview.gui` (the mod's copy of vanilla's): `space_header` made from
+  `navy_header` (no chief and rosters yet), its own sprites and names; the logo where the navy's icon is.
+- The game places the vanilla sections itself: `spirit_row_offset` (56, a spirit row per section with
+  the spirits DLC) and `no_taog_offset` (-57 without TAOG). A section of its own at a fixed position
+  missed both and covered Navy Command's spirits, so `space_header` is a child of `navy_header`
+  (`clipping = no`) at y = 205 + 56 and moves with it; air, special forces and the air spirits are
+  moved down by 261 (the space spirits' row stays free for step 3). The column already scrolls in
+  vanilla (`verticalScrollbar` on `officer_core_view`).
+- Purple sprites recoloured from vanilla's navy ones (background tile, banner, doctrine button, the
+  doctrine's medium icon, folder icon and tab), uncompressed DDS.
+- `common/doctrines/folders`: a `space` folder (navy ledger, purple tab); the container
+  `space_doctrine_button` links to it by name (vanilla's rule).
+
+In game (1.20.1, Earth A): Space Command (purple, logo, "Space Command") between Navy Command and Air
+Force Command, nothing covered; its doctrine button opens a "Space Doctrine" tab (no grand doctrine
+yet); no new lines in error.log.
