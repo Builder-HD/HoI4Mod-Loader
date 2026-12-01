@@ -9889,3 +9889,26 @@ it before it writes anything, and calls it after the space map mode), the owner'
 In game (1.20.1, Earth A): Space Command (purple, logo, "Space Command") between Navy Command and Air
 Force Command, nothing covered; its doctrine button opens a "Space Doctrine" tab (no grand doctrine
 yet); no new lines in error.log.
+
+### U28.7: step 2, the stats row (2026-12-01)
+
+Vanilla's section rows (`modifiers_grid`, entries like `modifier_entry`) are filled by the game's code
+from its own list per branch (icons `gfx/interface/modifiers/MODIFIER_<NAME>.dds`); nothing in the
+data picks them. So the space row is data of its own, no loader:
+
+- Eight stats of every spaceship, each a modifier of its own (`common/modifier_definitions`, percent,
+  fuel use good when negative): `space_ship_speed_factor`, `_attack_`, `_hull_`, `_armor_`, `_range_`,
+  `_reliability_`, `_detection_`, `_fuel_use_factor`. Alone they do nothing: the spirits and
+  doctrines add them next to the real effect on the space hulls (ideas: `equipment_bonus` for the
+  space hull types; doctrines: a `category_space_ships` block), so the row shows the country's total.
+- A scripted GUI (`player_context`, `parent_window_name = "space_header"`) draws the row where
+  vanilla's grid is (x 7, y 132, 71 x 33 slots, 7 a row) with `[?modifier@<key>|+%0]` (`-%0` for fuel)
+  and a tooltip per stat. The copied `modifiers_grid` is dropped.
+- The modifiers read by name are dynamic tokens: listed in `common/synchronized_dynamic_tokens`
+  (error.log asked for it, against OOS).
+- Each stat has its own sprite `GFX_<key>` and texture (`gfx/interface/hoi4_loader_space/stats/`),
+  a purple vanilla icon until the owner's.
+
+In game (1.20.1): the row under Space Command, eight stats at 0%; a test dynamic modifier (speed +10%,
+fuel use -15%, not kept) showed `10%` and `-15%`, both green; the tooltip shows. No error.log lines.
+Also fixed: the space map mode's glow window had `alwaystransparent` (a container takes none).
