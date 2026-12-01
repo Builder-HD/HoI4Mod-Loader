@@ -9959,3 +9959,31 @@ the current spirit on the strip's lit frame (2) without a cost, an unaffordable 
 line, vanilla's pressed plaque (`GFX_officer_corp_spirit_bg_clicked`) while a slot's picker is open
 (another slot's click switches the picker), the close button on Escape. Tested in game (1.20.1, +100
 command power for the test only).
+
+### U28.10: the spirit slots as vanilla's (plan, 2026-12-01)
+
+Owner, on the scripted picker: it stays open when another spirit menu (e.g. the navy's) opens;
+vanilla's pickers move over the whole screen and go back to their start when closed, ours moves only
+inside the Officer Corps. Done in data: the slot's emblem stays, the perk's icon in front of it.
+
+The rest is the scripted GUI's limit: vanilla's picker is one window (`spirit_window`, a top-level
+window of countryofficercorpview.gui) the code fills, places, closes when another one opens and when
+the Officer Corps closes; a scripted GUI cannot see those windows (no trigger for a window), and as a
+child of the Officer Corps it is dragged only inside it.
+
+**Proposed loader feature (general): a mod's spirit slots in a section of their own.**
+- The mod defines its slots as vanilla does: idea categories with `type = navy_spirit` (or army/air)
+  and its spirits as their ideas, the entry and picker item templates by name as vanilla's
+  (`<category>_entry`, `<category>_window_item_grid`), and its own view container with a
+  `spirit_grid` (e.g. `space_spirits_view` in the space section).
+- The loader (config: category -> view name, e.g. in the domain's data or a small `spirit_views`
+  list) has the Officer Corps put those categories' slots into that view instead of the type's
+  (`navy_spirits_view`). Everything else stays the game's: vanilla's picker (moving, closing, one at a
+  time), the costs, swapping, tooltips, the AI picking them as any navy spirit.
+- Research first (four builds): the code that fills `army/navy/air_spirits_view` (strings at
+  `0x2a6ff30..0x2a6ff60`, `spirit_grid`) and how it groups categories by type; the hook point is
+  where a category's view is chosen. Fail safe: unknown shape -> log, slots stay in the type's view.
+- Then the space mod drops its scripted slots and picker: the perks become ideas of three categories
+  (`space_command_spirit`, `space_academy_spirit`, `space_fleet_spirit`, navy type), the stats row
+  and the effects stay.
+- New branch `feature/spirit-views` from `feature/space-officer-corps`.
