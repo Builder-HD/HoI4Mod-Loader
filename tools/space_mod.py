@@ -89,7 +89,9 @@ def space_section(navy, step):
     """The Space Command section from Navy Command's: its own names and sprites, no chief and no
     rosters yet (the space commander comes later), the doctrine button linked to the space folder."""
     sec = navy
-    for name in ("navy_chief", "commander_roster_navy", "commander_roster_ship", "commander_roster_ship_badge"):
+    # The modifiers grid is the game's (filled for the vanilla sections only): our stats row replaces it.
+    for name in ("navy_chief", "commander_roster_navy", "commander_roster_ship", "commander_roster_ship_badge",
+                 "modifiers_grid"):
         sec = drop(sec, name)
     for a, b in (('"navy_header"', '"space_header"'), ("GFX_navy_tiled_marble_bg", "GFX_space_tiled_marble_bg"),
                  ("GFX_officer_corp_bg_banner_navy", "GFX_officer_corp_bg_banner_space"),
@@ -179,3 +181,72 @@ def write_space_officer_corps(out, game, loc, write_text, write_bytes, read_text
         ' OFFICER_CORP_SPACE_DOCTRINE:0 "Space Command"',
         ' space_doctrine_folder:0 "Space Doctrine"',
     ])
+    write_space_stats(out, game, loc, write_text, write_bytes)
+
+
+# The Space Command's stats row: stats of every spaceship. Each is a modifier of its own
+# (common/modifier_definitions) that the spirits and doctrines add next to the real effect on the space
+# hulls (equipment_bonus / category_space_ships), so the row shows the country's total. The icons are
+# placeholders (vanilla's, purple) until the owner's: each stat has its own sprite and texture.
+# key, name, vanilla icon for the placeholder, good when (positive | negative)
+STATS = (
+    ("space_ship_speed_factor", "Space Ship Speed", "MODIFIER_ARMY_SPEED_FACTOR", "positive"),
+    ("space_ship_attack_factor", "Space Ship Attack", "MODIFIER_SPECIAL_FORCES_ATTACK_FACTOR", "positive"),
+    ("space_ship_hull_factor", "Space Ship Hull Strength", "MODIFIER_SPECIAL_FORCES_DEFENCE_FACTOR", "positive"),
+    ("space_ship_armor_factor", "Space Ship Armor", "MODIFIER_STRATEGIC_BOMBER_DEFENCE_FACTOR", "positive"),
+    ("space_ship_range_factor", "Space Ship Range", "MODIFIER_NAVAL_INVASION_PREP_DAYS", "positive"),
+    ("space_ship_reliability_factor", "Space Ship Reliability", "MODIFIER_EXPERIENCE_LOSS_FACTOR", "positive"),
+    ("space_ship_detection_factor", "Space Ship Detection", "MODIFIER_NAVAL_STRIKE_TARGETTING", "positive"),
+    ("space_ship_fuel_use_factor", "Space Ship Fuel Use", "MODIFIER_NAVAL_SUPPLY_CONSUMPTION_FACTOR", "negative"),
+)
+STAT_SLOT = (71, 33)  # vanilla's officer corps modifiers grid: 7 a row, its entry (modifier_entry) drawn in it
+STATS_PER_ROW = 7
+
+
+def write_space_stats(out, game, loc, write_text, write_bytes):
+    gfx_dir = "gfx/interface/hoi4_loader_space/stats"
+    sprites, entries, defs = ["spriteTypes = {"], [], []
+    rows = (len(STATS) + STATS_PER_ROW - 1) // STATS_PER_ROW
+    for i, (key, name, icon, good) in enumerate(STATS):
+        img = purple(Image.open(os.path.join(game, "gfx", "interface", "modifiers", icon + ".dds")))
+        write_bytes(os.path.join(out, gfx_dir, key + ".dds"), dds_rgba(img))
+        sprites.append('\tspriteType = {\n\t\tname = "GFX_%s"\n\t\ttextureFile = "%s/%s.dds"\n\t}' % (key, gfx_dir, key))
+        x, y = (i % STATS_PER_ROW) * STAT_SLOT[0], (i // STATS_PER_ROW) * STAT_SLOT[1]
+        entries.append(
+            '\t\tcontainerWindowType = {\n\t\t\tname = "%(key)s_entry"\n\t\t\tposition = { x = %(x)d y = %(y)d }\n'
+            '\t\t\tsize = { width = %(w)d height = %(h)d }\n\t\t\tclipping = no\n'
+            '\t\t\tbuttonType = {\n\t\t\t\tname = "%(key)s_bg"\n\t\t\t\tposition = { x = 0 y = 1 }\n'
+            '\t\t\t\tspriteType = "GFX_modifier_bg"\n\t\t\t\tpdx_tooltip = "%(key)s_stat_tt"\n\t\t\t}\n'
+            '\t\t\ticonType = {\n\t\t\t\tname = "%(key)s_icon"\n\t\t\t\tposition = { x = 5 y = 5 }\n'
+            '\t\t\t\tspriteType = "GFX_%(key)s"\n\t\t\t\talwaystransparent = yes\n\t\t\t}\n'
+            '\t\t\tinstantTextboxType = {\n\t\t\t\tname = "%(key)s_value"\n\t\t\t\tposition = { x = 30 y = 9 }\n'
+            '\t\t\t\tfont = "hoi_16mbs"\n\t\t\t\tmaxWidth = 39\n\t\t\t\tmaxHeight = 23\n\t\t\t\tformat = right\n'
+            '\t\t\t\ttext = "%(key)s_stat_value"\n\t\t\t\talwaystransparent = yes\n\t\t\t}\n\t\t}'
+            % dict(key=key, x=x, y=y, w=STAT_SLOT[0], h=STAT_SLOT[1]))
+        defs.append("%s = {\n\tcolor_type = %s\n\tvalue_type = percentage\n\tprecision = 0\n\tcategory = naval\n}"
+                    % (key, "good" if good == "positive" else "bad"))
+        sign = "+%0" if good == "positive" else "-%0"
+        loc.extend([
+            ' %s:0 "%s"' % (key, name),
+            ' %s_stat_value:0 "[?modifier@%s|%s]"' % (key, key, sign),
+            ' %s_stat_tt:0 "§Y%s§!: [?modifier@%s|%s]\\nApplies to every spaceship (from the Space Command\'s spirits and the space doctrine)."'
+            % (key, name, key, sign),
+        ])
+    sprites.append("}")
+    write_text(os.path.join(out, "interface", "hoi4_loader_space_stats.gfx"), "\n".join(sprites) + "\n")
+    # The row sits where vanilla's grid is in a section (x 7, y -68 from the bottom of the 200 high section,
+    # rows going down from there).
+    write_text(os.path.join(out, "interface", "hoi4_loader_space_stats.gui"),
+               "guiTypes = {\n\tcontainerWindowType = {\n\t\tname = \"space_stats_row\"\n"
+               "\t\tposition = { x = 7 y = %d }\n\t\tsize = { width = %d height = %d }\n\t\tclipping = no\n\n%s\n\t}\n}\n"
+               % (200 - 68, STATS_PER_ROW * STAT_SLOT[0], rows * STAT_SLOT[1], "\n".join(entries)))
+    write_text(os.path.join(out, "common", "modifier_definitions", "hoi4_loader_space_modifiers.txt"),
+               "# The Space Command's stats (shown in its row; the spirits and doctrines add them).\n"
+               + "\n\n".join(defs) + "\n")
+    # The row reads the modifiers by name (a dynamic token): synchronised, as the game asks (no OOS).
+    write_text(os.path.join(out, "common", "synchronized_dynamic_tokens", "hoi4_loader_space_tokens.txt"),
+               "\n".join(key for key, _, _, _ in STATS) + "\n")
+    write_text(os.path.join(out, "common", "scripted_guis", "hoi4_loader_space_stats.txt"),
+               "scripted_gui = {\n\tspace_officer_corps_stats = {\n\t\tcontext_type = player_context\n"
+               "\t\twindow_name = \"space_stats_row\"\n\t\tparent_window_name = \"space_header\"\n"
+               "\t\tvisible = {\n\t\t\talways = yes\n\t\t}\n\t}\n}\n")
