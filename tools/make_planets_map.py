@@ -895,6 +895,11 @@ def main():
         fail("--space-height: 0 or a multiple of 256")
     if os.path.abspath(out).lower().startswith(os.path.abspath(game).lower()):
         fail("--out must not be inside the game folder")
+    # The space mod's own content needs Pillow: checked before anything is written.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import space_mod
+    if space_h and space_mod.Image is None:
+        fail("the Space Command needs Pillow (pip install pillow); nothing written")
     # A run writes the whole mod: what an earlier run wrote and this one does not (e.g. the states of
     # docks a smaller planet no longer has) must go. Only a folder this script made is emptied.
     if os.path.isdir(out) and os.listdir(out):
@@ -1373,6 +1378,11 @@ def main():
         write_space_tab(out, game, loc)
         write_space_domain(out, loc)
         write_space_map_mode(out, game, loc)
+        # The space mod's own content (tools/space_mod.py; NOTES.md U28).
+        try:
+            space_mod.write_space_officer_corps(out, game, loc, write_text, write_bytes, read_text)
+        except space_mod.SpaceModError as e:
+            fail("the Space Command: %s" % e)
         write_space_tests(out, loc, tags)
         write_space_start(out, space, tags, capitals, variants)
     # Character names (generals, admirals, ministers), the same plain list for every planet.
