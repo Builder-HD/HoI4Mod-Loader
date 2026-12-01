@@ -9948,3 +9948,14 @@ In game (1.20.1, Earth A, +100 command power for the test only): the three slots
 Space Command's picker lists its four perks at 50; Deep Space Patrols picked: its icon in the slot, the
 tooltip, the stats row Speed 10% / Range 15%; Space Academy's picker lists its perks at 20. No
 error.log lines.
+
+### U28.9: the spirit picker, closer to vanilla (2026-12-01)
+
+Owner (side session): simple QoL, the picker closing with the Officer Corps. The picker is a child of
+`countryofficercorpview` (`parent_window_name`; the window gets `clipping = no`) where vanilla's
+`spirit_window` opens (551, 5), so it hides with the Officer Corps. Vanilla's wording ("Spirit of the
+X", "Select Spirit of the X"), its framed list, cards with name and cost (the effects in the tooltip),
+the current spirit on the strip's lit frame (2) without a cost, an unaffordable cost red with a tooltip
+line, vanilla's pressed plaque (`GFX_officer_corp_spirit_bg_clicked`) while a slot's picker is open
+(another slot's click switches the picker), the close button on Escape. Tested in game (1.20.1, +100
+command power for the test only).
