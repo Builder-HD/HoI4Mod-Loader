@@ -1,0 +1,11 @@
+# production_line_pause opt-in (MODDING.md "Pausing production lines"): lines may go to 0
+# factories, and paused lines lose 0.25 efficiency points per day. Global flags are saved with the
+# game; the decisions in "HOI4 Loader: Production Line Pause" switch them.
+on_actions = {
+	on_startup = {
+		effect = {
+			set_global_flag = hoi4_loader_production_line_pause
+			set_global_flag = { flag = hoi4_loader_paused_line_efficiency_loss value = 25 }
+		}
+	}
+}

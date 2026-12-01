@@ -215,6 +215,7 @@ def check(path, codes):
     results += check_equipment_conversion(img, codes, text_va, text)
     results += check_equipment_designers(img, codes, text_va, text)
     results += check_production_tabs(img, codes, text_va, text)
+    results += check_production_line_pause(img, codes, text_va, text)
     results += check_province_terrain(img, codes, text_va, text)
     results += check_engine_on_actions(img, codes, text_va, text)
     results += check_map_adjacency(img, codes, text_va, text)
@@ -867,6 +868,31 @@ def check_equipment_designers(img, codes, text_va, text):
                     (u8(army + 3) if army else -1, u8(pool + k['kSigEqdPoolNavyDisp']) if pool else -1,
                      u8(pool + k['kSigEqdPoolAirDisp']) if pool else -1), ok, ' '.join(rets)))
     return results
+
+
+def check_production_line_pause(img, codes, text_va, text):
+    """production_line_pause (NOTES.md Part X): the cross-checks engine_production_pause.cpp makes."""
+    hdr = pathlib.Path(__file__).parent.parent / 'src' / 'signatures.h'
+    sigs, _ = cs.load_signatures(hdr)
+    sigs, k = dict(sigs), load_constants(hdr)
+    u8 = lambda va: img.d[img.va2off(va)]
+    u32 = lambda va: struct.unpack_from('<I', img.d, img.va2off(va))[0]
+
+    def one(name):
+        m = [text_va + x.start() for x in cs.compile_pattern(sigs[name]).finditer(text)]
+        return m[0] if len(m) == 1 else None
+
+    clamp, loss, assign = one('kSigLineFactoriesClamp'), one('kSigLineEfficiencyLoss'), one('kSigLineAssignFactories')
+    if not clamp or not loss or not assign:
+        return [('production_line_pause (clamp / loss / assign signatures)', False, '-')]
+    max_slot = u8(clamp + k['kSigClampMaxSlotDisp'])
+    shift = u8(loss + k['kSigLossShift'])
+    ok = (u32(clamp + k['kSigClampMinImm']) == 1 and max_slot == u8(loss + k['kSigLossMaxSlotDisp']) and max_slot % 8 == 0 and
+          0 < u32(clamp + k['kSigClampRequestedDisp']) <= 0x400 and 0 < shift <= 24 and
+          u8(loss + k['kSigLossAssignedDisp']) == u8(assign + k['kSigAssignFieldB']))
+    detail = 'requested +0x%x, assigned +0x%x, slots +0x%x, max slot +0x%x, shift %d' % (
+        u32(clamp + k['kSigClampRequestedDisp']), u8(loss + k['kSigLossAssignedDisp']), u32(loss + k['kSigLossSlotsDisp']), max_slot, shift)
+    return [('kSigLineFactoriesClamp / EfficiencyLoss (%s)' % detail, ok, hex(clamp))]
 
 
 def check_production_tabs(img, codes, text_va, text):

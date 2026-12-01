@@ -6,6 +6,17 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **New feature `production_line_pause`** (engine tier; guard
+  `hoi4_loader_feature_production_line_pause`; NOTES.md Part X, MODDING.md "Pausing production
+  lines"). Two opt-in global flags, nothing changes without them. `hoi4_loader_production_line_pause`
+  lets a production line's factory "-" button go down to 0 instead of stopping at 1 (the game's own
+  factories command already accepts 0). `hoi4_loader_paused_line_efficiency_loss` (flag `value` =
+  hundredths of an efficiency point per day) replaces `EFFICIENCY_LOSS_PER_UNUSED_DAY` for military
+  lines at 0 requested factories; other lines keep the define. Read at game entry, and every 30
+  frames in single player. Signatures and code shapes checked offline on 1.19.5, 1.20 and 1.20.1
+  (188 signatures and anchors); not yet tested in game. The test mod sets both at `on_startup` and
+  has decisions to switch them. The separate mod Production Line Pause sets them from a game rule.
+
 ## 0.7.2-beta (2026-11-28), script version 3
 
 - **Game 1.20.1** (`v1.20.1.0.0fd1`, Steam update of 2026-11-26) is listed in `loader_config.ini`.

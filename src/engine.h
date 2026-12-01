@@ -227,6 +227,23 @@ void LogProductionLines(int tag);
 // Field offsets production_data resolved (0 if not), for other resolvers' cross-checks.
 uint32_t EquipmentTypeOffset();  // design (line equipment) -> CEquipmentType
 uint32_t TypeArchetypeOffset();  // CEquipmentType -> its archetype
+uint32_t LineFactoriesFieldB();  // production line -> the second assigned-factories field (the one written first is A)
+
+// --- Production line pause (production_line_pause; engine_production_pause.cpp, NOTES.md Part X) -
+// The line item's factory +/- click stops at 1 (vanilla); with the minimum at 0 a line can be set
+// to zero factories (the factories command itself accepts 0). Military lines lose efficiency every
+// day on each unused factory slot (EFFICIENCY_LOSS_PER_UNUSED_DAY); for a paused line (0 requested
+// factories) the hook can use another rate.
+void ResolveProductionPause();  // after ResolveProduction (cross-check of the assigned field)
+bool HaveProductionPause();
+// Hundredths of an efficiency percentage point a paused line's every unused slot loses today, or
+// -1 for the game's own define. Called from the production tick for every military line.
+using PausedLineLoss_t = int (*)();
+using PauseFault_t = void (*)(const char* where);  // the hook faulted and switched itself off
+bool HookProductionPause(PausedLineLoss_t rate, PauseFault_t onFault);  // init only
+// Main thread only. False if the code could not be changed. Off again after a fault.
+bool SetLineMinimumZero(bool on);
+int GameEfficiencyLossPerDay();  // the define's value (-1 if unresolved)
 
 // --- Equipment conversion (equipment_conversion; engine_conversion.cpp, NOTES.md Part J) -------
 // Types are CEquipmentType (infantry_equipment_1, light_tank_chassis_2); designs are the variants

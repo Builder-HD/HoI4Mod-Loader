@@ -222,6 +222,21 @@ static const size_t kSigAssignFieldA = 4, kSigAssignFieldB = 7, kSigAssignFieldA
 ANCHOR(kAnchorProductionDaily, "production.daily_serial")
 static const size_t kProductionDailyCodeFromLea = 0x13, kProductionDailyLinesDisp = 0x1d, kProductionDailyCountDisp = 0x21;
 
+// --- production_line_pause (NOTES.md Part X) -------------------------------------------------
+// The production line item's factory +/- click (0x141dea6d0 on 1.20), after the step: requested =
+// line->[disp32 +3]; new = requested + step; max = line->vtable[disp8 +0x12](). A decrease that
+// would leave 0 or less is clamped to mov ebx,1 (imm32 at +0x26); ebx -= requested is the step the
+// CAddProductionLineFactoriesCommand gets (its own check accepts 0 .. max).
+SIG(kSigLineFactoriesClamp, "41 8B BE ?? ?? ?? ?? 8D 34 1F 49 8B 06 49 8B CE FF 50 ?? 85 DB 7E 08 3B F0 7E 15 8B D8 EB 0B 79 0B 85 F6 7F 0B BB 01 00 00 00 2B DF 85 DB 74")
+static const size_t kSigClampRequestedDisp = 3, kSigClampMaxSlotDisp = 0x12, kSigClampMinImm = 0x26;
+// CMilitaryProductionLine's daily efficiency loss (0x1419c61c0 on 1.20), function start: every
+// factory slot i in [line->[disp8 +0x13] (assigned), line->vtable[disp8 +0x16]() (max)) loses
+// EFFICIENCY_LOSS_PER_UNUSED_DAY (int, rip rel32 at +0x33, insn ends +0x37) << imm8 +0x3a from
+// line->[disp32 +0x28] (int64 per slot). Its only reader of that define.
+SIG(kSigLineEfficiencyLoss, "48 89 5C 24 08 57 48 83 EC 20 48 8B 01 48 8B D9 48 63 79 ?? FF 50 ?? 4C 63 C0 85 C0 7E 28 33 C0 48 3B C7 7C 19 48 8B 8B ?? ?? ?? ?? 48 8D 14 C1 48 63 0D ?? ?? ?? ?? 48 C1 E1 ?? 48 29 0A 48 FF C0 49 3B C0 7C DA")
+static const size_t kSigLossAssignedDisp = 0x13, kSigLossMaxSlotDisp = 0x16, kSigLossSlotsDisp = 0x28, kSigLossDefineInsn = 0x30,
+                    kSigLossShift = 0x3a;
+
 // --- Scope blocks and iterators (region_scope, NOTES.md F5) --------------------------------
 // CEventScope::SetStrategicRegion(scope, CStrategicRegion*, bool clear): clear the other scope
 // fields if asked, then mov [rbx+0x48],rdi (the region field Scope::types reads). (0x14053b670)

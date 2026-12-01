@@ -479,6 +479,7 @@ void ResolveProduction() {
 
 uint32_t EquipmentTypeOffset() { return g_equipType; }
 uint32_t TypeArchetypeOffset() { return g_typeArchetype; }
+uint32_t LineFactoriesFieldB() { return g_lineFactoriesB; }
 
 bool HaveProduction() {
     return HaveCountries() && g_equipDb && g_equipLookup && g_equipDbGlobal && g_countryProduction && g_lines && g_lineCount &&

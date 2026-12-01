@@ -74,3 +74,12 @@ hoi4_loader_attention_category = {
 		hoi4_loader_present = yes
 	}
 }
+
+# production_line_pause opt-in switches.
+hoi4_loader_production_pause_category = {
+	icon = generic_industry
+	visible = {
+		is_ai = no
+		hoi4_loader_present = yes
+	}
+}
