@@ -107,7 +107,18 @@ def space_section(navy, step):
     s, e = block_at(sec, "icon_space")
     icon = re.sub(r"position\s*=\s*\{[^}]*\}", "position = { x=26 y=-4 }", sec[s:e], count=1)
     sec = sec[:s] + icon + sec[e:]
+    # Taller by the spirits row, as the game makes vanilla's sections.
+    sec = re.sub(r"size\s*=\s*\{\s*width\s*=\s*98%\s*height\s*=\s*200\s*\}",
+                 "size = { width = 98%% height = %d }" % (200 + step - SECTION_STEP), sec, count=1)
     return re.sub(r"position\s*=\s*\{[^}]*\}", "position = { x = 0 y = %d }" % step, sec, count=1)
+
+
+def spirit_row(text):
+    """The height the game adds to each section for its spirits row (`spirit_row_offset`)."""
+    m = re.search(r'name\s*=\s*"spirit_row_offset"\s*position\s*=\s*\{\s*x\s*=\s*-?\d+\s*y\s*=\s*(-?\d+)', text)
+    if not m:
+        raise SpaceModError("no spirit_row_offset")
+    return int(m.group(1))
 
 
 def officer_corps_gui(text):
@@ -118,10 +129,7 @@ def officer_corps_gui(text):
     section with the spirits DLC, and `no_taog_offset` without TAOG), so Space Command is a child of
     Navy Command and moves with it, one section and one spirit row below it (an empty spirit row's gap
     without the DLC)."""
-    m = re.search(r'name\s*=\s*"spirit_row_offset"\s*position\s*=\s*\{\s*x\s*=\s*-?\d+\s*y\s*=\s*(-?\d+)', text)
-    if not m:
-        raise SpaceModError("no spirit_row_offset")
-    step = SECTION_STEP + int(m.group(1))
+    step = SECTION_STEP + spirit_row(text)
     ns, ne = block_at(text, "navy_header")
     navy = text[ns:ne]
     close = navy.rstrip().rfind("}")
@@ -169,8 +177,9 @@ def write_space_officer_corps(out, game, loc, write_text, write_bytes, read_text
     lines.append("}")
     write_text(os.path.join(out, "interface", "hoi4_loader_space_officer_corps.gfx"), "\n".join(lines) + "\n")
 
-    src = os.path.join(game, "interface", "countryofficercorpview.gui")
-    write_text(os.path.join(out, "interface", "countryofficercorpview.gui"), officer_corps_gui(read_text(src)))
+    gui = read_text(os.path.join(game, "interface", "countryofficercorpview.gui"))
+    write_text(os.path.join(out, "interface", "countryofficercorpview.gui"), officer_corps_gui(gui))
+    row = spirit_row(gui)
 
     write_text(os.path.join(out, "common", "doctrines", "folders", "hoi4_loader_space_doctrine_folder.txt"),
                "# The space doctrine (the Officer Corps' Space Command button opens it).\n"
@@ -181,7 +190,8 @@ def write_space_officer_corps(out, game, loc, write_text, write_bytes, read_text
         ' OFFICER_CORP_SPACE_DOCTRINE:0 "Space Command"',
         ' space_doctrine_folder:0 "Space Doctrine"',
     ])
-    write_space_stats(out, game, loc, write_text, write_bytes)
+    write_space_stats(out, game, loc, write_text, write_bytes, row)
+    write_space_spirits(out, game, loc, write_text, write_bytes)
 
 
 # The Space Command's stats row: stats of every spaceship. Each is a modifier of its own
@@ -203,7 +213,7 @@ STAT_SLOT = (71, 33)  # vanilla's officer corps modifiers grid: 7 a row, its ent
 STATS_PER_ROW = 7
 
 
-def write_space_stats(out, game, loc, write_text, write_bytes):
+def write_space_stats(out, game, loc, write_text, write_bytes, row):
     gfx_dir = "gfx/interface/hoi4_loader_space/stats"
     sprites, entries, defs = ["spriteTypes = {"], [], []
     rows = (len(STATS) + STATS_PER_ROW - 1) // STATS_PER_ROW
@@ -235,11 +245,11 @@ def write_space_stats(out, game, loc, write_text, write_bytes):
     sprites.append("}")
     write_text(os.path.join(out, "interface", "hoi4_loader_space_stats.gfx"), "\n".join(sprites) + "\n")
     # The row sits where vanilla's grid is in a section (x 7, y -68 from the bottom of the 200 high section,
-    # rows going down from there).
+    # rows going down from there), below the spirits row as the game moves vanilla's.
     write_text(os.path.join(out, "interface", "hoi4_loader_space_stats.gui"),
                "guiTypes = {\n\tcontainerWindowType = {\n\t\tname = \"space_stats_row\"\n"
                "\t\tposition = { x = 7 y = %d }\n\t\tsize = { width = %d height = %d }\n\t\tclipping = no\n\n%s\n\t}\n}\n"
-               % (200 - 68, STATS_PER_ROW * STAT_SLOT[0], rows * STAT_SLOT[1], "\n".join(entries)))
+               % (200 - 68 + row, STATS_PER_ROW * STAT_SLOT[0], rows * STAT_SLOT[1], "\n".join(entries)))
     write_text(os.path.join(out, "common", "modifier_definitions", "hoi4_loader_space_modifiers.txt"),
                "# The Space Command's stats (shown in its row; the spirits and doctrines add them).\n"
                + "\n\n".join(defs) + "\n")
@@ -250,3 +260,235 @@ def write_space_stats(out, game, loc, write_text, write_bytes):
                "scripted_gui = {\n\tspace_officer_corps_stats = {\n\t\tcontext_type = player_context\n"
                "\t\twindow_name = \"space_stats_row\"\n\t\tparent_window_name = \"space_header\"\n"
                "\t\tvisible = {\n\t\t\talways = yes\n\t\t}\n\t}\n}\n")
+
+
+# The Space Command's spirits: three slots, one perk each, picked for command power as vanilla's are.
+# The game shows a spirit slot only for its three types (army, navy, air), so the slots and the picker
+# are scripted GUIs like vanilla's (its sprites and layout), the perks hidden ideas: their modifiers
+# (the stats row) and equipment bonuses (the space hulls) apply as any idea's. Each perk has its own
+# sprite and texture (a purple vanilla spirit icon until the owner's).
+STAT_EFFECTS = {  # a stat's real effect: the space hulls' equipment stats it changes
+    "speed": ("naval_speed",),
+    "attack": ("lg_attack", "hg_attack", "torpedo_attack"),
+    "hull": ("max_strength",),
+    "armor": ("armor_value",),
+    "range": ("naval_range",),
+    "reliability": ("reliability",),
+    "detection": ("surface_detection",),
+    "fuel_use": ("fuel_consumption",),
+}
+SPACE_HULLS = ("space_hull_light", "space_hull_cruiser", "space_hull_heavy")
+# slot, name, command power cost, its emblem (a frame of vanilla's officer_corp_spirit_icon_strip), perks:
+# (perk, name, vanilla icon for the placeholder, {stat: value})
+SPIRIT_SLOTS = (
+    ("space_command_spirit", "Space Command", 50, 4, (
+        ("deep_space_patrols", "Deep Space Patrols", "spirit_idea_aggressive_reconnaissance", {"speed": 0.10, "range": 0.15}),
+        ("fleet_in_orbit", "Fleet in Orbit", "spirit_idea_fleet_in_being", {"hull": 0.10, "armor": 0.05}),
+        ("decisive_engagement", "Decisive Engagement", "spirit_idea_big_gun_club", {"attack": 0.10, "fuel_use": 0.10}),
+        ("silent_running", "Silent Running", "spirit_idea_signals_training", {"detection": 0.15, "fuel_use": -0.10}),
+    )),
+    ("space_academy_spirit", "Space Academy", 20, 1, (
+        ("orbital_gunnery", "Orbital Gunnery", "spirit_idea_naval_wargames", {"attack": 0.05, "detection": 0.05}),
+        ("reactor_engineering", "Reactor Engineering", "spirit_idea_naval_refit_yards", {"reliability": 0.10, "fuel_use": -0.05}),
+        ("zero_g_drills", "Zero-G Drills", "spirit_idea_navy_academy_scholarships", {"hull": 0.05, "reliability": 0.05}),
+        ("navigator_corps", "Navigator Corps", "spirit_idea_navy_best_of_the_best", {"range": 0.10, "speed": 0.05}),
+    )),
+    ("space_fleet_spirit", "Space Fleet", 35, 13, (
+        ("line_of_battle", "Line of Battle", "spirit_idea_naval_reform", {"attack": 0.05, "armor": 0.10}),
+        ("hyperlane_raiders", "Hyperlane Raiders", "spirit_idea_convoy_warfare", {"speed": 0.10, "hull": -0.05}),
+        ("picket_screens", "Picket Screens", "spirit_idea_more_defense", {"detection": 0.10, "armor": 0.05}),
+        ("long_haul_logistics", "Long Haul Logistics", "spirit_idea_navy_political_officers", {"fuel_use": -0.10, "range": 0.10}),
+    )),
+)
+SLOT_VAR = "space_spirit_slot"  # the slot whose picker is open (1..3, 0 none)
+SLOT_X, SLOT_Y, SLOT_STEP = 101, 168, 185  # the plaques' centres (unscaled, scale 0.9), where vanilla's are
+
+
+def stat_key(stat):
+    return "space_ship_%s_factor" % stat
+
+
+def stat_good(stat, value):
+    return (value < 0) if stat == "fuel_use" else (value > 0)
+
+
+def perk_effects(effects, short=False):
+    """The perk's effect lines (the stats row's names, or without "Space Ship" on a picker card; green
+    when good)."""
+    names = {key: name for key, name, _, _ in STATS}
+    return "\\n".join("%s: §%s%+d%%§!" % (names[stat_key(s)].replace("Space Ship ", "") if short else names[stat_key(s)],
+                                         "G" if stat_good(s, v) else "R", round(v * 100))
+                      for s, v in effects.items())
+
+
+def defined_text(name, cases, default):
+    """A scripted localisation: the first case (trigger, loc key) whose trigger holds, else `default`."""
+    return "defined_text = {\n\tname = %s\n%s\n\ttext = {\n\t\tlocalization_key = %s\n\t}\n}" % (
+        name, "\n".join("\ttext = {\n\t\ttrigger = { %s }\n\t\tlocalization_key = %s\n\t}" % c for c in cases), default)
+
+
+def slot_open(n):
+    return "check_variable = { %s = %d }" % (SLOT_VAR, n)
+
+
+def write_space_spirits(out, game, loc, write_text, write_bytes):
+    gfx_dir = "gfx/interface/hoi4_loader_space/spirits"
+    sprites, ideas, sloc, row = ["spriteTypes = {"], [], [], []
+    row_effects, row_triggers, win_effects, win_triggers = [], [], [], []
+    cards = max(len(s[4]) for s in SPIRIT_SLOTS)
+    for n, (slot, slot_name, cost, emblem, perks) in enumerate(SPIRIT_SLOTS, 1):
+        cx = SLOT_X + (n - 1) * SLOT_STEP
+        ids = ["space_spirit_" + p for p, _, _, _ in perks]
+        has_any = "OR = { %s }" % " ".join("has_idea = %s" % i for i in ids)
+        # The slot in the section: the plaque (opens the picker), the emblem while empty, the perk's icon.
+        row.append(
+            '\t\tbuttonType = {\n\t\t\tname = "%(s)s_button"\n\t\t\tposition = { x = %(x)d y = %(y)d }\n'
+            '\t\t\tspriteType = "GFX_officer_corp_spirit_bg_enabled"\n\t\t\tcenterposition = yes\n'
+            '\t\t\tpdx_tooltip = "%(s)s_slot_tt"\n\t\t}\n'
+            '\t\ticonType = {\n\t\t\tname = "%(s)s_emblem"\n\t\t\tposition = { x = %(ex)d y = %(ey)d }\n'
+            '\t\t\tspriteType = "GFX_officer_corp_spirit_icon_strip"\n\t\t\tframe = %(f)d\n\t\t\tscale = 0.8\n'
+            '\t\t\tcenterposition = yes\n\t\t\talwaystransparent = yes\n\t\t}\n'
+            '\t\ticonType = {\n\t\t\tname = "%(s)s_icon"\n\t\t\tposition = { x = %(x)d y = %(iy)d }\n'
+            '\t\t\tspriteType = "GFX_idea_%(first)s"\n\t\t\tcenterposition = yes\n\t\t\talwaystransparent = yes\n\t\t}'
+            % dict(s=slot, x=cx, y=SLOT_Y, ex=cx + 2, ey=SLOT_Y - 10, f=emblem, iy=SLOT_Y + 2, first=ids[0]))
+        # Clicking it opens its picker (again: closes it); the picker's emblem is the slot's.
+        row_effects.append("\t\t\t%s_button_click = {\n\t\t\t\tif = {\n\t\t\t\t\tlimit = { %s }\n"
+                           "\t\t\t\t\tset_variable = { %s = 0 }\n\t\t\t\t}\n\t\t\t\telse = {\n\t\t\t\t\tset_variable = { %s = %d }\n"
+                           "\t\t\t\t\tset_variable = { space_spirit_emblem = %d }\n\t\t\t\t}\n\t\t\t}"
+                           % (slot, slot_open(n), SLOT_VAR, SLOT_VAR, n, emblem))
+        row_triggers.append("\t\t\t%s_emblem_visible = {\n\t\t\t\tNOT = { %s }\n\t\t\t}\n\t\t\t%s_icon_visible = {\n\t\t\t\t%s\n\t\t\t}"
+                            % (slot, has_any, slot, has_any))
+        sloc.append(defined_text(slot + "_icon", [("has_idea = %s" % i, i + "_gfx") for i in ids], ids[0] + "_gfx"))
+        sloc.append(defined_text(slot + "_slot_tooltip", [("has_idea = %s" % i, i + "_slot_tt") for i in ids], slot + "_slot_empty_tt"))
+        loc.extend([
+            ' %s_slot_tt:0 "[%s_slot_tooltip]"' % (slot, slot),
+            ' %s_slot_empty_tt:0 "§Y%s§!\\nNo spirit chosen.\\n\\nClick to pick one (§Y%d§! £command_power )."' % (slot, slot_name, cost),
+            ' %s_window_title:0 "%s"' % (slot, slot_name),
+            ' %s_window_sub:0 "A pick costs §Y%d§! £command_power "' % (slot, cost),
+            ' %s_cost:0 "%d £command_power "' % (slot, cost),
+            ' %s_cost_short:0 "§R%d§! £command_power "' % (slot, cost),
+        ])
+        for perk, perk_name, icon, eff in perks:
+            idea = "space_spirit_" + perk
+            img = purple(Image.open(os.path.join(game, "gfx", "interface", "officer_corp", "spirits", icon + ".dds")))
+            write_bytes(os.path.join(out, gfx_dir, perk + ".dds"), dds_rgba(img))
+            sprites.append('\tspriteType = {\n\t\tname = "GFX_idea_%s"\n\t\ttextureFile = "%s/%s.dds"\n\t}' % (idea, gfx_dir, perk))
+            bonus = "\n".join("\t\t\t\t%s = {\n%s\n\t\t\t\t}" % (h, "\n".join(
+                "\t\t\t\t\t%s = %s" % (e, v) for s, v in eff.items() for e in STAT_EFFECTS[s])) for h in SPACE_HULLS)
+            ideas.append("\t\t%s = {\n\t\t\tpicture = %s\n\t\t\tmodifier = {\n%s\n\t\t\t}\n\t\t\tequipment_bonus = {\n%s\n\t\t\t}\n\t\t}"
+                         % (idea, idea, "\n".join("\t\t\t\t%s = %s" % (stat_key(s), v) for s, v in eff.items()), bonus))
+            fx = perk_effects(eff)
+            loc.extend([
+                ' %s:0 "%s"' % (idea, perk_name),
+                ' %s_fx:0 "%s"' % (idea, perk_effects(eff, short=True)),
+                ' %s_gfx:0 "GFX_idea_%s"' % (idea, idea),
+                ' %s_slot_tt:0 "§Y%s: %s§!\\n%s\\n\\nClick to change it (§Y%d§! £command_power )."' % (idea, slot_name, perk_name, fx, cost),
+                ' %s_pick_tt:0 "§Y%s§!\\n%s\\n\\nCosts §Y%d§! £command_power ; replaces the %s spirit."' % (idea, perk_name, fx, cost, slot_name),
+            ])
+    # The picker: vanilla's spirit_window (its banner, emblem, title; cards of 231 x 74, two a row). Its
+    # cards follow the open slot (scripted localisation, properties): a GUI element's visibility trigger
+    # does not hide a container.
+    slots = list(enumerate(SPIRIT_SLOTS, 1))
+    for key in ("window_title", "window_sub"):
+        sloc.append(defined_text("space_spirit_" + key, [(slot_open(n), s[0] + "_" + key) for n, s in slots], "space_spirit_none"))
+    # The cost, red while the country cannot pay it.
+    sloc.append(defined_text("space_spirit_cost", [("%s command_power > %s" % (slot_open(n), s[2] - 0.01), s[0] + "_cost")
+                                                    for n, s in slots] + [(slot_open(n), s[0] + "_cost_short") for n, s in slots],
+                             "space_spirit_none"))
+    window = []
+    for j in range(cards):
+        card = "space_spirit_card_%d" % j
+        at = [(n, s, "space_spirit_" + s[4][j][0]) for n, s in slots if j < len(s[4])]
+        for part, suffix in (("name", ""), ("fx", "_fx"), ("gfx", "_gfx"), ("tt", "_pick_tt")):
+            sloc.append(defined_text("%s_%s" % (card, part), [(slot_open(n), i + suffix) for n, s, i in at], "space_spirit_none"))
+        window.append(
+            '\t\tbuttonType = {\n\t\t\tname = "%(c)s_pick"\n\t\t\tposition = { x = %(x)d y = %(y)d }\n'
+            '\t\t\tspriteType = "GFX_spirit_entry_bg_strip"\n\t\t\tpdx_tooltip = "%(c)s_tt"\n\t\t}\n'
+            '\t\ticonType = {\n\t\t\tname = "%(c)s_picture"\n\t\t\tposition = { x = %(px)d y = %(py)d }\n'
+            '\t\t\tspriteType = "GFX_idea_space_spirit_%(first)s"\n\t\t\tcenterposition = yes\n\t\t\talwaystransparent = yes\n\t\t}\n'
+            '\t\tinstantTextboxType = {\n\t\t\tname = "%(c)s_name"\n\t\t\tposition = { x = %(tx)d y = %(ny)d }\n'
+            '\t\t\tfont = "hoi_18mbs"\n\t\t\ttext = "%(c)s_name_text"\n\t\t\tfixedsize = yes\n\t\t\tmaxWidth = 150\n'
+            '\t\t\tformat = left\n\t\t\talwaystransparent = yes\n\t\t}\n'
+            '\t\tinstantTextboxType = {\n\t\t\tname = "%(c)s_fx"\n\t\t\tposition = { x = %(tx)d y = %(fy)d }\n'
+            '\t\t\tfont = "hoi_16mbs"\n\t\t\ttext = "%(c)s_fx_text"\n\t\t\tfixedsize = yes\n\t\t\tmaxWidth = 150\n'
+            '\t\t\tmaxHeight = 40\n\t\t\tformat = left\n\t\t\talwaystransparent = yes\n\t\t}\n'
+            '\t\tinstantTextboxType = {\n\t\t\tname = "%(c)s_cost"\n\t\t\tposition = { x = %(cx)d y = %(cy)d }\n'
+            '\t\t\tfont = "hoi_16mbs"\n\t\t\ttext = "space_spirit_cost_text"\n\t\t\tmaxWidth = 142\n\t\t\tmaxHeight = 10\n'
+            '\t\t\tformat = right\n\t\t\talwaystransparent = yes\n\t\t}\n'
+            '\t\tinstantTextboxType = {\n\t\t\tname = "%(c)s_current"\n\t\t\tposition = { x = %(cx)d y = %(cy)d }\n'
+            '\t\t\tfont = "hoi_16mbs"\n\t\t\ttext = "space_spirit_current"\n\t\t\tmaxWidth = 142\n\t\t\tmaxHeight = 10\n'
+            '\t\t\tformat = right\n\t\t\talwaystransparent = yes\n\t\t}'
+            % dict(c=card, x=7 + (j % 2) * 231, y=117 + (j // 2) * 74, first=SPIRIT_SLOTS[0][4][0][0],
+                   px=7 + (j % 2) * 231 + 42, py=117 + (j // 2) * 74 + 38, tx=7 + (j % 2) * 231 + 76,
+                   ny=117 + (j // 2) * 74 + 10, fy=117 + (j // 2) * 74 + 28,
+                   cx=7 + (j % 2) * 231 + 80, cy=117 + (j // 2) * 74 + 50))
+        loc.extend([' %s_name_text:0 "[%s_name]"' % (card, card), ' %s_fx_text:0 "[%s_fx]"' % (card, card),
+                    ' %s_tt:0 "[%s_tt]"' % (card, card)])
+        # Picking: pay, drop the slot's other perk, take this one, close the picker.
+        branches = []
+        for n, s, idea in at:
+            others = " ".join("if = { limit = { has_idea = %s } remove_ideas = %s }" % (o, o)
+                              for o in ("space_spirit_" + p[0] for p in s[4]) if o != idea)
+            branches.append("\t\t\t\tif = {\n\t\t\t\t\tlimit = { %s NOT = { has_idea = %s } command_power > %s }\n"
+                            "\t\t\t\t\tadd_command_power = -%d\n\t\t\t\t\t%s\n\t\t\t\t\tadd_ideas = %s\n\t\t\t\t}"
+                            % (slot_open(n), idea, s[2] - 0.01, s[2], others, idea))
+        win_effects.append("\t\t\t%s_pick_click = {\n%s\n\t\t\t\tset_variable = { %s = 0 }\n\t\t\t}"
+                           % (card, "\n".join(branches), SLOT_VAR))
+        chosen = "OR = { %s }" % " ".join("AND = { %s has_idea = %s }" % (slot_open(n), i) for n, s, i in at)
+        win_triggers.append(
+            "\t\t\t%(c)s_pick_click_enabled = {\n\t\t\t\tOR = { %(ok)s }\n\t\t\t}\n"
+            "\t\t\t%(c)s_cost_visible = {\n\t\t\t\tNOT = { %(ch)s }\n\t\t\t}\n"
+            "\t\t\t%(c)s_current_visible = {\n\t\t\t\t%(ch)s\n\t\t\t}\n"
+            "\t\t\t%(c)s_pick_visible = {\n\t\t\t\tOR = { %(open)s }\n\t\t\t}\n"
+            "\t\t\t%(c)s_picture_visible = {\n\t\t\t\tOR = { %(open)s }\n\t\t\t}"
+            % dict(c=card, ch=chosen, open=" ".join(slot_open(n) for n, s, i in at),
+                   ok=" ".join("AND = { %s NOT = { has_idea = %s } command_power > %s }" % (slot_open(n), i, s[2] - 0.01)
+                               for n, s, i in at)))
+    loc.extend([' space_spirit_current:0 "§GCurrent§!"', ' space_spirit_none:0 ""',
+                ' space_spirit_window_title_text:0 "[space_spirit_window_title]"',
+                ' space_spirit_window_sub_text:0 "[space_spirit_window_sub]"',
+                ' space_spirit_cost_text:0 "[space_spirit_cost]"'])
+    sprites.append("}")
+    write_text(os.path.join(out, "interface", "hoi4_loader_space_spirits.gfx"), "\n".join(sprites) + "\n")
+    write_text(os.path.join(out, "common", "ideas", "hoi4_loader_space_spirits.txt"),
+               "# The Space Command's spirits (picked in its slots, scripted GUIs): hidden ideas.\n"
+               "ideas = {\n\thidden_ideas = {\n%s\n\t}\n}\n" % "\n\n".join(ideas))
+    write_text(os.path.join(out, "common", "scripted_localisation", "hoi4_loader_space_spirits.txt"), "\n\n".join(sloc) + "\n")
+    # The slots sit in the section's spirits row; the picker is vanilla's spirit_window.
+    write_text(os.path.join(out, "interface", "hoi4_loader_space_spirits.gui"),
+               "guiTypes = {\n\tcontainerWindowType = {\n\t\tname = \"space_spirits_row\"\n\t\tposition = { x = 0 y = 0 }\n"
+               "\t\tsize = { width = 600 height = 260 }\n\t\tscale = 0.9\n\t\tclipping = no\n\n%s\n\t}\n\n"
+               "\tcontainerWindowType = {\n\t\tname = \"space_spirit_window\"\n\t\tposition = { x = 560 y = 120 }\n"
+               "\t\tsize = { width = 500 height = %d }\n\t\tmoveable = yes\n\t\tshow_sound = open_sub_window\n"
+               "\t\tbackground = {\n\t\t\tname = \"Background\"\n\t\t\tquadTextureSprite = \"GFX_tiled_plain_bg\"\n\t\t}\n"
+               "\t\tbuttonType = {\n\t\t\tname = \"space_spirit_window_banner\"\n\t\t\tposition = { x = -265 y = 50 }\n"
+               "\t\t\tsize = { x = 508 y = 66 }\n\t\t\tquadTextureSprite = \"GFX_spirit_banner_decoration_navy\"\n"
+               "\t\t\tformat = center\n\t\t\torientation = \"center_up\"\n\t\t\talwaystransparent = yes\n\t\t}\n"
+               "\t\ticonType = {\n\t\t\tname = \"space_spirit_window_emblem\"\n\t\t\tposition = { x = -49 y = 32 }\n"
+               "\t\t\tspriteType = \"GFX_officer_corp_spirit_icon_strip\"\n\t\t\tscale = 0.75\n"
+               "\t\t\torientation = \"center_up\"\n\t\t\talwaystransparent = yes\n\t\t}\n"
+               "\t\tinstantTextboxType = {\n\t\t\tname = \"space_spirit_window_title\"\n\t\t\tposition = { x = -308 y = 2 }\n"
+               "\t\t\tfont = \"hoi_24header\"\n\t\t\ttext = \"space_spirit_window_title_text\"\n\t\t\tmaxWidth = 600\n"
+               "\t\t\tformat = center\n\t\t\torientation = \"center_up\"\n\t\t\talwaystransparent = yes\n\t\t}\n"
+               "\t\tinstantTextboxType = {\n\t\t\tname = \"space_spirit_window_sub\"\n\t\t\tposition = { x = -308 y = 24 }\n"
+               "\t\t\tfont = \"hoi_18b\"\n\t\t\ttext = \"space_spirit_window_sub_text\"\n\t\t\tmaxWidth = 600\n"
+               "\t\t\tformat = center\n\t\t\torientation = \"center_up\"\n\t\t\talwaystransparent = yes\n\t\t}\n"
+               "\t\tbuttonType = {\n\t\t\tname = \"space_spirit_window_close\"\n\t\t\tposition = { x = -42 y = 5 }\n"
+               "\t\t\tquadTextureSprite = \"GFX_closebutton\"\n\t\t\tOrientation = \"UPPER_RIGHT\"\n"
+               "\t\t\tclicksound = click_close\n\t\t\tpdx_tooltip = \"CLOSE\"\n\t\t}\n\n%s\n\t}\n}\n"
+               % ("\n".join(row), 117 + (cards + 1) // 2 * 74 + 14, "\n".join(window)))
+    write_text(os.path.join(out, "common", "scripted_guis", "hoi4_loader_space_spirits.txt"),
+               "scripted_gui = {\n"
+               "\tspace_officer_corps_spirits = {\n\t\tcontext_type = player_context\n\t\twindow_name = \"space_spirits_row\"\n"
+               "\t\tparent_window_name = \"space_header\"\n\t\tvisible = {\n\t\t\talways = yes\n\t\t}\n"
+               "\t\teffects = {\n%s\n\t\t}\n\t\ttriggers = {\n%s\n\t\t}\n\t\tproperties = {\n%s\n\t\t}\n\t}\n\n"
+               "\tspace_officer_corps_spirit_window = {\n\t\tcontext_type = player_context\n\t\twindow_name = \"space_spirit_window\"\n"
+               "\t\tvisible = {\n\t\t\tcheck_variable = { %s > 0 }\n\t\t}\n"
+               "\t\teffects = {\n\t\t\tspace_spirit_window_close_click = {\n\t\t\t\tset_variable = { %s = 0 }\n\t\t\t}\n%s\n\t\t}\n"
+               "\t\ttriggers = {\n%s\n\t\t}\n\t\tproperties = {\n%s\n\t\t}\n\t}\n}\n"
+               % ("\n".join(row_effects), "\n".join(row_triggers),
+                  "\n".join("\t\t\t%s_icon = {\n\t\t\t\timage = \"[%s_icon]\"\n\t\t\t}" % (s[0], s[0]) for s in SPIRIT_SLOTS),
+                  SLOT_VAR, SLOT_VAR, "\n".join(win_effects), "\n".join(win_triggers),
+                  "\t\t\tspace_spirit_window_emblem = {\n\t\t\t\tframe = space_spirit_emblem\n\t\t\t}\n"
+                  + "\n".join("\t\t\tspace_spirit_card_%d_picture = {\n\t\t\t\timage = \"[space_spirit_card_%d_gfx]\"\n\t\t\t}" % (j, j)
+                              for j in range(cards))))
