@@ -892,7 +892,13 @@ def check_production_line_pause(img, codes, text_va, text):
           u8(loss + k['kSigLossAssignedDisp']) == u8(assign + k['kSigAssignFieldB']))
     detail = 'requested +0x%x, assigned +0x%x, slots +0x%x, max slot +0x%x, shift %d' % (
         u32(clamp + k['kSigClampRequestedDisp']), u8(loss + k['kSigLossAssignedDisp']), u32(loss + k['kSigLossSlotsDisp']), max_slot, shift)
-    return [('kSigLineFactoriesClamp / EfficiencyLoss (%s)' % detail, ok, hex(clamp))]
+    out = [('kSigLineFactoriesClamp / EfficiencyLoss (%s)' % detail, ok, hex(clamp))]
+    eff = one('kSigLineEfficiency')
+    avg = eff + k['kSigEffAverageCall'] + 5 + struct.unpack_from('<i', img.d, img.va2off(eff + k['kSigEffAverageCall'] + 1))[0] if eff else 0
+    ok = (bool(eff) and img.match_at(avg, codes['kCodeLineEffAverage']) and
+          u8(eff + k['kSigEffUsedDisp']) == u8(loss + k['kSigLossAssignedDisp']) and u8(avg + k['kCodeEffAverageMaxSlotDisp']) == max_slot)
+    out.append(('kSigLineEfficiency / kCodeLineEffAverage (average 0x%x)' % avg, ok, hex(eff) if eff else '-'))
+    return out
 
 
 def check_production_tabs(img, codes, text_va, text):

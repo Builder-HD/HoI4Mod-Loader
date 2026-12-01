@@ -1432,6 +1432,13 @@ set_global_flag = { flag = hoi4_loader_paused_line_efficiency_loss value = 25 }
   quarter, `0` none, `500` five. Lines with factories are never changed (their unused slots keep the
   define). Naval lines have no efficiency. The flag works on its own too, for lines that are at 0
   some other way.
+- **Shown efficiency:** the game shows a line's efficiency as the mean of its used slots, which is
+  0% for a line with no factories although every slot keeps its value. While the pause flag is
+  set, a paused line shows its first slot's efficiency instead (what it resumes at with one
+  factory), so the decay is visible. The AI's line evaluation reads the same value.
+- **Console:** the game has no console command for flags, but `event` fires any event. The
+  separate mod Production Line Pause has `event hoi4_loader_production_line_pause.1`, a choice of
+  rates; a mod can do the same with its own event that sets the flags.
 - **When the flags are read:** at game entry, and in single player again every 30 frames (a
   decision, the console or `on_game_loaded` counts within a second). In multiplayer only at game
   entry, because the decay changes game state in the daily tick and every machine must use the same

@@ -8645,3 +8645,19 @@ Build and smoke test pass.
 4. `set_global_flag = { flag = ... value = 0 }` keeps value 0 (not turned into 1 by the effect).
 5. Save at 0 factories, load without the loader: the line is still at 0.
 6. Multiplayer (not tested).
+
+## X4: first in-game test, and the shown efficiency (2026-12-01)
+
+- **Owner's test (1.20.1, loaded save):** "-" from 1 goes to 0 and the line stays. But the
+  efficiency shown at once was 0.00% (tooltip "Production Efficiency: 0.00% (0.000% per day)").
+- **Why:** the line's efficiency getter (`0x1419c25c0`) is `Average(line, out, line+0x18)`
+  (`0x1419c2450`): the mean of the first n slots, and 0 when n (used slots) is 0. The slots keep
+  their values; only the display (and the AI's line evaluation, `0x1413a2590`, the getter's other
+  game-logic caller) see 0. Restoring factories resumes from the stored slots.
+- **Fix:** a detour on the getter (`kSigLineEfficiency`, cross-checked: its used-slot disp is the
+  loss's, the average's max slot is the clamp's): while the pause flag is set, a line with 0
+  requested and 0 used factories reports slot 0 (clamped at 0), what it resumes at with one factory.
+  Optional: a shape mismatch only leaves the vanilla 0%.
+- **Console** (owner's request): no console command sets a flag (Part J: the game has none); the
+  companion mod got `event hoi4_loader_production_line_pause.1`, a choice of the same rates.
+- Checked offline: signatures 189/189 and code shapes ok on 1.19.5, 1.20, 1.20.1; smoke passes.

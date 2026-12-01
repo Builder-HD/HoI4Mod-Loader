@@ -13,8 +13,9 @@ A–F; NOTES.md has the findings and test results behind each.
   factories command already accepts 0). `hoi4_loader_paused_line_efficiency_loss` (flag `value` =
   hundredths of an efficiency point per day) replaces `EFFICIENCY_LOSS_PER_UNUSED_DAY` for military
   lines at 0 requested factories; other lines keep the define. Read at game entry, and every 30
-  frames in single player. Signatures and code shapes checked offline on 1.19.5, 1.20 and 1.20.1
-  (188 signatures and anchors); not yet tested in game. The test mod sets both at `on_startup` and
+  frames in single player. A paused line shows the efficiency it resumes at (its first slot's)
+  instead of the game's 0%. Signatures and code shapes checked offline on 1.19.5, 1.20 and 1.20.1
+  (189 signatures and anchors); 0 factories tested in game on 1.20.1. The test mod sets both at `on_startup` and
   has decisions to switch them. The separate mod Production Line Pause sets them from a game rule.
 
 ## 0.7.2-beta (2026-11-28), script version 3

@@ -21,6 +21,7 @@ T Rd(const void* base, size_t offset) {
 
 using LineLoss_t = void(__fastcall*)(void* line);
 using LineMax_t = int(__fastcall*)(void* line);
+using LineEff_t = int64_t*(__fastcall*)(void* line, int64_t* out);
 
 uint8_t* g_clampImm = nullptr;      // imm32 of the click's `mov ebx,1` (the minimum)
 uint32_t g_requested = 0;           // line -> requested factories (the player's number)
@@ -31,10 +32,12 @@ uint32_t g_shift = 0;               // efficiency fixed point: 1 percentage poin
 const int32_t* g_lossDefine = nullptr;  // EFFICIENCY_LOSS_PER_UNUSED_DAY
 void* g_lossFn = nullptr;
 LineLoss_t g_lossOrig = nullptr;
+void* g_effFn = nullptr;            // the line's current efficiency (mean of the used slots)
+LineEff_t g_effOrig = nullptr;
 PausedLineLoss_t g_rate = nullptr;
 PauseFault_t g_onFault = nullptr;
 volatile LONG g_faulted = 0;
-bool g_minZero = false;
+volatile bool g_minZero = false;  // also read by the efficiency getter (UI, AI)
 
 void Fault(const char* where) {
     if (InterlockedExchange(&g_faulted, 1)) return;
@@ -72,6 +75,27 @@ bool ApplyPausedLoss(void* line, int hundredths) {
         Fault("paused line efficiency loss");
         return false;
     }
+}
+
+// A paused line (0 requested, 0 used) has no used slot, so the game's mean is 0 and the production
+// view shows 0% at once although every slot keeps its efficiency. Report slot 0's instead: what the
+// line resumes at with one factory (never below 0; the gain clamps it to the floor once used).
+void AdjustPausedEfficiency(void* line, int64_t* out) {
+    __try {
+        if (Rd<int>(line, g_requested) != 0 || Rd<int>(line, g_assigned) != 0) return;
+        void** vt = *(void***)line;
+        if (((LineMax_t)vt[g_maxSlot / 8])(line) <= 0) return;
+        const int64_t* slots = Rd<const int64_t*>(line, g_slots);
+        if (slots) *out = slots[0] > 0 ? slots[0] : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Fault("paused line efficiency display");
+    }
+}
+
+int64_t* __fastcall EfficiencyDetour(void* line, int64_t* out) {
+    int64_t* r = g_effOrig(line, out);
+    if (!g_faulted && g_minZero && r) AdjustPausedEfficiency(line, r);
+    return r;
 }
 
 void __fastcall LossDetour(void* line) {
@@ -118,6 +142,16 @@ void ResolveProductionPause() {
     g_lossFn = loss;
     Log("production_line_pause: requested +0x%x, assigned +0x%x, slots +0x%x, max slot +0x%x, shift %u", g_requested, g_assigned,
         g_slots, g_maxSlot, g_shift);
+    // Optional: the efficiency the production view shows for a paused line. Its used-slot field and
+    // the average's max-factories slot must be the ones read above.
+    uint8_t* eff = SigFindUnique("line_efficiency", kSigLineEfficiency);
+    uint8_t* avg = eff ? SigFollowRel32(eff + kSigEffAverageCall) : nullptr;
+    if (!eff || !avg || !SigMatchAt(avg, kCodeLineEffAverage) || Rd<uint8_t>(eff, kSigEffUsedDisp) != g_assigned ||
+        Rd<uint8_t>(avg, kCodeEffAverageMaxSlotDisp) != g_maxSlot) {
+        Log("production_line_pause: the efficiency getter has another shape; paused lines show 0%% efficiency (as in vanilla)");
+        return;
+    }
+    g_effFn = eff;
 }
 
 bool HaveProductionPause() { return g_clampImm && g_lossFn && g_slots && g_lossDefine; }
@@ -126,7 +160,12 @@ bool HookProductionPause(PausedLineLoss_t rate, PauseFault_t onFault) {
     if (!HaveProductionPause()) return false;
     g_rate = rate;
     g_onFault = onFault;
-    return HookQueue(g_lossFn, (void*)&LossDetour, (void**)&g_lossOrig, "line_efficiency_loss");
+    if (!HookQueue(g_lossFn, (void*)&LossDetour, (void**)&g_lossOrig, "line_efficiency_loss")) return false;
+    if (g_effFn && !HookQueue(g_effFn, (void*)&EfficiencyDetour, (void**)&g_effOrig, "line_efficiency")) {
+        Log("production_line_pause: the efficiency getter hook could not be queued; paused lines show 0%% efficiency");
+        g_effFn = nullptr;
+    }
+    return true;
 }
 
 bool SetLineMinimumZero(bool on) {
