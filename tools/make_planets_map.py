@@ -677,6 +677,25 @@ def write_space_tab(out, game, loc):
     loc.append(' HL_SPACE_TAB:0 "Spaceships\\nAdd a production line for ships built for space."')
 
 
+def write_equipment_bonus_enum(out, game):
+    """Vanilla's common/script_enums.txt with the mod's equipment added to script_enum_equipment_bonus_type
+    (the game's list of what equipment_bonus takes: it logs every equipment missing from it, and every
+    equipment_bonus naming one). A mod replaces the whole file."""
+    names = []
+    folder = os.path.join(out, "common", "units", "equipment")
+    for f in sorted(os.listdir(folder)):
+        if f.endswith(".txt"):
+            for k, _, v in parse(read_text(os.path.join(folder, f))):
+                if k == "equipments" and isinstance(v, list):
+                    names += [k2 for k2, _, _ in v if k2]
+    text = read_text(os.path.join(game, "common", "script_enums.txt"))
+    m = re.search(r"script_enum_equipment_bonus_type\s*=\s*\{", text)
+    if not m:
+        fail("no script_enum_equipment_bonus_type in vanilla's script_enums.txt")
+    add = "\n\t# hoi4_loader planets test\n" + "".join("\t%s\n" % n for n in names)
+    write_text(os.path.join(out, "common", "script_enums.txt"), text[:m.end()] + add + text[m.end():])
+
+
 def write_space_map_mode(out, game, loc):
     """The space map mode's button (hoi4_loader ship_domains' map_mode): in the map mode bar's window,
     left of the naval map mode's big button, with a glow while it is on (a window around the glow: the
@@ -1378,6 +1397,7 @@ def main():
         write_space_tab(out, game, loc)
         write_space_domain(out, loc)
         write_space_map_mode(out, game, loc)
+        write_equipment_bonus_enum(out, game)
         # The space mod's own content (tools/space_mod.py; NOTES.md U28).
         try:
             space_mod.write_space_officer_corps(out, game, loc, write_text, write_bytes, read_text)
