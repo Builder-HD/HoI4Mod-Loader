@@ -8661,3 +8661,6 @@ Build and smoke test pass.
 - **Console** (owner's request): no console command sets a flag (Part J: the game has none); the
   companion mod got `event hoi4_loader_production_line_pause.1`, a choice of the same rates.
 - Checked offline: signatures 189/189 and code shapes ok on 1.19.5, 1.20, 1.20.1; smoke passes.
+- **Owner's second test (1.20.1, single player, with the X4 fix):** X3 items 1-5 all passed, and so
+  did the shown efficiency (a paused line shows its stored efficiency, decaying day by day) and the
+  rate change through the companion mod's console event. Multiplayer (item 6) is still not tested.
