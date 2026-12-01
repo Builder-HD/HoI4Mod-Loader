@@ -692,7 +692,7 @@ def write_space_map_mode(out, game, loc):
              "{i}\tspriteType =\"GFX_add_prod_naval_line\"\n"
              "{i}\tclicksound = ui_mapmode_strategic_navy\n{i}\toversound = ui_menu_over\n{i}}}\n"
              "\n{i}containerWindowType = {{\n{i}\tname = \"hl_space_map_mode_glow\"\n{i}\tposition = {{ x = 511 y = 85 }}\n"
-             "{i}\tsize = {{ width = 60 height = 40 }}\n{i}\tclipping = no\n{i}\talwaystransparent = yes\n{i}\thide = yes\n"
+             "{i}\tsize = {{ width = 60 height = 40 }}\n{i}\tclipping = no\n{i}\thide = yes\n"
              "{i}\ticonType = {{\n{i}\t\tname = \"hl_space_map_mode_glow_icon\"\n{i}\t\tposition = {{ x = 0 y = 0 }}\n"
              "{i}\t\tspriteType = \"GFX_prod_new_equipment_glow\"\n{i}\t\talwaystransparent = yes\n{i}\t}}\n{i}}}\n").format(i=ind)
     text = text[:anchor.start()] + block + text[anchor.start():]
