@@ -9801,3 +9801,55 @@ command its character (U27.6) gets the domain's flag with the game's flag setter
 `FUN_140d21a70`, the loader's `pFlagSet`). In game (1.20.1): space mode, Captain Oscar Brandt (Orbital
 Cruiser 1) promoted, `a captain promoted in a map mode is an admiral of domain 1`; the Hyper Squadron's
 picker lists Admiral Oscar Brandt. Checks: 230/230 signatures, 113/113 shapes on four builds; smoke passed.
+
+## U28: a Space Command in the Officer Corps (plan, 2026-12-01)
+
+Owner: a whole section for the spaceships in the Officer Corps, below Navy Command and above Air Force
+Command, purple themed, with the owner's logo (Downloads/SpaceShipsLogo.png, 60 x 60, a purple star
+badge) like the navy's in its top left; stats that matter for space; three spirit slots of its own;
+the doctrine button linking to a new space doctrine. As vanilla as possible, the loader only where
+needed. The space commander (the section's chief) later. The mod is the owner's own project now (not
+on GitHub); the loader's parts still go to the branches.
+
+### U28.1: what is data in 1.20 (no loader)
+
+- **The section's look:** `interface/countryofficercorpview.gui` (the mod's copy): a `space_header`
+  container like `navy_header` (banner, background, icon, title, roster buttons), purple sprites, the
+  air section and the window moved down to make room.
+- **The doctrine:** `common/doctrines/folders` (a `space` folder: name, ledger, icon, tab, colour),
+  `grand_doctrines`, `tracks`, `subdoctrines` for space; the .gui's own rule: a container named
+  `space_doctrine_button` "will automatically be linked to doctrine folder space" (vanilla's comment).
+- **The stats:** a scripted GUI (`common/scripted_guis`, `parent_window_name` = the section's
+  container) with values from scripted localisation / variables.
+- **Spirits' effects:** ideas with `equipment_bonus` for the space hulls and the space fighter
+  (vanilla, space-only).
+
+### U28.2: what needs the loader (to be checked first)
+
+- **Spirits:** an idea category's `type` is one of army / navy / air spirit; the Officer Corps fills
+  each section's spirit view (`navy_spirits_view`) and their pickers (`*_spirit_window_item_grid`) in
+  code by that type. A fourth, space, type and its view: either the loader teaches the code a space
+  spirit view (general: any mod section), or the space spirits are navy-type ideas in their own slots
+  shown in the space view (the loader routes those slots there). Research first, then the smallest way.
+- **Ledger:** `ledger = navy` for the space folder (no new ledger needed if the navy's is fine).
+
+### U28.3: steps (the owner tests after each)
+
+1. The section (GUI, logo, purple theme) and the doctrine folder with its button: all data.
+2. The stats row (scripted GUI).
+3. The spirits (research, then the loader part if needed, then the data).
+4. The space doctrine's contents (grand doctrines, tracks, subdoctrines) with space-only effects.
+
+### U28.4: questions for the owner
+
+- Where do the mod's files go now: still generated into the test mod by the repo's
+  `tools/make_planets_map.py`, or a mod folder of its own outside the repo?
+- Stats, proposed (shown as numbers with icons, like the navy row): spaceships, space fleets, space
+  admirals, space fighters, spaceport docks, space zones under control, hyper-engine ships, space
+  dominance total.
+- Spirits, proposed (three slots, one pick each, space-only effects through `equipment_bonus`):
+  Space Command (e.g. Deep Space Patrols: hull speed and range; Fleet in Being: hull defence),
+  Space Fleet (e.g. Hyperlane Doctrine: hyper engine ships faster; Carrier Doctrine: space fighters
+  stronger), Space Academy (e.g. Orbital Gunnery: hull attack; Reactor Training: hull reliability).
+- The doctrine: one grand doctrine to start (e.g. "Orbital Supremacy"), or three to choose from like
+  the navy's?
