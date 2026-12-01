@@ -343,7 +343,7 @@ def write_space_spirits(out, game, loc, write_text, write_bytes):
         ids = ["space_spirit_" + p for p, _, _, _ in perks]
         has_any = "OR = { %s }" % " ".join("has_idea = %s" % i for i in ids)
         # The slot in the section: the plaque (opens the picker; vanilla's pressed plaque while it is
-        # open), the emblem while empty, the perk's icon.
+        # open), the slot's emblem, the perk's icon in front of it once picked (as vanilla's).
         for button, sprite in (("button", "GFX_officer_corp_spirit_bg_enabled"), ("button_open", "GFX_officer_corp_spirit_bg_clicked")):
             row.append('\t\tbuttonType = {\n\t\t\tname = "%s_%s"\n\t\t\tposition = { x = %d y = %d }\n'
                        '\t\t\tspriteType = "%s"\n\t\t\tcenterposition = yes\n\t\t\tpdx_tooltip = "%s_slot_tt"\n\t\t}'
@@ -362,8 +362,8 @@ def write_space_spirits(out, game, loc, write_text, write_bytes):
                            % (slot, SLOT_VAR, n, emblem, slot, SLOT_VAR))
         row_triggers.append("\t\t\t%s_button_visible = {\n\t\t\t\tNOT = { %s }\n\t\t\t}\n"
                             "\t\t\t%s_button_open_visible = {\n\t\t\t\t%s\n\t\t\t}\n"
-                            "\t\t\t%s_emblem_visible = {\n\t\t\t\tNOT = { %s }\n\t\t\t}\n\t\t\t%s_icon_visible = {\n\t\t\t\t%s\n\t\t\t}"
-                            % (slot, slot_open(n), slot, slot_open(n), slot, has_any, slot, has_any))
+                            "\t\t\t%s_icon_visible = {\n\t\t\t\t%s\n\t\t\t}"
+                            % (slot, slot_open(n), slot, slot_open(n), slot, has_any))
         sloc.append(defined_text(slot + "_icon", [("has_idea = %s" % i, i + "_gfx") for i in ids], ids[0] + "_gfx"))
         sloc.append(defined_text(slot + "_slot_tooltip", [("has_idea = %s" % i, i + "_slot_tt") for i in ids], slot + "_slot_empty_tt"))
         loc.extend([
