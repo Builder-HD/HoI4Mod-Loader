@@ -1129,6 +1129,10 @@ def check_ship_domains(img, codes, text_va, text):
         if img.match_at(ev, codes['kCodeCharacterFlagEval']) and img.match_at(th, codes['kCodeNavyLeaderScopeThunk']):
             st = find_in(img, rel32(img, th + k['kCodeNavyLeaderScopeThunkJump']), 0x120, codes['kCodeNavyLeaderCharacter'])
             aok = bool(st) and img.match_at(rel32(img, ev + k['kCodeCharacterFlagEvalScope']), codes['kCodeScopeCharacter']) and                 img.match_at(rel32(img, ev + k['kCodeCharacterFlagEvalFlags']), codes['kCodeCharacterFlags']) and                 img.match_at(rel32(img, ev + k['kCodeCharacterFlagEvalLookup']), codes['kCodeFlagLookup'])
+    # The captain promotion and the navy leader maker (through the hire command's execute).
+    uv, hv = img.vtable('.?AVCUpgradeShipCaptainCommand@@'), img.vtable('.?AVCCreateUnitLeaderCommand@@')
+    hc = find_in(img, hv[1][10], 0x100, codes['kCodeHireAdmiral']) if hv and len(hv[1]) > 10 else None
+    aok = aok and bool(uv) and len(uv[1]) > 10 and img.match_at(uv[1][10], codes['kCodeUpgradeCaptain']) and bool(hc) and         img.is_code(rel32(img, hc + k['kCodeHireAdmiralMake']))
     # A wing type's need: the lookup the plane check calls, keyed by the type's archetype.
     nt = one('kSigSubUnitNeedsType')
     lk = rel32(img, nt + k['kSigSubUnitNeedsTypeLookup']) if nt else None

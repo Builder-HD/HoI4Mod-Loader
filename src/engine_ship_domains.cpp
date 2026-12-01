@@ -865,6 +865,58 @@ bool __fastcall HookPickerFilter(uint8_t* picker, uint8_t* leader) {
     return PickerFitsSafe(picker, leader);
 }
 
+// Promoting a ship's captain to admiral (CUpgradeShipCaptainCommand, the ship's handle +0x28): the game
+// makes a new admiral from the captain (FUN_14072f880(country), the navy leader maker, kCodeHireAdmiral)
+// while the command runs; when a domain's map mode is on, that admiral's character gets the domain's
+// flag after the command (set as set_character_flag does). Single player in mind: the map mode is the
+// local player's (NOTES.md U27.7). (1.20 has no other way for the player to get an admiral.)
+using Upgrade_t = void(__fastcall*)(uint8_t* cmd);
+using MakeLeader_t = uint8_t*(__fastcall*)(void* a, void* b, void* c, void* d);
+using SetFlag_t = void(__fastcall*)(void* flags, int token, short value, short days);
+uint8_t* g_upgrade = nullptr;
+Upgrade_t g_upgradeOrig = nullptr;
+uint8_t* g_makeLeader = nullptr;
+MakeLeader_t g_makeLeaderOrig = nullptr;
+thread_local bool t_upgrading = false;
+thread_local uint8_t* t_made = nullptr;
+
+uint8_t* __fastcall HookMakeLeader(void* a, void* b, void* c, void* d) {
+    uint8_t* r = g_makeLeaderOrig(a, b, c, d);
+    if (t_upgrading && r) t_made = r;
+    return r;
+}
+
+void FlagAdmiralSafe(uint8_t* leader, int domain) {
+    __try {
+        uint8_t* character = LeaderCharacter(leader);
+        int token = g_hooks.leaderFlag(domain);
+        if (!character || token <= 0) {
+            Layout("a promoted captain is not an admiral with a character");
+            return;
+        }
+        ((SetFlag_t)pFlagSet)(character + g_characterFlags, token, 1, 0);
+        Log("ship_domains: a captain promoted in a map mode is an admiral of domain %d", domain);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_off = true;
+        Log("ERROR: ship_domains: fault while marking a promoted admiral; ship domains are off for this session");
+    }
+}
+
+void __fastcall HookUpgrade(uint8_t* cmd) {
+    int domain = 0;
+    if (!g_off && cmd && g_leaderDomains) {
+        int d = MapModeDomain();
+        if (d > 0 && g_hooks.leaderFlag(d) > 0) domain = d;
+    }
+    t_upgrading = domain > 0;
+    t_made = nullptr;
+    g_upgradeOrig(cmd);
+    uint8_t* made = t_made;
+    t_upgrading = false;
+    t_made = nullptr;
+    if (made && domain) FlagAdmiralSafe(made, domain);
+}
+
 // The set-fleet-leader command (fleet +0x30, the admiral +0x28): refused as the setter would.
 bool FleetLeaderCommandFits(const uint8_t* cmd) {
     if (!g_leaderDomains || !g_setLeaderOrig) return true;
@@ -1856,6 +1908,21 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
             g_characterFlags = Rd<uint32_t>(get, 3);
             g_flagLookup = (FlagLookup_t)look;
             g_scopeCharacter = (ScopeCharacter_t)sc;
+            // Promoting a captain in a domain's map mode (optional).
+            void** vu = FindVtableByRtti(".?AVCUpgradeShipCaptainCommand@@", &vn);
+            uint8_t* ue = vu && vn > kUpgradeExecuteSlot ? (uint8_t*)vu[kUpgradeExecuteSlot] : nullptr;
+            void** vh = FindVtableByRtti(".?AVCCreateUnitLeaderCommand@@", &vn);
+            uint8_t* he = vh && vn > kUpgradeExecuteSlot ? (uint8_t*)vh[kUpgradeExecuteSlot] : nullptr;
+            uint8_t* hc = he ? SigFindIn(he, 0x100, kCodeHireAdmiral) : nullptr;
+            uint8_t* mk = hc ? SigFollowRel32(hc + kCodeHireAdmiralMake) : nullptr;
+            if (ue && mk && pFlagSet && SigMatchAt(ue, kCodeUpgradeCaptain) &&
+                HookQueue(mk, (void*)&HookMakeLeader, (void**)&g_makeLeaderOrig, "ship_domains_make_admiral") &&
+                HookQueue(ue, (void*)&HookUpgrade, (void**)&g_upgradeOrig, "ship_domains_promote_captain")) {
+                g_upgrade = ue, g_makeLeader = mk;
+            } else {
+                if (g_makeLeaderOrig) HookUnqueue(mk);
+                Log("ship_domains: promoting a captain is not as analysed; captains promoted in a domain's map mode are the navy's");
+            }
             uint8_t* pf = SigFindUnique("leader_picker_filter", kSigLeaderPickerFilter);
             g_vtNavyLeaderWindow = FindVtableByRtti(".?AVCNavyLeaderWindow@@", &vn);
             if (pf && g_vtNavyLeaderWindow && HookQueue(pf, (void*)&HookPickerFilter, (void**)&g_pickerFilterOrig, "ship_domains_leader_picker"))
