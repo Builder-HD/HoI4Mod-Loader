@@ -9912,3 +9912,39 @@ data picks them. So the space row is data of its own, no loader:
 In game (1.20.1): the row under Space Command, eight stats at 0%; a test dynamic modifier (speed +10%,
 fuel use -15%, not kept) showed `10%` and `-15%`, both green; the tooltip shows. No error.log lines.
 Also fixed: the space map mode's glow window had `alwaystransparent` (a container takes none).
+
+### U28.8: step 3, the spirits (2026-12-01)
+
+Research: an idea category's `type` is `army_spirit`, `navy_spirit` or `air_spirit` for the Officer
+Corps; the game builds each section's spirit view and picker (`*_spirit_entry`, `spirit_window`,
+`*_spirit_window_item_grid`) in code from that type. A fourth type would need the loader to teach the
+code a new spirit view, so the slots are data instead (no loader):
+
+- The perks are hidden ideas (`hidden_ideas`): their `modifier` adds the stats row's modifiers (U28.7),
+  their `equipment_bonus` the real effect on `space_hull_light/cruiser/heavy` (speed `naval_speed`,
+  attack `lg/hg/torpedo_attack`, hull `max_strength`, armor `armor_value`, range `naval_range`,
+  reliability, detection `surface_detection`, fuel use `fuel_consumption`).
+- Three slots in the section's spirits row (scripted GUI on `space_header`, scale 0.9 as vanilla's
+  view): vanilla's plaque, the slot's emblem (`GFX_officer_corp_spirit_icon_strip` frame) while empty,
+  the perk's icon (`image = "[<slot>_icon]"`, scripted localisation) once picked; tooltips.
+- The picker is vanilla's `spirit_window` as a scripted GUI (banner, emblem by a `frame` variable,
+  title, cards of 231 x 74 two a row). A visibility trigger does not hide a container, so the four
+  cards follow the open slot (`space_spirit_slot` 1..3) through scripted localisation (name, effects,
+  icon, tooltip, cost red while unaffordable) and one click effect branching on the slot: pay the
+  slot's command power (Space Command 50, Space Fleet 35, Space Academy 20 as vanilla's), drop the
+  slot's other perk, take this one, close.
+- Perks: Space Command: Deep Space Patrols, Fleet in Orbit, Decisive Engagement, Silent Running;
+  Space Academy: Orbital Gunnery, Reactor Engineering, Zero-G Drills, Navigator Corps; Space Fleet:
+  Line of Battle, Hyperlane Raiders, Picket Screens, Long Haul Logistics. Each has its own sprite
+  `GFX_idea_space_spirit_<perk>` (a purple vanilla spirit icon until the owner's).
+- The section is 256 high (its spirits row) and the stats row moved below it, as the game does for
+  vanilla's sections.
+- The generator now writes vanilla's `script_enums.txt` with the mod's equipment in
+  `script_enum_equipment_bonus_type`: the space equipment's startup errors are gone, and so is the
+  error for each `equipment_bonus` naming a space hull.
+- Not done: the AI does not pick space spirits.
+
+In game (1.20.1, Earth A, +100 command power for the test only): the three slots with their emblems;
+Space Command's picker lists its four perks at 50; Deep Space Patrols picked: its icon in the slot, the
+tooltip, the stats row Speed 10% / Range 15%; Space Academy's picker lists its perks at 20. No
+error.log lines.
