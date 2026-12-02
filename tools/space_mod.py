@@ -19,6 +19,7 @@ except ImportError:  # the caller reports it
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOGO = os.path.join(HERE, "assets", "space_ships_logo.png")
 SECTION_STEP = 205  # the Officer Corps' sections are 205 apart (navy 209, air 414, special forces 619)
+ROSTER_BUTTONS = ("commander_roster_space", "commander_roster_space_ship")  # Space Command's admirals, captains
 
 
 class SpaceModError(Exception):
@@ -86,14 +87,20 @@ def drop(block, name):
 
 
 def space_section(navy, step):
-    """The Space Command section from Navy Command's: its own names and sprites, no chief and no
-    rosters yet (the space commander comes later), the doctrine button linked to the space folder."""
+    """The Space Command section from Navy Command's: its own names and sprites, no chief yet (the
+    space commander comes later), the doctrine button linked to the space folder, its own Fleet
+    Admirals and Captains buttons (the loader's ship_domains `officer_corps`: Navy Command's lists, for
+    the space domain)."""
     sec = navy
     # The modifiers grid is the game's (filled for the vanilla sections only): our stats row replaces it.
-    for name in ("navy_chief", "commander_roster_navy", "commander_roster_ship", "commander_roster_ship_badge",
-                 "modifiers_grid"):
+    # The captains' citation badge is counted by the game for Navy Command's button only.
+    for name in ("navy_chief", "commander_roster_ship_badge", "modifiers_grid"):
         sec = drop(sec, name)
-    for a, b in (('"navy_header"', '"space_header"'), ("GFX_navy_tiled_marble_bg", "GFX_space_tiled_marble_bg"),
+    for a, b in (('"commander_roster_navy"', '"%s"' % ROSTER_BUTTONS[0]), ('"commander_roster_ship"', '"%s"' % ROSTER_BUTTONS[1]),
+                 ('buttonText = "Placeholder"', 'buttonText = "COMMANDER_ROSTER_SPACE_BUTTON"'),
+                 ("COMMANDER_ROSTER_SHIP_", "COMMANDER_ROSTER_SPACE_SHIP_"),
+                 ("COMMANDER_ROSTER_NAVY_TOOLTIP", "COMMANDER_ROSTER_SPACE_TOOLTIP"),
+                 ('"navy_header"', '"space_header"'), ("GFX_navy_tiled_marble_bg", "GFX_space_tiled_marble_bg"),
                  ("GFX_officer_corp_bg_banner_navy", "GFX_officer_corp_bg_banner_space"),
                  ('"icon_navy"', '"icon_space"'), ("GFX_officer_corp_chief_naval_icon", "GFX_officer_corp_chief_space_icon"),
                  ("OFFICER_CORP_NAVY_DOCTRINE", "OFFICER_CORP_SPACE_DOCTRINE"),
@@ -197,6 +204,19 @@ def write_space_officer_corps(out, game, loc, write_text, write_bytes, read_text
     loc.extend([
         ' OFFICER_CORP_SPACE_DOCTRINE:0 "Space Command"',
         ' space_doctrine_folder:0 "Space Doctrine"',
+    ])
+    # Space Command's Fleet Admirals and Captains buttons: the loader's ship_domains shows the space
+    # domain's admirals and ships through them (merged into the generator's space domain).
+    write_text(os.path.join(out, "common", "hoi4_loader_ship_domains", "hoi4_loader_space_officer_corps.txt"),
+               "# Space Command's roster buttons (the space mod; the domain itself: hoi4_loader_space_domain.txt).\n"
+               "space = {\n\tofficer_corps = { admirals = %s captains = %s }\n}\n" % ROSTER_BUTTONS)
+    loc.extend([
+        ' COMMANDER_ROSTER_SPACE_BUTTON:0 "Fleet Admirals"',
+        ' COMMANDER_ROSTER_SPACE_TOOLTIP:0 "§HFleet Admirals§!"',
+        ' COMMANDER_ROSTER_SPACE_TOOLTIP_DELAYED:0 "The Fleet Admirals who command your space fleets. A captain of a starship promoted becomes one."',
+        ' COMMANDER_ROSTER_SPACE_SHIP_BUTTON:0 "Captains"',
+        ' COMMANDER_ROSTER_SPACE_SHIP_TOOLTIP:0 "§HCaptains§!"',
+        ' COMMANDER_ROSTER_SPACE_SHIP_TOOLTIP_DELAYED:0 "Captains are the ones in charge of your starships. They can be promoted to Fleet Admirals."',
     ])
     write_space_stats(out, game, loc, write_text, write_bytes, row)
     write_space_spirits(out, game, loc, write_text, write_bytes)
