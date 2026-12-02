@@ -169,6 +169,21 @@ bool g_discsInView = true;             // over space: a planet's disc is in the 
 float g_aspect = 16.0f / 9.0f;         // the view's, last frame
 bool g_namesBuilt = false;
 std::vector<int> g_imageIndex;         // per planet: its index in the images given to GlobeD3D, -1 none
+std::vector<std::vector<int>> g_stageImageIndex;  // per planet, per stage: its image's index, -1 none
+
+// Planets shown, hidden, closed and staged by global flags (NOTES.md U31), per resolved planet: its
+// flags' tokens (interned once a game runs), its own image, and what the flags made of it last.
+struct PlanetRuntime {
+    int shown = 0, hidden = 0, stage = 0;  // tokens (0: none or not yet interned)
+    bool interned = false;
+    bool image = false;
+    float imageCell[4] = {0, 0, 0, 0};
+    int lastStage = -1;
+    bool lastHidden = false;
+};
+std::vector<PlanetRuntime> g_runtime;
+bool g_anyRuntime = false;
+ULONGLONG g_runtimeTick = 0;
 // Hover (the game's pointer ray, main thread, each frame): the planet under the cursor and the
 // layout point there (for zooming in from the overview).
 int g_hoverPlanet = -1;
@@ -218,9 +233,18 @@ bool EnsurePlanets() {
     std::vector<std::string> problems;
     g_planets = Globe::ResolvePlanets(g_settings, w, h, &problems);
     for (const std::string& m : problems) Log("globe: %s", m.c_str());
-    for (Globe::Planet& p : g_planets) {
+    g_runtime.assign(g_planets.size(), PlanetRuntime());
+    g_anyRuntime = false;
+    for (size_t i = 0; i < g_planets.size(); ++i) {
+        Globe::Planet& p = g_planets[i];
         int img = p.source < (int)g_imageIndex.size() ? g_imageIndex[p.source] : -1;
         p.image = img >= 0 && GlobeD3D::ImageCell((size_t)img, p.imageCell);
+        g_runtime[i].image = p.image;
+        for (int k = 0; k < 4; ++k) g_runtime[i].imageCell[k] = p.imageCell[k];
+        if (p.source < (int)g_settings.planets.size()) {
+            const Globe::PlanetSettings& ps = g_settings.planets[(size_t)p.source];
+            g_anyRuntime = g_anyRuntime || !ps.shownBy.empty() || !ps.hiddenBy.empty() || !ps.stageFlag.empty();
+        }
     }
     g_lastLook.assign(g_planets.size() * 2, 0.0f);
     for (size_t i = 0; i < g_planets.size(); ++i) {
@@ -340,16 +364,81 @@ void AfterUpdate(void* mapCamera) {
     Apply(mapCamera, true);
 }
 
+void FlagValue(const Engine::FlagEntry& f, void* ctx) {
+    auto* m = (std::vector<std::pair<int, int>>*)ctx;
+    for (auto& e : *m)
+        if (e.first == f.token) e.second = f.value > 0 ? f.value : 1;
+}
+
+// May the camera be on (or go onto) the planet?
+bool Open(int i) { return i >= 0 && i < (int)g_planets.size() && !g_planets[(size_t)i].hidden && !g_planets[(size_t)i].closed; }
+
+// The planets' hidden, closed and stage from the global flags (main thread; a few times a second).
+void UpdateRuntime() {
+    if (!g_anyRuntime || g_runtime.size() != g_planets.size() || !Engine::GameState()) return;
+    ULONGLONG now = GetTickCount64();
+    if (now - g_runtimeTick < 250) return;
+    g_runtimeTick = now;
+    std::vector<std::pair<int, int>> wanted;  // token -> value (0: not set)
+    for (size_t i = 0; i < g_planets.size(); ++i) {
+        PlanetRuntime& r = g_runtime[i];
+        int src = g_planets[i].source;
+        if (src >= (int)g_settings.planets.size()) continue;
+        const Globe::PlanetSettings& ps = g_settings.planets[(size_t)src];
+        if (!r.interned) {
+            r.interned = true;
+            if (!ps.shownBy.empty()) r.shown = Engine::Intern(ps.shownBy.c_str());
+            if (!ps.hiddenBy.empty()) r.hidden = Engine::Intern(ps.hiddenBy.c_str());
+            if (!ps.stageFlag.empty()) r.stage = Engine::Intern(ps.stageFlag.c_str());
+        }
+        for (int t : {r.shown, r.hidden, r.stage})
+            if (t > 0) wanted.push_back({t, 0});
+    }
+    if (wanted.empty() || !Engine::ForEachGlobalFlag(&FlagValue, &wanted)) return;
+    auto value = [&](int token) {
+        for (auto& e : wanted)
+            if (e.first == token) return e.second;
+        return 0;
+    };
+    for (size_t i = 0; i < g_planets.size(); ++i) {
+        Globe::Planet& p = g_planets[i];
+        PlanetRuntime& r = g_runtime[i];
+        if (p.source >= (int)g_settings.planets.size()) continue;
+        const Globe::PlanetSettings& ps = g_settings.planets[(size_t)p.source];
+        bool hidden = (r.shown > 0 && !value(r.shown)) || (r.hidden > 0 && value(r.hidden));
+        int v = r.stage > 0 ? value(r.stage) : 0;
+        const Globe::StageSettings* st = nullptr;
+        size_t k = 0;
+        for (size_t j = 0; j < ps.stages.size(); ++j)
+            if (ps.stages[j].value == v) st = &ps.stages[j], k = j;
+        p.hidden = hidden;
+        p.closed = st && !st->enter;
+        p.imageInSpace = false;
+        p.image = r.image;
+        for (int c = 0; c < 4; ++c) p.imageCell[c] = r.imageCell[c];
+        int img = st && (size_t)p.source < g_stageImageIndex.size() && k < g_stageImageIndex[(size_t)p.source].size()
+                      ? g_stageImageIndex[(size_t)p.source][k] : -1;
+        if (img >= 0 && GlobeD3D::ImageCell((size_t)img, p.imageCell)) p.image = true, p.imageInSpace = true;
+        int shownStage = st ? st->value : 0;
+        if (hidden != r.lastHidden || shownStage != r.lastStage) {
+            Log("globe: %s %s%s", p.name.c_str(), hidden ? "hidden" : "shown",
+                st ? (std::string(", stage ") + std::to_string(st->value) + (p.imageInSpace ? " (its image)" : "") + (p.closed ? ", closed" : "")).c_str() : "");
+            r.lastHidden = hidden, r.lastStage = shownStage;
+        }
+    }
+}
+
 // Zooming in from the overview: the planet to go to (under the cursor, else the closest to the
 // cursor's point of the layout, else the closest to the focus).
 int ZoomTarget() {
     bool fresh = GetTickCount64() - g_hoverTick < 500;
-    if (fresh && g_hoverPlanet >= 0) return g_hoverPlanet;
+    if (fresh && g_hoverPlanet >= 0 && Open(g_hoverPlanet)) return g_hoverPlanet;
     float px = g_focus[0], py = g_focus[1];
     if (fresh && g_hoverLayoutOk) px = g_hoverLayout[0], py = g_hoverLayout[1];
     int best = g_cur;
     float bestD = 1e30f;
     for (size_t i = 0; i < g_planets.size(); ++i) {
+        if (!Open((int)i)) continue;
         float dx = g_planets[i].ox - px, dy = g_planets[i].oy - py;
         float d = sqrtf(dx * dx + dy * dy) - g_planets[i].size * 0.5f;
         if (d < bestD) bestD = d, best = (int)i;
@@ -363,10 +452,10 @@ void GoToSpace(void* cam) {
     float lx = 0, lz = 0, height = 0;
     if (!LookAt(cam, &lx, &lz, &height)) return;
     int j = g_cur;
-    if (j < 0 || j >= (int)g_planets.size() || !g_planets[(size_t)j].hasOrbit) {
+    if (j < 0 || j >= (int)g_planets.size() || !g_planets[(size_t)j].hasOrbit || g_planets[(size_t)j].hidden) {
         j = -1;
         for (size_t i = 0; i < g_planets.size() && j < 0; ++i)
-            if (g_planets[i].hasOrbit) j = (int)i;
+            if (g_planets[i].hasOrbit && !g_planets[i].hidden) j = (int)i;
     }
     if (j < 0) return;
     const Globe::Planet& c = g_planets[(size_t)j];
@@ -389,6 +478,7 @@ bool FollowJump(void* cam) {
     if (!LookAt(cam, &tx, &tz, &th, true)) return false;
     const Globe::Settings& s = g_settings;
     int at = Globe::PlanetAt(g_planets, tx, tz);
+    if (at >= 0 && !Open(at)) return false;  // a planet hidden or closed: the camera stays
     bool space = s.hasSpace && at < 0 && tx >= s.spaceX && tx <= s.spaceX + s.spaceW && tz >= s.spaceY && tz <= s.spaceY + s.spaceH;
     if (g_space ? at < 0 : !(space || (at >= 0 && at != g_cur))) return false;
     Engine::GlobeSnapToTarget(cam);
@@ -439,7 +529,7 @@ bool SpaceFrame(void* cam, bool wanted, float* plx, float* plz, float* pheight) 
     bool zoomingIn = height < g_prevHeight - 0.5f;
     for (size_t j = 0; j < g_planets.size(); ++j) {
         const Globe::Planet& c = g_planets[j];
-        if (!c.hasOrbit || !zoomingIn) continue;
+        if (!c.hasOrbit || !zoomingIn || !Open((int)j)) continue;
         float scale = c.orbitR / (c.w / 6.2831853f);
         float ddx = lx - c.orbitX, ddz = lz - c.orbitZ;
         // Over its disc: the cursor on it (zooming toward the cursor), else (no fresh hover) the camera
@@ -481,6 +571,24 @@ void Frame() {
         return;
     }
     if (!g_namesBuilt && (g_settings.overviewHeight > 0 || g_settings.hasSpace) && GlobeD3D::Ready()) BuildNames();
+    UpdateRuntime();
+    // The camera's planet hidden or closed (at runtime, or a save loaded there): to the space map, else
+    // to the first open planet.
+    if (wanted && !g_space && !Open(g_cur)) {
+        if (g_settings.hasSpace) {
+            GoToSpace(cam);
+        } else {
+            float ox = 0, oz = 0, oh = 0;
+            for (size_t i = 0; i < g_planets.size(); ++i)
+                if (Open((int)i) && LookAt(cam, &ox, &oz, &oh)) {
+                    Engine::GlobeShiftCamera(cam, g_lastLook[i * 2] - ox, g_lastLook[i * 2 + 1] - oz);
+                    g_cur = (int)i;
+                    g_t = 0.0f, g_p = 0.0f, g_sphere = Globe::SphereState();
+                    Log("globe: the camera left a hidden or closed planet for %s", g_planets[i].name.c_str());
+                    break;
+                }
+        }
+    }
     float lx = 0, lz = 0, height = 0;
     if (wanted) FollowJump(cam);
     if (g_wantSpace.exchange(false) && wanted && g_settings.hasSpace && !g_space) GoToSpace(cam);
@@ -555,7 +663,7 @@ void Frame() {
         // under the others); once they are out of sight it moves as on the globe.
         float halfH = height * 0.41421356f, halfW = halfH * g_aspect;
         for (size_t i = 0; i < g_planets.size(); ++i) {
-            if ((int)i == g_cur) continue;
+            if ((int)i == g_cur || g_planets[i].hidden) continue;
             float r = g_planets[i].size * 0.5f * scale;
             float dx = fabsf((g_planets[i].ox - g_focus[0]) * scale), dz = fabsf((g_planets[i].oy - g_focus[1]) * scale);
             if (dx - r < halfW && dz - r < halfH) g_othersVisible = true;
@@ -1068,6 +1176,19 @@ bool GlobeInit() {
         std::wstring img = pl.image.empty() ? L"" : FindFile(pl.image, "planet image", pl.imageFrom);
         g_imageIndex.push_back(img.empty() ? -1 : (int)images.size());
         images.push_back(img);
+    }
+    for (const Globe::PlanetSettings& pl : g_settings.planets) {
+        std::vector<int> idx;
+        for (const Globe::StageSettings& st : pl.stages) {
+            std::wstring img = st.image.empty() ? L"" : FindFile(st.image, "planet stage image", st.imageFrom);
+            idx.push_back(img.empty() ? -1 : (int)images.size());
+            if (!img.empty()) images.push_back(img);
+        }
+        g_stageImageIndex.push_back(idx);
+        if (!pl.shownBy.empty() || !pl.hiddenBy.empty() || !pl.stageFlag.empty())
+            Log("globe: %s at runtime: shown by %s, hidden by %s, %zu stage(s) by %s", pl.name.c_str(),
+                pl.shownBy.empty() ? "-" : pl.shownBy.c_str(), pl.hiddenBy.empty() ? "-" : pl.hiddenBy.c_str(), pl.stages.size(),
+                pl.stageFlag.empty() ? "-" : pl.stageFlag.c_str());
     }
     Log("globe: on (default %s, flat below height %.0f, a globe from %.0f, the flat view kept on the planet, "
         "folding in %.2f s, latitudes %.0f to %.0f, ice from %.0f / %.0f, background %s, %zu planet block(s), overview %s)",

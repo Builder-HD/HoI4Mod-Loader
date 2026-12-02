@@ -20,7 +20,22 @@ const int kMaxPlanets = 16;
 //       overview = { x = -0.7 y = 0 size = 1 }      # its place and diameter in the overview
 //       image = "gfx/my_mod/planet_a.png"           # shown instead of its map in the overview
 //       orbit = { x = 1950 y = 5632 radius = 276 }  # its hole in the space map (Part U): centre, radius
+//       # At runtime, by global flags (saved with the game; NOTES.md U31):
+//       shown_by = my_planet_built                  # hidden until this global flag is set
+//       hidden_by = my_planet_destroyed             # hidden while this global flag is set
+//       stages = {                                  # its look by a global flag's value
+//           flag = my_planet_stage
+//           1 = { image = "gfx/my_mod/skeleton.png" enter = no }   # drawn as the image; can't be entered
+//           2 = { }                                 # drawn as its map (as without a stage)
+//       }
 //   }
+// A stage: the flag's value it is for, its image (empty: the planet's map) and whether the camera may
+// go onto the planet in it.
+struct StageSettings {
+    int value = 0;
+    std::string image, imageFrom;
+    bool enter = true;
+};
 struct PlanetSettings {
     std::string name;
     float x = 0, y = 0, width = 0, height = 0;  // width / height 0: the whole map
@@ -31,6 +46,8 @@ struct PlanetSettings {
     bool hasOrbit = false;
     float orbitX = 0, orbitY = 0, orbitRadius = 0;
     std::string image, imageFrom;
+    std::string shownBy, hiddenBy, stageFlag;  // global flags (empty: none)
+    std::vector<StageSettings> stages;
 };
 
 // common/hoi4_loader_globe/*.txt:
@@ -113,6 +130,9 @@ struct Planet {
     float nameFrac = 0;                 // the text's width / the texture's width
     bool hasOrbit = false;
     float orbitX = 0, orbitZ = 0, orbitR = 0;  // its hole in the space map
+    // At runtime (the plugin, from global flags): not drawn at all; can't be gone onto (its disc and
+    // name are shown); drawn as its image (imageCell) over the space map too, instead of its map.
+    bool hidden = false, closed = false, imageInSpace = false;
 };
 // The planets of the settings on a map of w x h (no planet blocks: one, the whole map). Planets
 // outside the map are cut to it; empty ones dropped (with a problem).

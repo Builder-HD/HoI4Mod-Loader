@@ -2421,6 +2421,37 @@ space hulls out of the naval tab, a button at x = 265 in its copy of the product
 - With `space` the Part T overview is not used. Hovering and clicking a disc find that planet's
   provinces; the space map is picked by the game as any map.
 
+**Planets at runtime** (NOTES.md U31). A planet can appear, disappear and change its look during the
+game, by global flags (saved with the game, the same on every machine; script sets them with
+`set_global_flag`):
+
+```
+planet = {
+    ...
+    shown_by = my_station_started     # hidden until this global flag is set
+    hidden_by = my_planet_destroyed   # hidden while this global flag is set
+    stages = {                        # its look by a global flag's value
+        flag = my_station_stage       # set_global_flag = { flag = my_station_stage value = 1 }
+        1 = { image = "gfx/my_mod/station_frame.png" enter = no }   # drawn as the image, closed
+        2 = "gfx/my_mod/station.png"  # drawn as the image (enter defaults to yes)
+        3 = { }                       # drawn as its map, as without a stage
+    }
+}
+```
+
+- **Hidden:** not drawn anywhere (globe, overview, space map: no disc and no hole there, the space map
+  is drawn at its orbit as anywhere else), no name; the camera can't go there (jumps, zooming in, the
+  overview skip it); a camera on it when it hides goes to the space map (else to an open planet). Its
+  provinces, states and units still exist: what happens to them (owner, buildings such as its docks,
+  units) is the mod's script.
+- **A stage** (the flag's value matches): its image (PNG, JPEG or BMP, square, transparent around it)
+  replaces the planet over the space map (on its sphere, facing the camera) and in the overview;
+  `enter = no` keeps the camera off it (it is shown, its name too). A value with no stage, or the flag
+  not set: the planet as usual.
+- Checked a few times a second. `loader.log`: `globe: <planet> at runtime: shown by ..., hidden by
+  ..., N stage(s) by ...` at start, `globe: <planet> hidden` / `shown, stage 1 (its image), closed`
+  when it changes.
+
 **Limits:**
 - DirectX 11 only (the Windows default). With the DX9 or OpenGL renderer the map stays flat
   (`loader.log` names no device).

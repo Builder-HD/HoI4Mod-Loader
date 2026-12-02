@@ -80,6 +80,41 @@ void ParsePlanet(const ScriptTree::Node& b, const std::string& shown, Settings* 
                 else problems->push_back({shown, o.line, "unknown key '" + ScriptTree::Label(o) + "' in overview"});
             }
             pl.hasOverview = ok;
+        } else if (ScriptTree::EqualsNoCase(n.key, "shown_by")) {
+            ok = !n.block && !n.value.empty(), pl.shownBy = n.value;
+        } else if (ScriptTree::EqualsNoCase(n.key, "hidden_by")) {
+            ok = !n.block && !n.value.empty(), pl.hiddenBy = n.value;
+        } else if (ScriptTree::EqualsNoCase(n.key, "stages")) {
+            ok = n.block;
+            for (const ScriptTree::Node& o : n.children) {
+                if (ScriptTree::EqualsNoCase(o.key, "flag")) {
+                    if (o.block || o.value.empty()) problems->push_back({shown, o.line, "stages: flag = <global flag>"});
+                    else pl.stageFlag = o.value;
+                    continue;
+                }
+                StageSettings st;
+                char* end = nullptr;
+                long v = strtol(o.key.c_str(), &end, 10);
+                if (o.key.empty() || !end || *end || v < 1 || v > 32767) {
+                    problems->push_back({shown, o.line, "stages: expected flag = <global flag> or <value 1..32767> = { ... }"});
+                    continue;
+                }
+                st.value = (int)v;
+                if (!o.block && PathOf(o)) {
+                    st.image = o.value, st.imageFrom = shown;
+                } else if (o.block) {
+                    for (const ScriptTree::Node& k : o.children) {
+                        if (ScriptTree::EqualsNoCase(k.key, "image") && PathOf(k)) st.image = k.value, st.imageFrom = shown;
+                        else if (ScriptTree::EqualsNoCase(k.key, "enter") && ScriptTree::BoolOf(k, &st.enter)) {
+                        } else problems->push_back({shown, k.line, "stages: unknown or bad key '" + ScriptTree::Label(k) + "' in a stage"});
+                    }
+                } else {
+                    problems->push_back({shown, o.line, "stages: a stage is a block (image = ..., enter = ...) or an image path"});
+                    continue;
+                }
+                pl.stages.push_back(st);
+            }
+            if (!pl.stages.empty() && pl.stageFlag.empty()) problems->push_back({shown, n.line, "stages need flag = <global flag>"});
         } else if (ScriptTree::EqualsNoCase(n.key, "orbit")) {
             ok = n.block;
             for (const ScriptTree::Node& o : n.children) {
@@ -240,6 +275,7 @@ int PlanetAt(const std::vector<Planet>& planets, float x, float z) {
 float OverviewScale(const std::vector<Planet>& planets, const View& v, float* cx, float* cy) {
     float xmin = 1e30f, xmax = -1e30f, ymin = 1e30f, ymax = -1e30f;
     for (const Planet& p : planets) {
+        if (p.hidden) continue;
         xmin = fminf(xmin, p.ox - p.size * 0.5f), xmax = fmaxf(xmax, p.ox + p.size * 0.5f);
         ymin = fminf(ymin, p.oy - p.size * 0.5f), ymax = fmaxf(ymax, p.oy + p.size * 0.5f);
     }
@@ -297,6 +333,7 @@ bool MakeParams(const Settings& s, const std::vector<Planet>& planets, float map
         float ccx = cur && !overview ? v.lookX : v.lookX + (p.ox - fx) * scale;
         float ccz = cur && !overview ? v.lookZ : v.lookZ + (p.oy - fy) * scale;
         float kind = overview ? (p.image && v.p >= 0.5f ? 2.0f : 1.0f) : (cur ? 1.0f : 0.0f);
+        if (overview && p.imageInSpace) kind = 2.0f;
         if (v.space) {
             // Over the space map: every planet with an orbit is its sphere in its hole there, centred on
             // the map's level (so from any angle its outline covers the whole hole: nothing is seen
@@ -304,7 +341,7 @@ bool MakeParams(const Settings& s, const std::vector<Planet>& planets, float map
             r = p.orbitR;
             radPerX = 2.0f * kPi / p.w, radPerZ = span / p.h;
             ccx = p.orbitX, ccz = p.orbitZ;
-            kind = p.hasOrbit ? 1.0f : 0.0f;
+            kind = p.hasOrbit ? (p.imageInSpace ? 2.0f : 1.0f) : 0.0f;
             lx = v.lastLook.size() > (size_t)(2 * i + 1) ? v.lastLook[2 * i] : p.x0 + p.w * 0.5f;
             lz = v.lastLook.size() > (size_t)(2 * i + 1) ? v.lastLook[2 * i + 1] : p.z0 + p.h * 0.5f;
             latL = Clamp((Clamp(lz, p.z0, p.z0 + p.h) - zEq) * radPerZ, -kPi / 2, kPi / 2);
@@ -312,6 +349,9 @@ bool MakeParams(const Settings& s, const std::vector<Planet>& planets, float map
         q[0][0] = p.x0, q[0][1] = p.z0, q[0][2] = p.w, q[0][3] = p.h;
         q[1][0] = ccx, q[1][1] = v.space ? 0.0f : -r, q[1][2] = ccz, q[1][3] = r;
         q[2][0] = lx, q[2][1] = lz, q[2][2] = cosf(latL), q[2][3] = sinf(latL);
+        // Hidden: not drawn, no hole in the space map (the space map is drawn there as anywhere: what the
+        // mod leaves there, such as the planet's docks, is the mod's).
+        if (p.hidden) kind = 0.0f;
         q[3][0] = zEq, q[3][1] = radPerZ, q[3][2] = radPerX, q[3][3] = kind;
         bool polar = p.north < 90.0f || p.south > -90.0f;
         float zPerDeg = p.h / (p.north - p.south);
@@ -319,7 +359,7 @@ bool MakeParams(const Settings& s, const std::vector<Planet>& planets, float map
         float iceS = p.capSouth > -90.0f ? p.z0 + (p.capSouth - p.south) * zPerDeg : -1.0e9f;
         q[4][0] = iceN < p.z0 + p.h ? p.z0 + p.h : iceN, q[4][1] = iceS > p.z0 ? p.z0 : iceS;
         q[4][2] = 2.0f * zPerDeg, q[4][3] = fminf(1.0f, r / rs);
-        if (p.nameRow[1] > 0 && p.nameAspect > 0) {
+        if (p.nameRow[1] > 0 && p.nameAspect > 0 && !p.hidden) {
             float len = fminf(1.6f, p.nameAspect * 0.3f);  // along the arc, in radii; at most 0.3 high
             q[5][0] = p.nameRow[0], q[5][1] = p.nameRow[1], q[5][2] = len, q[5][3] = len / p.nameAspect;
         }
@@ -366,7 +406,7 @@ int RayPlanet(const Params& p, const float o[3], const float dir[3], float* dist
             double b = m[0] * d[0] + m[1] * d[1] + m[2] * d[2];
             double disc = b * b - (m[0] * m[0] + m[1] * m[1] + m[2] * m[2] - R * R);
             if (disc >= 0) s = -b - sqrt(disc);
-        } else if (kind > 1.5f && fabs(d[1]) > 1e-9) {
+        } else if (kind > 1.5f && kind < 2.5f && fabs(d[1]) > 1e-9) {
             double top = c[1] + R;  // the image's disc lies flat at the sphere's top, facing the camera
             s = (top - o[1]) / d[1];
             double hx = o[0] + s * d[0] - c[0], hz = o[2] + s * d[2] - c[2];
@@ -729,7 +769,7 @@ const char kHlsl[] =
     "\t\tfloat fKind = HL_GlobeP[ i * 8 + 3 ].w;\n"
     "\t\tfloat4 vC = HL_GlobeP[ i * 8 + 1 ];\n"
     "\t\tfloat s = -1.0f;\n"
-    "\t\tif ( fKind > 0.5f && fKind < 1.5f )\n"
+    "\t\tif ( ( fKind > 0.5f && fKind < 1.5f ) || ( fKind > 1.5f && fKind < 2.5f && HL_GlobeU.x > 0.5f ) )\n"
     "\t\t{\n"
     "\t\t\tfloat3 m = vCamPos - vC.xyz;\n"
     "\t\t\tfloat b = dot( m, d );\n"
@@ -737,7 +777,7 @@ const char kHlsl[] =
     "\t\t\tif ( fDisc >= 0.0f )\n"
     "\t\t\t\ts = -b - sqrt( fDisc );\n"
     "\t\t}\n"
-    "\t\telse if ( fKind > 1.5f && abs( d.y ) > 1e-6f )\n"
+    "\t\telse if ( fKind > 1.5f && fKind < 2.5f && abs( d.y ) > 1e-6f )\n"
     "\t\t{\n"
     "\t\t\ts = ( vC.y + vC.w - vCamPos.y ) / d.y;\n"
     "\t\t\tfloat2 h = vCamPos.xz + d.xz * s - vC.xz;\n"
@@ -760,6 +800,13 @@ const char kHlsl[] =
     "\tif ( HL_GlobeP[ nBest * 8 + 3 ].w > 1.5f )\n"
     "\t{\n"
     "\t\tfloat4 vCell = HL_GlobeP[ nBest * 8 + 6 ];\n"
+    "\t\tif ( HL_GlobeU.x > 0.5f )\n"
+    "\t\t{\n"
+    "\t\t\tfloat3 vView = normalize( vC.xyz - vCamPos );\n"
+    "\t\t\tfloat3 vRight = normalize( cross( float3( 0.0f, 0.0f, 1.0f ), vView ) );\n"
+    "\t\t\tfloat3 vUp = cross( vView, vRight );\n"
+    "\t\t\tvDisc = float2( -dot( q - vC.xyz, vRight ), dot( q - vC.xyz, vUp ) ) / vC.w;\n"
+    "\t\t}\n"
     "\t\tfloat2 uv = vCell.xy + ( float2( vDisc.x, -vDisc.y ) * 0.5f + 0.5f ) * vCell.zw;\n"
     "\t\tfloat4 t = HL_GlobeTexel( HL_GlobeImages, uv, float4( vCell.xy, vCell.xy + vCell.zw ) );\n"
     "\t\tvSurface = t.rgb * 0.35f;\n"

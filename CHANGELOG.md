@@ -6,6 +6,10 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **`globe`: planets at runtime** (NOTES.md U31). A planet's `shown_by` / `hidden_by` (global flags)
+  and `stages` (a global flag's value: an image instead of its map, `enter = no` to keep the camera
+  off it) let a planet appear, disappear or change during the game. No new signature. The planets
+  test: the last planet has both, with two "Space tests" decisions.
 - **`ship_domains`: `on_domain_admiral`** (NOTES.md U30). An on_action fired with the new admiral as
   ROOT (unit leader scope) right after the loader makes a promoted captain a domain's admiral, so a
   mod can swap the navy personality the game rolled for one of the domain's own. No new signature:

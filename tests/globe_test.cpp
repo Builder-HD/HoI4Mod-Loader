@@ -381,10 +381,41 @@ static int TestCompilePixel(const std::string& dir) {
     return compiled;
 }
 
+// Planets at runtime (NOTES.md U31): shown_by, hidden_by, stages read; a hidden planet not drawn.
+static void TestRuntime() {
+    Globe::Settings s;
+    std::vector<Globe::Problem> pr;
+    Globe::ParseFile("globe = { space = { x = 0 y = 4352 width = 5632 height = 2048 }\n"
+                     " planet = { name = A x = 0 y = 0 width = 5632 height = 2048 orbit = { x = 1000 y = 5000 radius = 200 } }\n"
+                     " planet = { name = B x = 0 y = 2304 width = 5632 height = 2048 orbit = { x = 3000 y = 5000 radius = 200 }\n"
+                     "  shown_by = b_built hidden_by = b_gone\n"
+                     "  stages = { flag = b_stage 1 = { image = \"gfx/x/skeleton.png\" enter = no } 2 = \"gfx/x/done.png\" 3 = { } }\n"
+                     " }\n"
+                     " planet = { name = C stages = { 1 = { } } }\n}",
+                     "t", &s, &pr);
+    const Globe::PlanetSettings& b = s.planets[1];
+    Check(b.shownBy == "b_built" && b.hiddenBy == "b_gone" && b.stageFlag == "b_stage" && b.stages.size() == 3, "runtime keys read");
+    Check(b.stages[0].value == 1 && !b.stages[0].enter && b.stages[0].image == "gfx/x/skeleton.png" && b.stages[1].image == "gfx/x/done.png" &&
+              b.stages[1].enter && b.stages[2].image.empty(),
+          "stages: a block, a bare image path, an empty block");
+    Check(pr.size() == 1, "stages without a flag reported");
+    s.planets.pop_back();
+    std::vector<Globe::Planet> pl = Globe::ResolvePlanets(s, 5632, 6400, nullptr);
+    Globe::View v;
+    v.current = 0, v.t = 1, v.space = true, v.lookX = 2000, v.lookZ = 5000;
+    Globe::Params p;
+    Check(Globe::MakeParams(s, pl, 5632, v, &p) && p.kind(0) == 1.0f && p.kind(1) == 1.0f, "space: both planets drawn");
+    pl[1].hidden = true;
+    Check(Globe::MakeParams(s, pl, 5632, v, &p) && p.kind(1) == 0.0f && p.kind(0) == 1.0f, "space: a hidden planet not drawn (no hole)");
+    pl[1].hidden = false, pl[1].imageInSpace = true, pl[1].image = true;
+    Check(Globe::MakeParams(s, pl, 5632, v, &p) && p.kind(1) == 2.0f, "space: a stage's image drawn as the image");
+}
+
 int main(int argc, char** argv) {
     TestMaths();
     TestSettings();
     TestPlanets();
+    TestRuntime();
     TestPatch();
     if (argc >= 2) TestRealFiles(argv[1]);
     if (argc >= 3) TestCompile(argv[2]);
