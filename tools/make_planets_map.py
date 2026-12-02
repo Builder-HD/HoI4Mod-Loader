@@ -776,6 +776,30 @@ def write_space_domain(out, loc):
     ])
 
 
+def write_stage_test_image(path):
+    """A test picture for a planet's stage: a half-built station (a lattice of girders, half plated),
+    transparent around it."""
+    import space_mod
+    Image = space_mod.Image
+    from PIL import ImageDraw
+    n = 512
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    c, r = n / 2, n / 2 - 8
+    d.pieslice([c - r, c - r, c + r, c + r], 200, 340, fill=(120, 124, 130, 255))          # the plated part
+    d.ellipse([c - r, c - r, c + r, c + r], outline=(150, 154, 160, 255), width=6)         # the frame
+    for k in range(1, 8):                                                                  # latitude rings
+        y = c - r + 2 * r * k / 8
+        half = (r * r - (y - c) ** 2) ** 0.5
+        d.line([c - half, y, c + half, y], fill=(110, 114, 120, 255), width=3)
+    for k in range(1, 8):                                                                  # meridians
+        w = r * abs(k - 4) / 4
+        d.ellipse([c - w, c - r, c + w, c + r], outline=(110, 114, 120, 255), width=3)
+    d.ellipse([c + r * 0.25, c - r * 0.55, c + r * 0.65, c - r * 0.15], outline=(170, 174, 180, 255), width=5)  # the dish
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    img.save(path)
+
+
 def write_space_tests(out, loc, tags):
     """Test decisions (any country, always): create a spaceship and a regular destroyer, as a dockyard
     would deliver them (ship_domains puts the spaceship at a spaceport dock, the destroyer at a naval
@@ -798,6 +822,14 @@ def write_space_tests(out, loc, tags):
               "has_character_flag = space_admiral } } set_character_flag = space_admiral }",
               "Test: a space admiral", "Hires an admiral and makes one of your admirals without the mark a space admiral "
               "(the hidden character flag space_admiral): only space fleets take it, and space fleets take only space admirals."),
+             ("hl_test_planet_hide", "if = { limit = { has_global_flag = hl_test_planet_hidden } clr_global_flag = hl_test_planet_hidden } "
+              "else = { set_global_flag = hl_test_planet_hidden }",
+              "Test: hide or show the last planet", "Sets or clears the global flag hl_test_planet_hidden: the last planet "
+              "(hidden_by) disappears from the space map, or comes back."),
+             ("hl_test_planet_stage", "if = { limit = { has_global_flag = hl_test_planet_stage } clr_global_flag = hl_test_planet_stage } "
+              "else = { set_global_flag = { flag = hl_test_planet_stage value = 1 } }",
+              "Test: the last planet under construction", "Sets or clears the global flag hl_test_planet_stage (value 1): the last "
+              "planet's stage 1 is a picture of a half-built station, which can't be entered."),
              ("hl_test_air_wings", "if = { limit = { tag = %s } load_oob = \"%s_air_test\" } "
               "add_equipment_to_stockpile = { type = space_fighter_airframe_1 amount = 40 variant_name = \"Space Fighter\" } "
               "add_equipment_to_stockpile = { type = cv_small_plane_airframe_1 amount = 40 variant_name = \"Test Carrier Fighter\" }"
@@ -1444,8 +1476,15 @@ def main():
             half = max(space["ws"] / space["nx"], space["hs"] / space["ny"]) * n5 / 2.0  # half the hole's side
             radius = int(half * 1.4142136) + 4
             orbit = "\t\torbit = { x = %.0f y = %.0f radius = %d }\n" % (cx, cz, radius)
+        runtime = ""
+        if space and k == copies - 1 and copies > 1:
+            # The last planet tests the globe's runtime keys (NOTES.md U31): hidden while a global flag is
+            # set, and a stage drawn as a picture that can't be entered (the "Space tests" decisions).
+            runtime = ("\t\thidden_by = hl_test_planet_hidden\n\t\tstages = {\n\t\t\tflag = hl_test_planet_stage\n"
+                       "\t\t\t1 = { image = \"gfx/hoi4_loader_planets_test/stage_test.png\" enter = no }\n\t\t}\n")
+            write_stage_test_image(os.path.join(out, "gfx", "hoi4_loader_planets_test", "stage_test.png"))
         planets.append("\tplanet = {\n\t\tname = PLANET_EARTH_%s\n\t\tx = 0  y = %d  width = %d  height = %d\n"
-                       "\t\toverview = { x = %.2f y = 0 size = 1 }\n%s\t}\n" % (letter, zoff(k), map_w, map_h, ox, orbit))
+                       "\t\toverview = { x = %.2f y = 0 size = 1 }\n%s%s\t}\n" % (letter, zoff(k), map_w, map_h, ox, orbit, runtime))
     # The camera may go higher, for the overview (hoi4_loader's camera_range raises the far plane with it).
     write_text(os.path.join(out, "common", "defines", "zz_hoi4_loader_planets.lua"),
                "-- hoi4_loader planets test: a higher camera for the overview of the planets."+"\n"
