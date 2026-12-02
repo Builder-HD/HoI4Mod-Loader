@@ -10323,3 +10323,32 @@ In game (1.20.1, planets test): Earth B hidden by the test decision: gone from t
 icon is left at its orbit: the mod's to remove); its stage 1: the half-built station picture on its
 disc, zooming in over it stays in space; the stage cleared: Earth B as before, zooming in goes onto it.
 Unit test 111/111 (6 new), smoke passed.
+
+### U31.7: step 2 built: the Death Star on the map (2026-12-02)
+
+tools/make_planets_map.py (`--no-death-star` leaves it out): a band above the space band, `gap` rows
+of lake tiles, then 512 rows: the Death Star's rectangle (1024 x 512, x 0) of 8 x 4 provinces of 128
+(land, urban, the space continent) and lake tiles beside it (in the gap region). Its 4 states by rows
+of cells (Thermal Exhaust Sector, Southern Trench, Northern Trench, Superlaser Array with the victory
+point Superlaser Command, 25), megalopolis, 250000 manpower, infrastructure 5, local supplies 50,
+flag hl_death_star, owner and core DST (a placeholder country "Death Star": no units, not in the
+bookmark). A strategic region of its own (space weather). Its hole in the space band (size 3) is the
+last of plan_space's: its 8 border cells hangar docks (owner DST, flag hl_death_star_dock, not
+hl_port: the spaceport script leaves them alone), its orbit region SPACE_ORBIT_DST; a hyperlane from
+Earth B's hole reaches it. The look: heightmap 104 (sea 95) with 32-pixel grooves, the equatorial
+trench (99) and the superlaser dish (a bowl at x 640, z 380, radius 48, with a rim); terrain.bmp 13
+(urban: its city meshes make it a station-city); rivers 255; the colour map (uncompressed BGRA, half
+size) grey panels, dark grooves and trench (its lights in the emissive alpha), a light dish. Building
+positions per state (no naval ones), unit stacks per province, a weather position. Globe: planet
+PLANET_DEATH_STAR (north 90, south -90, no ice), its orbit, `shown_by = hl_death_star_project`, stage
+1 its frame picture (closed); stage 2 (no stage block) its map, open. The test decision "the Death
+Star's next stage" cycles hidden -> frame -> finished -> hidden. Earth B keeps only hidden_by.
+
+In game (1.20.1): map 5632 x 7424 (large_map: 160 MB scratch buffer), no map errors; hidden at start;
+frame in its orbit beside Earth A and B; finished: a grey plated sphere with its trench, zooming in goes
+onto it ("An Urban province in Thermal Exhaust Sector, owner Death Star"); hidden with the camera on
+it: the camera to the space map. Found and fixed: GoToSpace from close up landed south of the orbit
+(the game eases the camera's tilt while raising it): the look-at is kept on the orbit for 500 ms.
+
+Left: the docks' icon at a hidden planet's orbit; 4 "failed to generate a portrait" lines for the
+placeholder country (special projects' scientists); the frame picture is a placeholder.
