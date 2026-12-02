@@ -164,6 +164,8 @@ std::vector<float> g_lastLook;         // per planet x, z
 float g_focus[2] = {0, 0};             // the overview layout point under the camera
 bool g_othersVisible = false;          // in the overview, another planet is on screen
 bool g_space = false;                  // over the space map (NOTES.md Part U)
+int g_recentre = -1;                   // GoToSpace: the planet whose orbit the look-at is kept on, a while
+ULONGLONG g_recentreUntil = 0;
 std::atomic<bool> g_wantSpace{false};  // RequestSpaceView
 bool g_discsInView = true;             // over space: a planet's disc is in the game's view area
 float g_aspect = 16.0f / 9.0f;         // the view's, last frame
@@ -464,6 +466,9 @@ void GoToSpace(void* cam) {
     float over = g_settings.spaceHeight * scale + c.orbitR;
     Engine::GlobeShiftCamera(cam, c.orbitX - lx, c.orbitZ - lz);
     Engine::GlobeSetCameraHeight(cam, over);
+    // The game raises the camera over the next frames and eases its tilt (steep when zoomed in close),
+    // which moves the point it looks at: for half a second the look-at is kept on the orbit (SpaceFrame).
+    g_recentre = j, g_recentreUntil = GetTickCount64() + 500;
     g_space = true;
     g_t = 1.0f, g_p = 0.0f, g_othersVisible = false;
     g_prevHeight = over;
@@ -524,6 +529,13 @@ bool SpaceFrame(void* cam, bool wanted, float* plx, float* plz, float* pheight) 
     if (lz < s.spaceY) dz = s.spaceY - lz;
     else if (lz > s.spaceY + s.spaceH) dz = s.spaceY + s.spaceH - lz;
     if (dx != 0.0f || dz != 0.0f) Engine::GlobeShiftCamera(cam, dx, dz), lx += dx, lz += dz;
+    if (g_recentre >= 0 && g_recentre < (int)g_planets.size() && GetTickCount64() < g_recentreUntil) {
+        const Globe::Planet& rc = g_planets[(size_t)g_recentre];
+        Engine::GlobeShiftCamera(cam, rc.orbitX - lx, rc.orbitZ - lz);
+        lx = rc.orbitX, lz = rc.orbitZ;
+    } else {
+        g_recentre = -1;
+    }
     bool hovered = GetTickCount64() - g_hoverTick < 500;
     // Only zooming in goes into a planet (not moving over its disc low down, to look at the ships by it).
     bool zoomingIn = height < g_prevHeight - 0.5f;
