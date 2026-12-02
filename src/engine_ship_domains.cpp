@@ -785,6 +785,7 @@ FlagLookup_t g_flagLookup = nullptr;
 uint32_t g_characterFlags = 0;  // a character -> its CScriptFlags
 uint32_t g_leaderCharacter = 0; // an admiral (CNavyLeader) -> its character's handle
 ScopeCharacter_t g_scopeCharacter = nullptr;  // a scope's character (its handle at +0x50)
+uint8_t* g_scopeSetLeader = nullptr;          // every_navy_leader's scope setter (scope, leader, true)
 void** g_vtNavyLeader = nullptr;
 void** g_vtCharacter = nullptr;
 int g_leaderDomains = 0;        // domains with a leader flag (so a leader without one is the navy's)
@@ -1052,19 +1053,21 @@ uint8_t* __fastcall HookMakeLeader(void* a, void* b, void* c, void* d) {
     return r;
 }
 
-void FlagAdmiralSafe(uint8_t* leader, int domain) {
+bool FlagAdmiralSafe(uint8_t* leader, int domain) {
     __try {
         uint8_t* character = LeaderCharacter(leader);
         int token = g_hooks.leaderFlag(domain);
         if (!character || token <= 0) {
             Layout("a promoted captain is not an admiral with a character");
-            return;
+            return false;
         }
         ((SetFlag_t)pFlagSet)(character + g_characterFlags, token, 1, 0);
         Log("ship_domains: a captain promoted from a ship of domain %d is its admiral", domain);
+        return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_off = true;
         Log("ERROR: ship_domains: fault while marking a promoted admiral; ship domains are off for this session");
+        return false;
     }
 }
 
@@ -1090,7 +1093,7 @@ void __fastcall HookUpgrade(uint8_t* cmd) {
     uint8_t* made = t_made;
     t_upgrading = false;
     t_made = nullptr;
-    if (made && domain) FlagAdmiralSafe(made, domain);
+    if (made && domain && FlagAdmiralSafe(made, domain) && g_hooks.admiralJoined) g_hooks.admiralJoined(made, domain);
 }
 
 // The set-fleet-leader command (fleet +0x30, the admiral +0x28): refused as the setter would.
@@ -1915,6 +1918,8 @@ void ResolveShipDomains() {
 
 bool HaveShipDomains() { return g_deploy != nullptr; }
 
+void* NavyLeaderScopeSetter() { return g_scopeSetLeader; }
+
 void SetMapModeDomain(int domain) { g_mapModeDomain.store(domain); }
 void SelectTheaterForMapMode() {
     if (!g_off && g_uiGlobal && g_theaterSelect && g_theaterFleets && g_hooks.archetypeDomain) SelectTheaterForMapModeSafe();
@@ -2084,6 +2089,7 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
             g_characterFlags = Rd<uint32_t>(get, 3);
             g_flagLookup = (FlagLookup_t)look;
             g_scopeCharacter = (ScopeCharacter_t)sc;
+            g_scopeSetLeader = setter;
             // Promoting a captain in a domain's map mode (optional).
             void** vu = FindVtableByRtti(".?AVCUpgradeShipCaptainCommand@@", &vn);
             uint8_t* ue = vu && vn > kUpgradeExecuteSlot ? (uint8_t*)vu[kUpgradeExecuteSlot] : nullptr;

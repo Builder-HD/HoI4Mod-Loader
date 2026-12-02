@@ -855,9 +855,37 @@ bool FireListRaw(void* db, void* list, int rootTag, int fromTag, int fromState, 
         return false;
     }
 }
+// ROOT = a unit leader, put into the scope by the game's own setter (setLeader(scope, leader, true),
+// e.g. every_navy_leader's). No C++ objects, so SEH contains a fault.
+using ScopeSetLeader_t = void(__fastcall*)(void* scope, void* leader, bool);
+bool FireLeaderListRaw(void* db, void* list, void* setLeader, void* leader, DWORD* code) {
+    alignas(16) uint8_t root[kEventScopeBuffer];
+    __try {
+        uint32_t seed = g_syncedRandom("hoi4_loader engine on_action", 1);
+        g_scopeCtor(root, (int)(seed & 0x7fffffff));
+        ((ScopeSetLeader_t)setLeader)(root, leader, true);
+        g_onActionFire(db, list, root, false);
+        g_scopeDtor(root);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *code = GetExceptionCode();
+        return false;
+    }
+}
 }  // namespace
 
 bool HaveStateScopes() { return g_scopeSetState != nullptr; }
+
+bool FireOnActionListLeader(void* list, void* setLeader, void* leader) {
+    void* db = g_ppOnActionDb ? *g_ppOnActionDb : nullptr;
+    if (!HaveOnActions() || !db || !list || !setLeader || !leader) return false;
+    DWORD code = 0;
+    if (!FireLeaderListRaw(db, list, setLeader, leader, &code)) {
+        Log("ERROR: firing an on_action for a unit leader crashed (exception 0x%08lX)", code);
+        return false;
+    }
+    return true;
+}
 
 void* OnActionListByName(const char* name) {
     void* db = g_ppOnActionDb ? *g_ppOnActionDb : nullptr;

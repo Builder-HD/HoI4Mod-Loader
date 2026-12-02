@@ -2525,6 +2525,13 @@ space = {
   of the ship's domain (by its hull's archetype; a ship of no domain: a plain admiral). Log: `an
   admiral on a fleet of another domain refused`, `a captain promoted from a ship of domain N is its
   admiral`.
+- **`on_domain_admiral`:** an on_action fired right after the loader makes an admiral a domain's (a
+  promoted captain): ROOT = the admiral (unit leader scope), no FROM. The game rolls a new admiral's
+  personality before that, from every trait it is `allowed`; a mod whose domain has traits of its own
+  (`allowed = { has_character_flag = <the domain's flag> }`, vanilla's navy traits with the opposite)
+  swaps it here, e.g. `remove_unit_leader_trait` the navy's, `add_unit_leader_trait` one of its own.
+  The trait tree shows a leader only the traits it is allowed, so a domain's tree can share the
+  navy's rows.
 - **Officer Corps rosters of its own:** `officer_corps = { admirals = <button> captains = <button> }`
   names two buttons the mod adds to `countryofficercorpview.gui` (e.g. copies of Navy Command's
   `commander_roster_navy` and `commander_roster_ship` in a section of its own, other names). A click on

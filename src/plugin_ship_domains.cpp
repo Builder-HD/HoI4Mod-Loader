@@ -22,6 +22,7 @@
 //           naval_look = hl_space_naval_button         # optional: a buttonType over the naval button, its
 //                                                      # unselected look, shown while it is on
 //       }
+//       # on_domain_admiral (common/on_actions): ROOT = an admiral the loader made the domain's (U30)
 //       officer_corps = {                              # optional: its own Officer Corps roster buttons (U29)
 //           admirals = commander_roster_space          # buttons in countryofficercorpview.gui: its admirals
 //           captains = commander_roster_space_ship     # and its ships' captains; Navy Command's list the rest
@@ -160,6 +161,16 @@ int LeaderFlag(int domain) {
     return t > 0 ? t : -1;
 }
 
+// on_domain_admiral (ROOT = the admiral): fired when a navy leader becomes a domain's admiral through the
+// loader (a promoted captain), after its character got the domain's flag. Looked up before each game.
+void* g_onDomainAdmiral = nullptr;
+
+void AdmiralJoined(void* leader, int domain) {
+    if (!g_onDomainAdmiral) return;
+    if (!Engine::FireOnActionListLeader(g_onDomainAdmiral, Engine::NavyLeaderScopeSetter(), leader))
+        Log("%s: on_domain_admiral could not be fired for an admiral of %s", kFeature, DomainName(domain));
+}
+
 // A domain's own Officer Corps roster button (which 0 admirals, 1 captains), null for none.
 const char* RosterButton(int domain, int which) {
     if (domain < 1 || (size_t)domain > g_domains.size()) return nullptr;
@@ -280,6 +291,7 @@ void LoadDefinitions() {
 void ResolveBeforeEntry() {
     g_ready.store(false, std::memory_order_release);
     g_logged = 0;
+    g_onDomainAdmiral = Engine::NavyLeaderScopeSetter() ? Engine::OnActionListByName("on_domain_admiral") : nullptr;
     g_archetypes.clear();
     for (Domain& d : g_domains)
         if (!d.leaderFlag.empty()) d.leaderToken = Engine::Intern(d.leaderFlag.c_str());
@@ -481,7 +493,7 @@ bool ShipDomainsInit() {
         return false;
     }
     g_waterKeys.assign(g_domains.size(), {});
-    if (!Engine::HookShipDomains({&ArchetypeDomain, &ProvinceDomain, &Delivered, &Refused, &DomainProvinces, &RegionDomain, &WaterKey, &ArchetypeAt, &LeaderFlag, &RosterButton})) {
+    if (!Engine::HookShipDomains({&ArchetypeDomain, &ProvinceDomain, &Delivered, &Refused, &DomainProvinces, &RegionDomain, &WaterKey, &ArchetypeAt, &LeaderFlag, &RosterButton, &AdmiralJoined})) {
         Log("%s: hooks could not be queued", kFeature);
         return false;
     }

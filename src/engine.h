@@ -351,7 +351,12 @@ struct ShipDomainHooks {
     // admirals', 1 its ships' captains'; null for none (its admirals and ships stay in Navy Command's
     // lists). Main thread. Optional.
     const char* (*rosterButton)(int domain, int which);
+    // A navy leader became a domain's admiral through the loader (a promoted captain), right after
+    // its character got the domain's flag. Game thread (the command). Optional.
+    void (*admiralJoined)(void* leader, int domain);
 };
+// The game's scope setter for a navy leader (every_navy_leader's), null if unresolved.
+void* NavyLeaderScopeSetter();
 const void* RegionDominanceObject(int regionId);  // the region's CNavalRegionDominance, null if unresolved
 bool HookShipDomains(const ShipDomainHooks& hooks);
 // The domain whose map mode is on (0: none; the naval mode then shows domain 0). Main thread.
@@ -977,6 +982,9 @@ bool HaveStateScopes();  // FROM can be a state
 // Fires a list as the engine does: ROOT = rootTag's country; FROM = fromTag's country, else the
 // state fromState, else none. Main thread, serial code. False (logged) on failure.
 bool FireOnActionList(void* list, int rootTag, int fromTag, int fromState);
+// Fires a list with ROOT = a unit leader, put into the scope by `setLeader(scope, leader, true)` (a
+// scope setter of the game's, e.g. NavyLeaderScopeSetter()). Main thread or the game's serial code.
+bool FireOnActionListLeader(void* list, void* setLeader, void* leader);
 
 // --- Engine events (engine_on_actions; engine_events.cpp, NOTES.md Part Q) ---------------------
 enum class EngineEventKind : int {

@@ -6,6 +6,12 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **`ship_domains`: `on_domain_admiral`** (NOTES.md U30). An on_action fired with the new admiral as
+  ROOT (unit leader scope) right after the loader makes a promoted captain a domain's admiral, so a
+  mod can swap the navy personality the game rolled for one of the domain's own. No new signature:
+  every_navy_leader's scope setter (U27) puts the admiral into the scope. The planets test: the
+  Fleet Admirals' own trait tree (7 earned roots, 18 assignable traits), 3 space terrain traits and
+  8 personalities; vanilla's navy traits for navy admirals only.
 - **`ship_domains`: Officer Corps rosters by domain** (NOTES.md U29). A domain may name two buttons of
   its own (`officer_corps = { admirals = ... captains = ... }`): they open the game's admiral and
   captain windows for the domain's admirals and ships only, Navy Command's for the rest. A ship's
