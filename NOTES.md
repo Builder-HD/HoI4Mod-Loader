@@ -10030,3 +10030,48 @@ Command", four perks, cost in navy experience, the tooltip with each hull's bonu
 slot replaces it; Deep Space Patrols and Orbital Gunnery picked (navy experience 100 -> 30): their
 icons in front of the slots' emblems, the stats row Speed 10%, Attack 5%, Range 15%, Detection 5%.
 No error.log or loader.log errors. Not tested yet: a loaded save (the builder's second run).
+
+## U29: admirals and captains by domain in the Officer Corps (plan, 2026-12-02)
+
+Owner: Navy Command's "Admirals" and "Captains" list every admiral and every ship, space ones too.
+Space Command gets the two buttons of its own (its admirals; its ships with their captains), Navy
+Command's list only the navy's. Promoting a spaceship's captain makes a space admiral (a Star Wars
+canon name for it, if there is a good one), a navy captain an admiral.
+
+### U29.1: what the game does (1.20.1, first look)
+
+- The Officer Corps setup (FUN_14179a5d0) finds `commander_roster_navy` by name (FUN_142335dd0,
+  stored at the window +0x1d88) and gives it a click listener (the window +0xc80);
+  `commander_roster_ship` gets a bound callback (a lambda, stored at +0x1da0); the badge
+  `commander_roster_ship_badge` (+0x2388) counts promotable captains. The windows they open are
+  sub-windows the window makes on demand (+0x2478 .. +0x2498).
+- U27: admirals of a domain are characters with the domain's flag (`leader_flag`); the fleet commander
+  picker already lists only a fleet's domain's admirals. U27.7: a promoted captain (the upgrade
+  command's ship) becomes a domain's admiral while that domain's map mode is on.
+
+### U29.2: proposed (general: any ship domain, nothing space-specific in the loader)
+
+1. **Promotion by the ship's domain** (replaces U27.7's map-mode rule): the upgrade command's ship ->
+   its domain (by its hull archetype, as ship_domains already does) -> the new admiral gets the
+   domain's flag; a ship of no domain -> a plain admiral. Small change, existing hooks.
+2. **Buttons of a domain:** the domain's definition names its two buttons, e.g.
+   `officer_corps = { admirals = commander_roster_space captains = commander_roster_space_ship }`;
+   the loader gives them the game's own handlers (the same windows) with the domain remembered.
+3. **The lists filtered:** while opened from a domain's button, the admiral roster lists only that
+   domain's admirals and the captain list only that domain's ships; opened from Navy Command's, only
+   admirals and ships of no domain. The badge counts by domain too. Research first: how the two
+   windows build their lists (the hook point is where an entry is added, as the fleet commander
+   picker's filter, U27).
+4. **Mod side (the planets test / the owner's mod):** the two buttons in Space Command (vanilla's,
+   renamed, their texts and tooltips), the domain's `officer_corps` line.
+
+Fail safe throughout: unknown shapes -> the buttons do nothing (logged), the lists stay the game's.
+Checked on the four builds; the owner tests. Branch `feature/space-rosters` from `feature/spirit-views`.
+
+### U29.3: questions for the owner
+
+- The name for a space admiral. Star Wars canon ranks of the navies (Republic and Imperial):
+  Commodore (right above Captain), Rear/Vice Admiral, Admiral, Fleet Admiral, High Admiral, Grand
+  Admiral. The navy keeps "Admiral"; for space, e.g. "Fleet Admiral" (commands a fleet) or "Commodore"
+  (a promoted captain). It names the button, the list's title and the tooltips (localisation; the
+  game's leader windows show no rank before a name).
