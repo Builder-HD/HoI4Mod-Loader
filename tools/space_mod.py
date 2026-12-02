@@ -219,6 +219,13 @@ def write_space_officer_corps(out, game, loc, write_text, write_bytes, read_text
         ' COMMANDER_ROSTER_SPACE_SHIP_TOOLTIP_DELAYED:0 "Captains are the ones in charge of your starships. They can be promoted to Fleet Admirals."',
     ])
     write_space_stats(out, game, loc, write_text, write_bytes, row)
+    # The Fleet Admirals' traits (tools/space_traits.py; NOTES.md U30).
+    import space_traits
+    try:
+        space_traits.write_space_admiral_traits(out, game, loc, write_text, write_bytes, read_text,
+                                                lambda src: dds_rgba(purple(Image.open(src))))
+    except ValueError as e:
+        raise SpaceModError("the Fleet Admiral traits: %s" % e)
     write_space_spirits(out, game, loc, write_text, write_bytes)
 
 
