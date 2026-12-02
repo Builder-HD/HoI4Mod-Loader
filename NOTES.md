@@ -10170,3 +10170,41 @@ To test first in game: does the trait tree hide traits a leader is not `allowed`
 can reuse the navy's rows), or show them locked (then the space tree needs rows of its own)?
 
 Branch `feature/space-admiral-traits` from `feature/space-rosters`.
+
+### U30.3: built (2026-12-02)
+
+Owner: yes, the loader on_action for the personality.
+
+**The space mod (tools/space_traits.py, called from space_mod.py).** The generator writes vanilla's
+00_traits.txt with `allowed = { NOT = { has_character_flag = space_admiral } }` on its 51 navy traits
+(added to an existing `allowed`), and the Fleet Admirals' traits (`allowed = { has_character_flag =
+space_admiral }`): 7 earned roots (Line of Battle: capital ships; Screen Commander: escorts; Carrier
+Group Commander: carriers' wings; Hit-and-Fade Raider: attacking; Holotable Tactician: winning;
+Long-Range Sensors: spotting; Damage Control Drills: defending), 18 assignable traits under them
+(Turbolaser Gunnery / Deflector Discipline exclusive, then Full Broadside / Divert Power to Shields!;
+Star Destroyer Wedge; Corvette Wolfpack; Point-Defense Master, Picket Line; Hangar Bay Chief, then
+Starfighter Screen / Bomber Run exclusive; Hyperspace Ambush / Running Dark exclusive; Hammerhead
+Maneuver (all parents: Hyperspace Ambush and Corvette Wolfpack); Microjump Maneuvers / Tractor Beam
+Lock exclusive, Master of the Holotable; Probe Droid Network), 3 terrain traits (Deep Space Navigator,
+Asteroid Field Ace, Hyperlane Runner: the space terrains' attack, movement, defence) and 8
+personalities (By the Book, Reckless, Overcautious, Drops Out Too Close, Code of Honour, Rules Through
+Fear, Calm Under Fire, Former Fighter Jockey; some speed up a root's XP). Effects with vanilla's navy
+leader modifiers (the admiral's fleet is a space fleet). Each trait its own sprite GFX_trait_<key>
+(a purple vanilla icon). on_domain_admiral: the navy personalities removed, one space personality added.
+
+**The loader.** The unit leader on_actions (on_unit_leader_created, FUN_14070cc..: the scope
+constructor, FUN_140583e50(scope, leader, true), FROM the country linked at +0x20). That setter is
+every_navy_leader's (its thunk `mov rcx, r8; mov r8b, 1; jmp`, U27), already resolved and checked:
+FireOnActionListLeader fires a list with it, the ship_domains hook `admiralJoined` after the loader
+marks a promoted captain, the plugin fires `on_domain_admiral` (looked up before each game). No new
+signature; smoke passed.
+
+In game (1.20.1, Earth A): Captain Victor Vogel promoted from a spaceship: Fleet Admiral with Rules
+Through Fear (the navy personality swapped); Leader Details shows only the space tree (the earned
+roots, the exclusive pairs, Hammerhead Maneuver joined to both parents) and the space terrain traits.
+The test destroyer's Captain Adam Keller promoted: an admiral with navy personalities (Career Officer,
+Craven) and only vanilla's navy tree. A trait a leader is not `allowed` is hidden from the tree: both
+trees share the rows.
+
+Later: Base Delta Zero, Planet-Killer Overseer, Death Squadron Flagship, Gravity Well Tactics, faction
+personalities and the upgraded traits (they need factions, techs or eras); "Admiral" wording (U29.4).
