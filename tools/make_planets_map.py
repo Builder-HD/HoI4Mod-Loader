@@ -165,7 +165,7 @@ def stack_rows(rows, copies, gap_rows, gap_row, transforms=None, extra_rows=0):
     return out
 
 
-def stack_plain_bmp(src, dst, copies, gap_map_rows, map_h, extra_map_rows=0):
+def stack_plain_bmp(src, dst, copies, gap_map_rows, map_h, extra_map_rows=0, paint=None):
     """A map-sized 8- or 24-bit bitmap (any resolution): the copies with a gap of the edges' most
     common value (8-bit) or pixel (24-bit)."""
     bmp = read_bmp(src)
@@ -187,11 +187,14 @@ def stack_plain_bmp(src, dst, copies, gap_map_rows, map_h, extra_map_rows=0):
     extra = round(extra_map_rows * scale)
     if abs(extra - extra_map_rows * scale) > 1e-6:
         fail("%s: the space band is not a whole number of rows at %d high" % (src, bmp["h"]))
-    write_bmp(dst, bmp, stack_rows(bmp["rows"], copies, gap, gap_row, extra_rows=extra))
+    out_rows = stack_rows(bmp["rows"], copies, gap, gap_row, extra_rows=extra)
+    if paint:
+        paint(out_rows, bmp["w"], scale, gap_row)
+    write_bmp(dst, bmp, out_rows)
     return bmp["w"], bmp["h"]
 
 
-def stack_dds(src, dst, copies, gap_map_rows, map_h, extra_map_rows=0):
+def stack_dds(src, dst, copies, gap_map_rows, map_h, extra_map_rows=0, paint=None):
     """A map-sized DDS: uncompressed 32-bit or DXT1/DXT5, its mip levels stacked as long as every part
     is a whole number of block rows (the rest of the chain is dropped). Rows are top-down (north
     first): the space band's rows go first; the copies are identical, so their order does not matter."""
@@ -235,6 +238,10 @@ def stack_dds(src, dst, copies, gap_map_rows, map_h, extra_map_rows=0):
         out_levels.append(b"".join([rows[0]] * (int(extra) // block) + stack_rows(rows, copies, gap_blocks, rows[0])))
     if not out_levels:
         fail("%s: the gap does not fit its blocks" % src)
+    if paint and block == 1:
+        top = bytearray(out_levels[0])
+        paint(top, levels[0][2] * bsize, h / map_h)
+        out_levels[0] = bytes(top)
     new_h = h * copies + int(gap0) * (copies - 1) + int(extra0)
     struct.pack_into("<I", head, 12, new_h)
     if block == 4:
@@ -366,6 +373,112 @@ def space_definitions(sp, continent):
         lines.append("%d;%d;%d;%d;lake;false;lakes;0" % (pid, r, g, b))
     lines.sort(key=lambda l: int(l.split(";")[0]))
     return lines
+
+
+# --- The Death Star (NOTES.md U31): a small planet of its own, above the space band ------------------------
+
+DS_TAG = "DST"           # its placeholder owner until it is handed over (never plays)
+DS_W, DS_H = 1024, 512   # its rectangle: x 0..DS_W of a band DS_H high (the rest of the band lakes)
+DS_CELL = 128            # its provinces: DS_W / DS_CELL x DS_H / DS_CELL cells
+DS_HOLE = 3              # its hole in the space band (its 8 border cells its hangar docks)
+# Its states, by rows of cells from the south: name and the rows.
+DS_STATES = (("Thermal Exhaust Sector", (0,)), ("Southern Trench", (1,)), ("Northern Trench", (2,)), ("Superlaser Array", (3,)))
+DS_HEIGHT, DS_DISH = 104, (640, 380, 48)  # its height (above the sea, 95), its dish (x, z, radius)
+
+
+def plan_death_star(map_w, next_id, free_colour, gap):
+    """The Death Star's band: `gap` rows of lake tiles, then DS_H rows: its provinces (x < DS_W) and lake
+    tiles. Provinces bottom-up, ids from next_id."""
+    lakes, provs = [], []
+    for col in range(map_w // 256):                       # the gap below it
+        lakes.append({"id": next_id, "rgb": free_colour(next_id * 7919), "row": -1, "col": col})
+        next_id += 1
+    for row in range(DS_H // 256):                        # beside it
+        for col in range(DS_W // 256, map_w // 256):
+            lakes.append({"id": next_id, "rgb": free_colour(next_id * 7919), "row": row, "col": col})
+            next_id += 1
+    for cy in range(DS_H // DS_CELL):
+        for cx in range(DS_W // DS_CELL):
+            provs.append({"id": next_id, "rgb": free_colour(next_id * 7919), "cell": (cx, cy)})
+            next_id += 1
+    return {"next_id": next_id, "lakes": lakes, "provs": provs, "gap": gap}
+
+
+def death_star_rows(ds, map_w):
+    """provinces.bmp rows (bottom-up) of the Death Star's band: its gap, then its rows."""
+    def tile(rgb, n):
+        r, g, b = rgb
+        return bytes((b, g, r)) * n
+    gap_row = b"".join(tile(l["rgb"], 256) for l in ds["lakes"] if l["row"] == -1)
+    rows = [gap_row] * ds["gap"]
+    by_cell = {p["cell"]: p for p in ds["provs"]}
+    for z in range(DS_H):
+        cy = z // DS_CELL
+        row = b"".join(tile(by_cell[(cx, cy)]["rgb"], DS_CELL) for cx in range(DS_W // DS_CELL))
+        row += b"".join(tile(l["rgb"], 256) for l in ds["lakes"] if l["row"] == z // 256)
+        rows.append(row)
+    return rows
+
+
+def death_star_definitions(ds, continent):
+    lines = ["%d;%d;%d;%d;lake;false;lakes;0" % ((l["id"],) + l["rgb"]) for l in ds["lakes"]]
+    lines += ["%d;%d;%d;%d;land;false;urban;%d" % ((p["id"],) + p["rgb"] + (continent,)) for p in ds["provs"]]
+    return sorted(lines, key=lambda l: int(l.split(";")[0]))
+
+
+def death_star_texel(kind, x, z):
+    """The Death Star's look at its map point (x, z): grey plating in panels, the equatorial trench, the
+    superlaser dish. kind: height (0..255), colour (b, g, r, light)."""
+    import math
+    dx, dz, r = x - DS_DISH[0], z - DS_DISH[1], DS_DISH[2]
+    d = math.sqrt(dx * dx + dz * dz)
+    trench = abs(z - DS_H / 2.0) < 6
+    groove = x % 32 < 2 or z % 32 < 2
+    if kind == "height":
+        if d < r:
+            return int(DS_HEIGHT - 6 * (1 - (d / r) ** 2))
+        if d < r + 4:
+            return DS_HEIGHT + 2
+        return DS_HEIGHT - 5 if trench else DS_HEIGHT - 1 if groove else DS_HEIGHT
+    shade = 92 + ((x // 32 * 7 + z // 32 * 13) % 5) * 4         # each panel its own grey
+    light = 0
+    if d < r:
+        shade = 120 + int(20 * (d / r))
+    elif d < r + 4:
+        shade = 60
+    elif trench:
+        shade, light = 36, 255 if x % 12 < 2 else 0              # the trench, lit along it
+    elif groove:
+        shade = 66
+    elif (x * 31 + z * 17) % 97 == 0:
+        light = 255                                               # windows
+    return (shade + 4, shade + 2, shade, light)
+
+
+def paint_death_star_bmp(name, rows, w, scale, band_rows, gap_value):
+    """The Death Star's rows (the last band_rows of a bottom-up BMP) of heightmap, terrain and rivers."""
+    value = {"terrain": lambda x, z: 13, "rivers": lambda x, z: 255,
+             "heightmap": lambda x, z: death_star_texel("height", x, z)}.get(name)
+    if value is None:
+        return
+    n = len(rows)
+    xs = int(DS_W * scale)
+    for i in range(band_rows):
+        z = i / scale
+        row = bytearray(rows[n - band_rows + i])
+        row[:xs] = bytes(value(int(x / scale), int(z)) for x in range(xs))
+        rows[n - band_rows + i] = bytes(row)
+
+
+def paint_death_star_colormap(level, row_bytes, scale, band_rows):
+    """The colour map's (BGRA, top-down) Death Star rows: the first band_rows."""
+    xs = int(DS_W * scale)
+    for i in range(band_rows):
+        z = DS_H - 1 - i / scale          # top-down: the first row is the band's north
+        row = bytearray()
+        for x in range(xs):
+            row += bytes(death_star_texel("colour", int(x / scale), int(z)))
+        level[i * row_bytes:i * row_bytes + xs * 4] = row
 
 
 SPACE_WEATHER = """	weather={
@@ -614,7 +727,10 @@ def write_space_content(out, game, sp, tags, loc):
     for k, tag in enumerate(tags):
         loc.append(' SPACE_ORBIT_%s:0 "Orbit of Earth %s"' % (tag, chr(ord("A") + k)))
     for pt in sp["ports"]:
-        loc.append(' STATE_%d:0 "Spaceport Dock %d (Earth %s)"' % (pt["state"], pt["n"] + 1, chr(ord("A") + pt["k"])))
+        if pt["k"] < len(tags):
+            loc.append(' STATE_%d:0 "Spaceport Dock %d (Earth %s)"' % (pt["state"], pt["n"] + 1, chr(ord("A") + pt["k"])))
+        else:
+            loc.append(' STATE_%d:0 "Death Star Hangar %d"' % (pt["state"], pt["n"] + 1))
     loc.append(' space:0 "Space"')
 
 
@@ -826,10 +942,13 @@ def write_space_tests(out, loc, tags):
               "else = { set_global_flag = hl_test_planet_hidden }",
               "Test: hide or show the last planet", "Sets or clears the global flag hl_test_planet_hidden: the last planet "
               "(hidden_by) disappears from the space map, or comes back."),
-             ("hl_test_planet_stage", "if = { limit = { has_global_flag = hl_test_planet_stage } clr_global_flag = hl_test_planet_stage } "
-              "else = { set_global_flag = { flag = hl_test_planet_stage value = 1 } }",
-              "Test: the last planet under construction", "Sets or clears the global flag hl_test_planet_stage (value 1): the last "
-              "planet's stage 1 is a picture of a half-built station, which can't be entered."),
+             ("hl_test_death_star", "if = { limit = { NOT = { has_global_flag = hl_death_star_project } } "
+              "set_global_flag = hl_death_star_project set_global_flag = { flag = hl_death_star_stage value = 1 } } "
+              "else_if = { limit = { has_global_flag = { flag = hl_death_star_stage value = 1 } } "
+              "set_global_flag = { flag = hl_death_star_stage value = 2 } } "
+              "else = { clr_global_flag = hl_death_star_project clr_global_flag = hl_death_star_stage }",
+              "Test: the Death Star's next stage", "Hidden, then its frame (stage 1: shown, can't be entered), then finished "
+              "(stage 2: its own map, open), then hidden again (the global flags hl_death_star_project and hl_death_star_stage)."),
              ("hl_test_air_wings", "if = { limit = { tag = %s } load_oob = \"%s_air_test\" } "
               "add_equipment_to_stockpile = { type = space_fighter_airframe_1 amount = 40 variant_name = \"Space Fighter\" } "
               "add_equipment_to_stockpile = { type = cv_small_plane_airframe_1 amount = 40 variant_name = \"Test Carrier Fighter\" }"
@@ -921,6 +1040,7 @@ def main():
     ap.add_argument("--background", default="", help="an image (PNG, JPEG) shown behind the planets")
     ap.add_argument("--space-height", type=int, default=2048,
                     help="map rows of the space band (a multiple of 256; 0: no space)")
+    ap.add_argument("--no-death-star", action="store_true", help="no Death Star (NOTES.md U31) above the space band")
     ap.add_argument("--planet-sizes", default="",
                     help="each planet's size in space: its hole's side in cells of about 96 pixels, odd, 3 to 9, "
                          "in the order of --tags (default 5 each; a 3 has 8 docks, a 5 16, a 7 24)")
@@ -1019,9 +1139,15 @@ def main():
             lakes.append((next_id, free_colour(next_id * 7919), k, col))
             next_id += 1
     space = None
+    ds_on = bool(space_h) and not args.no_death_star
     if space_h:
-        space = plan_space(map_w, copies * (map_h + gap), space_h, sizes, next_id, free_colour)
+        # The Death Star's hole is the last (its ports k = copies).
+        space = plan_space(map_w, copies * (map_h + gap), space_h, sizes + ([DS_HOLE] if ds_on else []), next_id, free_colour)
         next_id = space["next_id"]
+    ds = None
+    if ds_on:
+        ds = plan_death_star(map_w, next_id, free_colour, gap)
+        next_id = ds["next_id"]
     rows = []
     for k in range(copies):
         if k:
@@ -1042,6 +1168,8 @@ def main():
                 row += bytes((bb, gg, rr)) * 256
             rows.append(bytes(row))
         rows.extend(space_rows(space, map_w))
+    if ds:
+        rows.extend(death_star_rows(ds, map_w))
     omap = os.path.join(out, "map")
     write_bmp(os.path.join(omap, "provinces.bmp"), prov, rows)
     total_h = len(rows)
@@ -1063,17 +1191,30 @@ def main():
     space_continent = len(re.findall(r"^\s*\w+\s*$", continents.split("{", 1)[1].split("}", 1)[0], re.M)) + 1
     if space:
         lines.extend(space_definitions(space, space_continent))
+    if ds:
+        lines.extend(death_star_definitions(ds, space_continent))
     write_text(os.path.join(omap, "definition.csv"), "\n".join(lines) + "\n")
     extra = (gap + space_h) if space_h else 0  # rows above the copies (the space band's gap and the band)
+    if ds:
+        extra += gap + DS_H                    # and the Death Star's
+
+    def bmp_painter(name):
+        if not ds:
+            return None
+        return lambda rows, w, scale, gap_row: paint_death_star_bmp(name, rows, w, scale, round(DS_H * scale), gap_row)
 
     for name in ("heightmap", "terrain", "rivers", "trees", "cities", "world_normal"):
-        stack_plain_bmp(os.path.join(vmap, name + ".bmp"), os.path.join(omap, name + ".bmp"), copies, gap, map_h, extra)
+        stack_plain_bmp(os.path.join(vmap, name + ".bmp"), os.path.join(omap, name + ".bmp"), copies, gap, map_h, extra,
+                        bmp_painter(name))
     for path in glob.glob(os.path.join(vmap, "terrain", "*.dds")):
         with open(path, "rb") as f:
             hdr = f.read(20)
         h, w = struct.unpack_from("<II", hdr, 12)
         if w * map_h == h * map_w and w >= map_w // 8:  # map-sized (same proportions as the map)
-            stack_dds(path, os.path.join(omap, "terrain", os.path.basename(path)), copies, gap, map_h, extra)
+            paint = None
+            if ds and os.path.basename(path).startswith("colormap_rgb_cityemissivemask"):
+                paint = lambda level, row_bytes, scale: paint_death_star_colormap(level, row_bytes, scale, round(DS_H * scale))
+            stack_dds(path, os.path.join(omap, "terrain", os.path.basename(path)), copies, gap, map_h, extra, paint)
             print("terrain/%s: %d x %d stacked" % (os.path.basename(path), w, h))
 
     zstep = map_h + gap
@@ -1140,14 +1281,36 @@ def main():
         for pt in space["ports"]:
             sid += 1
             pt["state"] = sid
-            tag = tags[pt["k"]]
+            tag = tags[pt["k"]] if pt["k"] < copies else DS_TAG
+            # The Death Star's hangar docks: not spaceport docks (the spaceport script leaves them alone).
+            flags = ("\t\tset_state_flag = hl_port\n\t\tset_state_flag = hl_port_%d\n" % pt["k"] if pt["k"] < copies
+                     else "\t\tset_state_flag = hl_death_star_dock\n")
             write_text(os.path.join(out, "history", "states", "%d-Spaceport dock %d %s.txt" % (sid, pt["n"] + 1, tag)),
                        "state = {\n\tid = %d\n\tname = \"STATE_%d\"\n\tmanpower = 1\n\tstate_category = wasteland\n"
-                       "\thistory = {\n\t\towner = %s\n\t\tadd_core_of = %s\n\t\tset_state_flag = hl_port\n"
-                       "\t\tset_state_flag = hl_port_%d\n\t}\n\tprovinces = { %d }\n"
+                       "\thistory = {\n\t\towner = %s\n\t\tadd_core_of = %s\n%s\t}\n\tprovinces = { %d }\n"
                        # No railway or sea route reaches space: the port supplies itself (as from its spaceport).
-                       "\tlocal_supplies = 20.0\n}\n" % (sid, sid, tag, tag, pt["k"], pt["id"]))
+                       "\tlocal_supplies = 20.0\n}\n" % (sid, sid, tag, tag, flags, pt["id"]))
         print("space: %d x %d cells, %d sea provinces, %d hidden ports" % (space["nx"], space["ny"], len(space["sea"]), len(space["ports"])))
+    # The Death Star's states (its rows of cells), owned by its placeholder.
+    if ds:
+        by_row = {}
+        for pr in ds["provs"]:
+            by_row.setdefault(pr["cell"][1], []).append(pr["id"])
+        ds["states"] = []
+        for n, (sname, srows) in enumerate(DS_STATES):
+            sid += 1
+            provs = [i for r in srows for i in by_row[r]]
+            vp = ""
+            if sname == "Superlaser Array":
+                ds["vp"] = provs[DS_DISH[0] // DS_CELL]
+                vp = "\t\tvictory_points = { %d 25 }\n" % ds["vp"]
+            ds["states"].append((sid, sname, provs))
+            write_text(os.path.join(out, "history", "states", "%d-Death Star %d.txt" % (sid, n + 1)),
+                       "state = {\n\tid = %d\n\tname = \"STATE_%d\"\n\tmanpower = 250000\n\tstate_category = megalopolis\n"
+                       "\thistory = {\n\t\towner = %s\n\t\tadd_core_of = %s\n\t\tset_state_flag = hl_death_star\n%s"
+                       "\t\tbuildings = { infrastructure = 5 }\n\t}\n\tprovinces = { %s }\n\tlocal_supplies = 50.0\n}\n"
+                       % (sid, sid, DS_TAG, DS_TAG, vp, " ".join(str(i) for i in provs)))
+        ds["capital"] = ds["states"][-1][0]
 
     # Strategic regions.
     reg_files = sorted(glob.glob(os.path.join(vmap, "strategicregions", "*.txt")))
@@ -1171,7 +1334,7 @@ def main():
             name = fname if k == 0 else re.sub(r"^\d+", str(rid + k * roff), fname)[:-4] + " " + tags[k] + ".txt"
             write_text(os.path.join(omap, "strategicregions", name), t)
     gap_region = roff * copies + 1
-    gap_ids = [l[0] for l in lakes] + (space["edge"] if space else [])
+    gap_ids = [l[0] for l in lakes] + (space["edge"] if space else []) + ([l["id"] for l in ds["lakes"]] if ds else [])
     next_region = gap_region + 1
     if space:
         zones = {}
@@ -1191,13 +1354,19 @@ def main():
                        region_text(rid, "SPACE_ZONE_%d" % len(space["zones"]), [c["id"] for c in zones[zk]],
                                    space_terrain(space, zones[zk][0]["cell"])))
         space["orbits"] = []
-        for k in range(copies):
+        for k in range(len(space["holes"])):
             rid = next_region
             next_region += 1
             provs = [pt["id"] for pt in space["ports"] if pt["k"] == k] + [pid for pid, kk in space["inner"] if kk == k]
             space["orbits"].append(rid)
-            write_text(os.path.join(omap, "strategicregions", "%d-Orbit %s.txt" % (rid, tags[k])),
-                       region_text(rid, "SPACE_ORBIT_%s" % tags[k], provs))
+            otag = tags[k] if k < copies else DS_TAG
+            write_text(os.path.join(omap, "strategicregions", "%d-Orbit %s.txt" % (rid, otag)),
+                       region_text(rid, "SPACE_ORBIT_%s" % otag, provs))
+    if ds:
+        ds["region"] = next_region
+        next_region += 1
+        write_text(os.path.join(omap, "strategicregions", "%d-Death Star.txt" % ds["region"]),
+                   region_text(ds["region"], "DEATH_STAR_REGION", [pr["id"] for pr in ds["provs"]]))
     if gap_ids:
         base = regs[0][2]
         t = re.sub(r"\bid\s*=\s*\d+", "id=%d" % gap_region, base, count=1)
@@ -1268,6 +1437,23 @@ def main():
                 buildings.append("%d;%s;%s;10.00;%s;0.00;0" % (st, kind, bx, bz))
             buildings.append("%d;naval_base_spawn;%s;10.00;%s;0.00;%d" % (st, bx, bz, pt["sea"]))
             buildings.append("%d;floating_harbor;%s;10.00;%s;0.00;%d" % (st, bx, bz, pt["id"]))
+    if ds:
+        # The Death Star: a building position of every kind per state (no sea: no naval ones), its units at
+        # each province's centre, on its height.
+        dz0 = space["z0"] + space_h + gap
+        y = fnum(DS_HEIGHT / 10.0)
+        land_kinds = [l.split(";")[1] for l in read_text(os.path.join(vmap, "unitstacks.txt")).splitlines() if l.startswith("6521;")]
+        centre = {}
+        for pr in ds["provs"]:
+            cx, cy = pr["cell"]
+            centre[pr["id"]] = ((cx + 0.5) * DS_CELL, dz0 + (cy + 0.5) * DS_CELL)
+            stacks.extend("%d;%s;%s;%s;%s;0.00;0.86" % (pr["id"], kd, fnum(centre[pr["id"]][0]), y, fnum(centre[pr["id"]][1])) for kd in land_kinds)
+        for sid, _, provs in ds["states"]:
+            bx, bz = centre[provs[len(provs) // 2]]
+            for kind in ("supply_node", "bunker", "special_project_facility_spawn", "air_base", "synthetic_refinery",
+                         "nuclear_reactor_spawn", "rocket_site_spawn", "radar_station", "fuel_silo", "stronghold_network") + \
+                        ("industrial_complex",) * 6 + ("arms_factory",) * 6 + ("anti_air_building",) * 3:
+                buildings.append("%d;%s;%s;%s;%s;0.00;0" % (sid, kind, fnum(bx), y, fnum(bz)))
     write_text(os.path.join(omap, "buildings.txt"), "\n".join(buildings) + "\n")
     write_text(os.path.join(omap, "unitstacks.txt"), "\n".join(stacks) + "\n")
     weather = copy_lines("weatherpositions.txt", weather_line)
@@ -1280,6 +1466,8 @@ def main():
             x, z = space["centre"]((ix0 + n5 // 2, iy0 + n5 // 2))
             weather.append("%d;%s;10.00;%s;small" % (rid, fnum(x), fnum(z)))
         weather.append("%d;%s;10.00;%s;small" % (gap_region, fnum(map_w / 2), fnum(space["z0"] - gap / 2)))
+    if ds:
+        weather.append("%d;%s;10.00;%s;small" % (ds["region"], fnum(DS_W / 2), fnum(space["z0"] + space_h + gap + DS_H / 2)))
     for k in range(1, copies):  # one in the middle of each gap
         weather.append("%d;%s;10.00;%s;small" % (gap_region, fnum(map_w / 2), fnum(zoff(k) - gap / 2)))
     write_text(os.path.join(omap, "weatherpositions.txt"), "\n".join(weather) + "\n")
@@ -1423,6 +1611,34 @@ def main():
                     px += bytes((min(255, b + 60), min(255, g + 60), min(255, r + 60), 255) if stripe else (b, g, r, 255))
             tga = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, fw, fh, 32, 8) + bytes(px)
             write_bytes(os.path.join(out, "gfx", "flags", size, tag + ".tga"), tga)
+    if ds:
+        # The Death Star's placeholder owner: no units, never in the bookmark; its states go to the builder.
+        tag_lines.append('%s = "countries/Death Star.txt"' % DS_TAG)
+        write_text(os.path.join(out, "common", "countries", "Death Star.txt"),
+                   "graphical_culture = western_european_gfx\ngraphical_culture_2d = western_european_2d\ncolor = { 70 72 78 }\n")
+        write_text(os.path.join(out, "history", "countries", "%s - Death Star.txt" % DS_TAG),
+                   "capital = %d\nset_research_slots = 1\nset_politics = {\n\truling_party = neutrality\n"
+                   "\tlast_election = \"1932.1.1\"\n\telection_frequency = 48\n\telections_allowed = no\n}\n"
+                   "set_popularities = {\n\tdemocratic = 0\n\tfascism = 0\n\tcommunism = 0\n\tneutrality = 100\n}\n" % ds["capital"])
+        for suffix in ("", "_DEF", "_ADJ"):
+            loc.append(' %s%s:0 "%s"' % (DS_TAG, suffix, "Death Star" if suffix != "_ADJ" else "Death Star"))
+            for ideo in ("democratic", "fascism", "communism", "neutrality"):
+                loc.append(' %s_%s%s:0 "Death Star"' % (DS_TAG, ideo, suffix))
+        for size, (fw, fh) in (("", (82, 52)), ("medium", (41, 26)), ("small", (10, 7))):
+            px = bytearray()
+            for yy in range(fh):
+                for xx in range(fw):
+                    dx, dy = (xx + 0.5) / fw - 0.5, ((yy + 0.5) / fh - 0.5) * fh / fw
+                    on = dx * dx + dy * dy < 0.09
+                    px += bytes((120, 118, 114, 255) if on else (30, 28, 26, 255))
+            tga = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, fw, fh, 32, 8) + bytes(px)
+            write_bytes(os.path.join(out, "gfx", "flags", size, DS_TAG + ".tga"), tga)
+        loc.append(' DEATH_STAR_REGION:0 "Death Star"')
+        loc.append(' SPACE_ORBIT_%s:0 "Orbit of the Death Star"' % DS_TAG)
+        loc.append(' PLANET_DEATH_STAR:0 "Death Star"')
+        loc.append(' VICTORY_POINTS_%d:0 "Superlaser Command"' % ds["vp"])
+        for sid, sname, _ in ds["states"]:
+            loc.append(' STATE_%d:0 "%s"' % (sid, sname))
     write_text(os.path.join(out, "common", "country_tags", "hoi4_loader_planets.txt"), "\n".join(tag_lines) + "\n")
     if space:
         write_space_content(out, game, space, tags, loc)
@@ -1442,7 +1658,8 @@ def main():
     females = "Anna Berta Clara Dora Emma Frieda Greta Hanna Ida Julia Klara Lena Maria Nora Olga Paula Rosa Sara Tilda Vera"
     surnames = "Adler Becker Brandt Fischer Graf Hartmann Keller Lang Meyer Neumann Otto Richter Schmidt Vogel Wagner Weber Wolf Zimmer"
     names = "".join("%s = {\n\tmale = { names = { %s } }\n\tfemale = { names = { %s } }\n\tsurnames = { %s }\n"
-                    "\tcallsigns = { Alpha Bravo Delta Echo Falcon }\n}\n" % (tag, males, females, surnames) for tag in tags)
+                    "\tcallsigns = { Alpha Bravo Delta Echo Falcon }\n}\n" % (tag, males, females, surnames)
+                    for tag in tags + ([DS_TAG] if ds else []))
     write_text(os.path.join(out, "common", "names", "hoi4_loader_planets_names.txt"), names)
 
     # Vanilla's countries: only their capital (they own nothing in this scenario, so they do not exist).
@@ -1480,11 +1697,23 @@ def main():
         if space and k == copies - 1 and copies > 1:
             # The last planet tests the globe's runtime keys (NOTES.md U31): hidden while a global flag is
             # set, and a stage drawn as a picture that can't be entered (the "Space tests" decisions).
-            runtime = ("\t\thidden_by = hl_test_planet_hidden\n\t\tstages = {\n\t\t\tflag = hl_test_planet_stage\n"
-                       "\t\t\t1 = { image = \"gfx/hoi4_loader_planets_test/stage_test.png\" enter = no }\n\t\t}\n")
-            write_stage_test_image(os.path.join(out, "gfx", "hoi4_loader_planets_test", "stage_test.png"))
+            runtime = "\t\thidden_by = hl_test_planet_hidden\n"
         planets.append("\tplanet = {\n\t\tname = PLANET_EARTH_%s\n\t\tx = 0  y = %d  width = %d  height = %d\n"
                        "\t\toverview = { x = %.2f y = 0 size = 1 }\n%s%s\t}\n" % (letter, zoff(k), map_w, map_h, ox, orbit, runtime))
+    if ds:
+        # The Death Star (NOTES.md U31): shown from Project Stardust (hl_death_star_project), its frame
+        # (stage 1, closed) until it is finished (stage 2: its own map, open).
+        k = copies
+        ix0, iy0, n5 = space["holes"][k]
+        cx, cz = space["centre"]((ix0 + n5 // 2, iy0 + n5 // 2))
+        half = max(space["ws"] / space["nx"], space["hs"] / space["ny"]) * n5 / 2.0
+        write_stage_test_image(os.path.join(out, "gfx", "hoi4_loader_planets_test", "death_star_frame.png"))
+        planets.append("\tplanet = {\n\t\tname = PLANET_DEATH_STAR\n\t\tx = 0  y = %d  width = %d  height = %d\n"
+                       "\t\tnorth = 90  south = -90  polar_cap_north = 90  polar_cap_south = -90\n"
+                       "\t\toverview = { x = %.2f y = 0 size = 0.3 }\n\t\torbit = { x = %.0f y = %.0f radius = %d }\n"
+                       "\t\tshown_by = hl_death_star_project\n\t\tstages = {\n\t\t\tflag = hl_death_star_stage\n"
+                       "\t\t\t1 = { image = \"gfx/hoi4_loader_planets_test/death_star_frame.png\" enter = no }\n\t\t}\n\t}\n"
+                       % (space["z0"] + space_h + gap, DS_W, DS_H, (copies / 2.0 + 0.3) * 1.4, cx, cz, int(half * 1.4142136) + 4))
     # The camera may go higher, for the overview (hoi4_loader's camera_range raises the far plane with it).
     write_text(os.path.join(out, "common", "defines", "zz_hoi4_loader_planets.lua"),
                "-- hoi4_loader planets test: a higher camera for the overview of the planets."+"\n"
