@@ -90,6 +90,8 @@ add_library(hoi4_loader SHARED
     src/engine_terrain_speed.cpp
     src/engine_map_mode.cpp
     src/plugin_terrain_speed.cpp
+    src/engine_spirit_views.cpp
+    src/plugin_spirit_views.cpp
     src/engine_events.cpp
     src/plugin_engine_on_actions.cpp
     src/plugin_attention_area.cpp

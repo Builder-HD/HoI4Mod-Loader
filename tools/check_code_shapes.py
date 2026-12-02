@@ -230,6 +230,7 @@ def check(path, codes):
     results += check_production_tabs(img, codes, text_va, text)
     results += check_province_terrain(img, codes, text_va, text)
     results += check_engine_on_actions(img, codes, text_va, text)
+    results += check_spirit_views(img, codes, text_va, text)
     results += check_map_adjacency(img, codes, text_va, text)
     results += check_globe(img, codes, text_va, text)
     results += check_large_map(img, codes, text_va, text)
@@ -1260,6 +1261,33 @@ def check_engine_on_actions(img, codes, text_va, text):
     r.append(('kSigEventScopeState (state id +0x%x)' % u8(p + k['kSigEventScopeStateIdDisp']),
               u8(p + k['kSigEventScopeSetCountryCall']) == 0xE8 and u8(p + k['kSigEventScopeSetStateCall']) == 0xE8, hex(p)))
     return r
+
+
+def check_spirit_views(img, codes, text_va, text):
+    """spirit_views (NOTES.md U28.10): the builder's pieces engine_spirit_views.cpp resolves, with its cross-checks."""
+    hdr = pathlib.Path(__file__).parent.parent / 'src' / 'signatures.h'
+    sigs, _ = cs.load_signatures(hdr)
+    sigs, k = dict(sigs), load_constants(hdr)
+    u8 = lambda va: img.d[img.va2off(va)]
+    m = [text_va + x.start() for x in cs.compile_pattern(sigs['kSigSpiritViewBuild']).finditer(text)]
+    if len(m) != 1:
+        return [('kSigSpiritViewBuild', False, 'missing')]
+    b = m[0]
+    at = {n: find_in(img, b, 0x700, codes[n]) for n in ('kCodeSpiritViewFind', 'kCodeSpiritGridFind', 'kCodeSpiritGridClear',
+                                                        'kCodeSpiritEntryMake', 'kCodeSpiritEntryAdd')}
+    if not all(at.values()):
+        return [('kSigSpiritViewBuild / kCodeSpirit* (the spirit view builder)', False,
+                 'missing ' + ', '.join(n for n, v in at.items() if not v))]
+    field = u8(at['kCodeSpiritGridFind'] + k['kCodeSpiritGridField'])
+    view = rel32(img, at['kCodeSpiritViewFind'] + k['kCodeSpiritFindCall'])
+    grid = rel32(img, at['kCodeSpiritGridFind'] + k['kCodeSpiritFindCall'])
+    ctor = rel32(img, at['kCodeSpiritEntryMake'] + k['kCodeSpiritEntryCtor'])
+    clear = rel32(img, at['kCodeSpiritGridClear'] + k['kCodeSpiritClearCall'])
+    slot = u8(at['kCodeSpiritEntryMake'] + k['kCodeSpiritSlotName'])
+    ok = field == u8(at['kCodeSpiritGridClear'] + k['kCodeSpiritClearField']) == u8(at['kCodeSpiritEntryAdd'] + k['kCodeSpiritAddField']) and \
+        0x10 <= field <= 0x40 and view != grid and all(img.is_code(x) for x in (view, grid, ctor, clear)) and \
+        img.func_start(ctor) == ctor and 0x10 <= slot < 0x100
+    return [('kSigSpiritViewBuild / kCodeSpirit* (grid +0x%x, slot name +0x%x, entry 0x%x)' % (field, slot, ctor), ok, hex(b))]
 
 
 def check_trigger_registry(img, codes, text_va, text):

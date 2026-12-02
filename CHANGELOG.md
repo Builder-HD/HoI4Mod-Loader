@@ -6,6 +6,12 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **New feature `spirit_views`** (engine tier; guard `hoi4_loader_feature_spirit_views`; MODDING.md
+  "Spirit slots in a section of their own", NOTES.md U28.10). A mod's Officer Corps spirit slots in a
+  view of their own (`common/hoi4_loader_spirit_views`): the game's slots, picker, costs and AI, shown
+  in the mod's `<view>_spirits_view` instead of their type's. 1 new signature and 5 code shapes,
+  checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2. The planets test: the Space Command's three spirit
+  slots (navy spirits) in its own section.
 - **New feature `ship_domains`** (engine tier, needs `lifecycle`; guard
   `hoi4_loader_feature_ship_domains`; MODDING.md "Ship domains", NOTES.md U14). Navies that never mix:
   a mod names domains (ship archetypes, the continents of their bases); built ships (production,

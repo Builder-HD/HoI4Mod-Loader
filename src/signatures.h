@@ -1755,6 +1755,27 @@ static const size_t kSigCameraFarDisp = 7, kSigCameraFovDisp = 15, kSigCameraAsp
 SIG(kSigCameraMaxHeight, "41 89 86 ?? ?? 00 00 F3 0F 2C 05 ?? ?? ?? ?? 66 41 C7 86 ?? ?? 00 00 00 00 41 89 86 ?? ?? 00 00")
 static const size_t kSigCameraMaxHeightInsn = 7;
 
+// --- spirit_views (NOTES.md U28.10; addresses 1.20.1) ------------------------------------------------
+// The Officer Corps' spirit view builder FUN_141dace80(controller, ?, officer corps window, prefix):
+// "<prefix>_spirit" -> the idea category type, "<prefix>_spirits_view" -> the view (controller +8), its
+// "spirit_grid" (controller +0x10), an entry per idea category of that type from "<slot>_entry", added
+// to the grid. Called for army, navy, air (controllers at the window +0x618/+0x658/+0x698). Function start.
+SIG(kSigSpiritViewBuild, "48 8B C4 48 89 58 08 48 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 ?? 48 81 EC ?? ?? ?? ?? 0F 29 70 ?? 49 8B F9 49 8B F0 4C 8B F1 45 33 ED 44 89 6D ?? 49 8B D1 48 8D 4D ?? E8 ?? ?? ?? ?? C7 45 ?? 04 00 00 00")
+// In the builder (r14: the controller, rsi: the window, rbx: the view): the view found by name,
+// FindWindow(window, &name, true, true) (the call at +14); the grid in it, FindGridBox(view, &name, true,
+// true) (the call at +14, stored at controller + disp8 at +22); the old grid's entries destroyed,
+// ClearGrid(grid) (the field disp8 at +3, the call at +9).
+CODE(kCodeSpiritViewFind, "41 B1 01 45 0F B6 C1 48 8D 55 ?? 48 8B CE E8 ?? ?? ?? ?? 49 89 46 08")
+CODE(kCodeSpiritGridFind, "41 B1 01 45 0F B6 C1 48 8D 55 ?? 48 8B CB E8 ?? ?? ?? ?? 49 89 46 ??")
+CODE(kCodeSpiritGridClear, "49 8B 4E ?? 48 85 C9 74 06 E8 ?? ?? ?? ??")
+static const size_t kCodeSpiritFindCall = 14, kCodeSpiritGridField = 22, kCodeSpiritClearField = 3, kCodeSpiritClearCall = 9;
+// An entry: its name is the slot's name (slot + disp8 at +3) and "_entry"; made by the entry
+// constructor FUN_141dac0a0(mem, ?, name, callback, slot, idea category, controller) (the call at +58),
+// then added to the controller's grid: `mov r8b, 1; mov rdx, r12; mov rcx, [r14 + disp8 (+9)]; call`.
+CODE(kCodeSpiritEntryMake, "48 8D 56 ?? 4C 8D 05 ?? ?? ?? ?? 48 8D 4D ?? E8 ?? ?? ?? ?? 90 41 83 CF 02 44 89 7D ?? 4C 89 74 24 30 48 89 5C 24 28 48 89 74 24 20 4C 8D 4D ?? 4C 8B C0 48 8B 55 ?? 48 8B CF E8 ?? ?? ?? ??")
+CODE(kCodeSpiritEntryAdd, "41 B0 01 49 8B D4 49 8B 4E ?? E8 ?? ?? ?? ??")
+static const size_t kCodeSpiritSlotName = 3, kCodeSpiritEntryCtor = 58, kCodeSpiritAddField = 9;
+
 #undef CODE
 #undef SIG
 #undef ANCHOR

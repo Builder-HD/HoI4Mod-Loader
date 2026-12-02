@@ -397,6 +397,15 @@ struct TerrainSpeedHooks {
 void ResolveTerrainSpeed();  // after ResolveTerrain
 bool HaveTerrainSpeed();
 bool HookTerrainSpeed(const TerrainSpeedHooks& hooks);  // init only: the deploy function and 5 commands
+// --- Spirit views (spirit_views; engine_spirit_views.cpp, NOTES.md U28.10) ---------------------------
+struct SpiritViewHooks {
+    // The view (its name before "_spirits_view") a spirit slot's entry goes into instead of its type's,
+    // or nullptr to leave it. Main thread, while the Officer Corps builds its spirit views.
+    const char* (*viewFor)(const char* slot);
+};
+void ResolveSpiritViews();
+bool HaveSpiritViews();
+bool HookSpiritViews(const SpiritViewHooks& hooks);  // init only: the builder and the entry constructor
 void* ContinentByToken(int token);    // the continent entry of a name token, null if none (main thread)
 void* StateContinent(int stateId);  // the continent entry a state is on (as the continent trigger reads it)
 int ShipDesignDomain(const void* design);  // its archetype's domain (archetypeDomain), 0 without one

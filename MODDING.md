@@ -55,6 +55,7 @@ Current features:
 | `camera_range` | engine (needs `lifecycle`) | `hoi4_loader_plugin_camera_range` | a raised `NFrontend.CAMERA_MAX_HEIGHT` works: the map camera's far plane follows it, see below |
 | `ship_domains` | engine (needs `lifecycle`) | `hoi4_loader_plugin_ship_domains` | navies that never mix (e.g. ships in space beside the navy at sea): built ships go to bases and fleets of their own domain, commands that would mix them are refused, see below |
 | `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
+| `spirit_views` | engine | `hoi4_loader_plugin_spirit_views` | a mod's Officer Corps spirit slots shown in a view of their own (e.g. a section the mod adds) instead of their type's, see below |
 | `large_map` | engine | `hoi4_loader_plugin_large_map` | maps with more pixels than vanilla's (more than about 5632 x 2327): the engine's 50 MB map scratch buffer is sized to the map, see below |
 
 On an unknown build the file tier stays on, the engine tier is off, and `loader.log` lists the
@@ -174,6 +175,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `camera_range` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_camera_range.txt` |
 | `ship_domains` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_ship_domains.txt` |
 | `terrain_speed` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_terrain_speed.txt` |
+| `spirit_views` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_spirit_views.txt` |
 
 - **Combinations:** a block that combines features needs each feature's stub and guard, e.g.
   `air_superiority` inside `strategic_region` needs both `region_control` and `region_scope`.
@@ -2616,6 +2618,35 @@ skipped. **Multiplayer:** computed from the game state on every machine in integ
 machine moves the fleet alike. **Saves:** nothing of the loader's is saved. **Not yet:** the
 pathfinder still goes by distance (fleets don't prefer a fast lane on their own), and the arrival
 time the UI shows has not been compared.
+
+## Spirit slots in a section of their own (`spirit_views`)
+
+The Officer Corps shows a spirit slot (an idea category of `type = army_spirit`, `navy_spirit` or
+`air_spirit`) in that type's view: `army_spirits_view`, `navy_spirits_view`, `air_spirits_view`. A
+mod adding a section of its own (say a space command) can't show slots there in vanilla. With the
+loader it names the slots and the view:
+
+```
+# common/hoi4_loader_spirit_views/*.txt
+space = {                        # the view: space_spirits_view
+    slots = { space_command_spirit space_academy_spirit space_fleet_spirit }
+}
+```
+
+- **The slots stay the game's:** idea categories as vanilla's (`common/idea_tags`, a spirit type,
+  `cost`, `slot`), their ideas, the templates `<slot>_entry` and `<slot>_window_item_grid` (copies of
+  vanilla's in `countryofficercorpview.gui`). The game's picker, costs (the type's experience),
+  swapping, tooltips and the AI work for them as for vanilla's; only where the slot is shown changes.
+- **The view** is a container named `<view>_spirits_view` anywhere in `countryofficercorpview.gui`
+  (also inside a mod's own section), with a gridbox `spirit_grid` (copy vanilla's
+  `navy_spirits_view`), room for its slots (`max_slots`).
+- A slot listed twice: the last view wins. A view the window doesn't have: logged, its slots stay in
+  their type's view.
+
+`loader.log`: `spirit_views: slot space_command_spirit in space_spirits_view` per slot; `spirit_views:
+no space_spirits_view in the Officer Corps ...` if the view is missing. **Multiplayer:** only the view
+an entry is drawn in changes; picking is the game's own command. **Saves:** nothing of the loader's is
+saved.
 
 ## Large maps (`large_map`)
 
