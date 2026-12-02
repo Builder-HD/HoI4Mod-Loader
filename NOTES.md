@@ -10297,3 +10297,29 @@ it: only then the planet can be set foot on. The owner has Gotterdammerung (spec
   project faster), Security Crackdown (against sabotage, stability cost).
 - **Heavy:** long focuses, the factories and resources the decisions eat, three special projects at
   once; **rewarding:** U31.3's rewards, the superlaser, the upgrades the choices made.
+
+### U31.5: the owner's additions (2026-12-02)
+
+- **Imperial Guard decisions:** while the station is built, decisions that raise its garrison; when
+  the construction is finished (Fully Operational) those divisions spawn on the Death Star (e.g. the
+  Emperor's Royal Guard, stormtrooper legions, a Death Star Troopers division; each decision one).
+- **Hangar bay decisions:** more fun decisions that feel worth it, e.g. TIE Fighter wings stationed
+  on it (space fighters in its air base), TIE Interceptor and TIE Bomber squadrons, a Lambda shuttle
+  fleet (transport), and launch tubes (sortie efficiency in its orbit).
+
+### U31.6: step 1 built: planets at runtime (2026-12-02)
+
+`globe` keys per planet: `shown_by`, `hidden_by` (global flags) and `stages = { flag = ... <value> =
+{ image enter } }`. The plugin reads the flags (ForEachGlobalFlag, every 250 ms) and sets each resolved
+planet's `hidden`, `closed` and `imageInSpace` (the stage's image cell, the stage images appended to
+the planets' images in the atlas). MakeParams: a hidden planet's kind 0 (not drawn; no hole in the
+space map: a hole needs the sphere over it, the sky has nothing under the map there: a black disc in
+the first try); a stage image over the space map kind 2, hit as its sphere and the picture laid on it
+facing the camera (laid flat at the sphere's top it left a black crescent of the hole beside it). The
+camera: ZoomTarget, FollowJump, SpaceFrame and GoToSpace skip hidden/closed planets; a camera on one
+that becomes hidden or closed goes to the space map. Overview: hidden planets out of the layout.
+
+In game (1.20.1, planets test): Earth B hidden by the test decision: gone from the space map (its dock
+icon is left at its orbit: the mod's to remove); its stage 1: the half-built station picture on its
+disc, zooming in over it stays in space; the stage cleared: Earth B as before, zooming in goes onto it.
+Unit test 111/111 (6 new), smoke passed.
