@@ -231,6 +231,7 @@ def check(path, codes):
     results += check_province_terrain(img, codes, text_va, text)
     results += check_engine_on_actions(img, codes, text_va, text)
     results += check_spirit_views(img, codes, text_va, text)
+    results += check_ship_rosters(img, codes, text_va, text)
     results += check_map_adjacency(img, codes, text_va, text)
     results += check_globe(img, codes, text_va, text)
     results += check_large_map(img, codes, text_va, text)
@@ -1288,6 +1289,37 @@ def check_spirit_views(img, codes, text_va, text):
         0x10 <= field <= 0x40 and view != grid and all(img.is_code(x) for x in (view, grid, ctor, clear)) and \
         img.func_start(ctor) == ctor and 0x10 <= slot < 0x100
     return [('kSigSpiritViewBuild / kCodeSpirit* (grid +0x%x, slot name +0x%x, entry 0x%x)' % (field, slot, ctor), ok, hex(b))]
+
+
+def check_ship_rosters(img, codes, text_va, text):
+    """ship_domains' Officer Corps rosters (NOTES.md U29): the pieces engine_ship_domains.cpp resolves."""
+    hdr = pathlib.Path(__file__).parent.parent / 'src' / 'signatures.h'
+    sigs, _ = cs.load_signatures(hdr)
+    sigs, k = dict(sigs), load_constants(hdr)
+    u32 = lambda va: struct.unpack_from('<I', img.d, img.va2off(va))[0]
+
+    def one(name):
+        m = [text_va + x.start() for x in cs.compile_pattern(sigs[name]).finditer(text)]
+        return m[0] if len(m) == 1 else None
+
+    setup, click = one('kSigOfficerCorpsSetup'), one('kSigButtonClick')
+    if not setup or not click:
+        return [('kSigOfficerCorpsSetup / kSigButtonClick', False, 'missing')]
+    fb = find_in(img, setup, 0x1000, codes['kCodeOfficerCorpsFindButton'])
+    sw = find_in(img, setup, 0x1000, codes['kCodeOfficerCorpsSubWindows'])
+    root = rel32(img, setup + k['kSigOfficerCorpsRootCall'])
+    win = rel32(img, setup + k['kSigOfficerCorpsFindWindowCall'])
+    btn = rel32(img, fb + k['kCodeOfficerCorpsFindButtonCall']) if fb else None
+    vc, va = img.vtable('.?AVCShipCaptainWindow@@'), img.vtable('.?AVCNavyLeaderWindow@@')
+    slot, op = k['kCaptainListSlot'], k['kRosterWindowIsOpenSlot']
+    lst = vc[1][slot] if vc and len(vc[1]) > slot else None
+    entry = find_in(img, lst, 0x200, codes['kCodeCaptainListEntry']) if lst and img.match_at(lst, codes['kCodeCaptainListStart']) else None
+    opens = bool(vc and va) and img.match_at(vc[1][op], codes['kCodeRosterWindowIsOpen']) and \
+        img.match_at(va[1][op], codes['kCodeRosterWindowIsOpen'])
+    ok = bool(fb and sw and entry and opens and img.vtable('.?AVCCountryArmyOfficerCorpView@@')) and \
+        all(img.is_code(x) for x in (root, win, btn)) and len({root, win, btn}) == 3 and u32(sw + 3) < 0x8000
+    where = 'windows +0x%x, entry +0x%x' % (u32(sw + 3), img.d[img.va2off(entry + 6)]) if ok else 'shape differs'
+    return [('kSigOfficerCorpsSetup / kSigButtonClick / kCodeCaptainList* / kCodeRosterWindowIsOpen (%s)' % where, ok, hex(setup))]
 
 
 def check_trigger_registry(img, codes, text_va, text):

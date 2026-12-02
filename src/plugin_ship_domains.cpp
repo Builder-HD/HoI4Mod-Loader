@@ -22,6 +22,10 @@
 //           naval_look = hl_space_naval_button         # optional: a buttonType over the naval button, its
 //                                                      # unselected look, shown while it is on
 //       }
+//       officer_corps = {                              # optional: its own Officer Corps roster buttons (U29)
+//           admirals = commander_roster_space          # buttons in countryofficercorpview.gui: its admirals
+//           captains = commander_roster_space_ship     # and its ships' captains; Navy Command's list the rest
+//       }
 //   }
 // A domain's map mode is the game's naval map mode for its ships and waters: its button turns it on
 // (the naval mode, the camera to the space map) and off; any button of the map mode bar or another
@@ -58,6 +62,7 @@ struct Domain {
     std::vector<Entry> archetypes, continents, terrains;
     std::string modeButton, modeGlow, modeNaval;  // its map mode (empty: none)
     std::string leaderFlag;                       // its admirals' character flag (empty: none)
+    std::string rosterAdmirals, rosterCaptains;   // its own Officer Corps roster buttons (empty: none)
     int leaderToken = 0;                          // its token (interned before each game entry)
     void* buttonEl = nullptr;                     // bound in the current bar (main thread)
     void* glowEl = nullptr;
@@ -155,6 +160,13 @@ int LeaderFlag(int domain) {
     return t > 0 ? t : -1;
 }
 
+// A domain's own Officer Corps roster button (which 0 admirals, 1 captains), null for none.
+const char* RosterButton(int domain, int which) {
+    if (domain < 1 || (size_t)domain > g_domains.size()) return nullptr;
+    const std::string& b = which ? g_domains[(size_t)domain - 1].rosterCaptains : g_domains[(size_t)domain - 1].rosterAdmirals;
+    return b.empty() ? nullptr : b.c_str();
+}
+
 void Refused(int command) {
     static const char* const kNames[] = {"moving ships into a task force", "detaching ships into a task force",
                                          "putting task forces into a fleet", "a fleet's home base", "a naval line's deployment target",
@@ -202,6 +214,18 @@ void ParseFile(const std::string& text, const std::string& shown) {
             if (ScriptTree::EqualsNoCase(c.key, "leader_flag")) {
                 if (c.block || c.value.empty()) Log("%s: %s line %d: leader_flag = <character flag>", kFeature, shown.c_str(), c.line);
                 else d->leaderFlag = c.value;
+                continue;
+            }
+            if (ScriptTree::EqualsNoCase(c.key, "officer_corps")) {
+                if (!c.block) {
+                    Log("%s: %s line %d: officer_corps is a block (admirals = ..., captains = ...)", kFeature, shown.c_str(), c.line);
+                    continue;
+                }
+                for (const ScriptTree::Node& m : c.children) {
+                    if (ScriptTree::EqualsNoCase(m.key, "admirals") && !m.block) d->rosterAdmirals = m.value;
+                    else if (ScriptTree::EqualsNoCase(m.key, "captains") && !m.block) d->rosterCaptains = m.value;
+                    else Log("%s: %s line %d: unknown key '%s' in officer_corps", kFeature, shown.c_str(), m.line, m.key.c_str());
+                }
                 continue;
             }
             if (ScriptTree::EqualsNoCase(c.key, "map_mode")) {
@@ -457,7 +481,7 @@ bool ShipDomainsInit() {
         return false;
     }
     g_waterKeys.assign(g_domains.size(), {});
-    if (!Engine::HookShipDomains({&ArchetypeDomain, &ProvinceDomain, &Delivered, &Refused, &DomainProvinces, &RegionDomain, &WaterKey, &ArchetypeAt, &LeaderFlag})) {
+    if (!Engine::HookShipDomains({&ArchetypeDomain, &ProvinceDomain, &Delivered, &Refused, &DomainProvinces, &RegionDomain, &WaterKey, &ArchetypeAt, &LeaderFlag, &RosterButton})) {
         Log("%s: hooks could not be queued", kFeature);
         return false;
     }

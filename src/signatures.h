@@ -1776,6 +1776,32 @@ CODE(kCodeSpiritEntryMake, "48 8D 56 ?? 4C 8D 05 ?? ?? ?? ?? 48 8D 4D ?? E8 ?? ?
 CODE(kCodeSpiritEntryAdd, "41 B0 01 49 8B D4 49 8B 4E ?? E8 ?? ?? ?? ??")
 static const size_t kCodeSpiritSlotName = 3, kCodeSpiritEntryCtor = 58, kCodeSpiritAddField = 9;
 
+// --- ship_domains: the Officer Corps' admirals and captains by domain (NOTES.md U29; addresses 1.20.1) ----
+// The Officer Corps setup FUN_14179a5d0(view): the view's root (the call at +39), officer_core_view in it
+// by name (FindWindow(root, &name, true, true), the call at +91; the name's length 0x11 at the end), then
+// its buttons in that by name. Function start.
+SIG(kSigOfficerCorpsSetup, "48 89 5C 24 08 48 89 74 24 10 55 57 41 54 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B F1 45 33 E4 E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 48 89 4C 24 30 48 C7 44 24 38 11 00 00 00")
+static const size_t kSigOfficerCorpsRootCall = 39, kSigOfficerCorpsFindWindowCall = 91;
+// In the setup: FindButton(officer_core_view, &name, false, true) (the call at +14; five of them, the
+// same function), and its roster windows: pointers from the view + disp32 (at +3), five of them.
+CODE(kCodeOfficerCorpsFindButton, "41 B1 01 45 33 C0 48 8D 54 24 ?? 49 8B CF E8 ?? ?? ?? ?? 48 89 86 ?? ?? 00 00")
+CODE(kCodeOfficerCorpsSubWindows, "48 8D 8E ?? ?? 00 00 E8 ?? ?? ?? ?? B2 01 48 8B C8 E8")
+static const size_t kCodeOfficerCorpsFindButtonCall = 14, kCodeOfficerCorpsSubWindowsDisp = 3, kOfficerCorpsSubWindows = 5;
+// A button's click FUN_142321e10(button, force, ?): when pressed (+0xb0 == 1) or forced, its observers
+// (the observable at +0x80) get the click event, the button at +0x18 of it. Function start.
+SIG(kSigButtonClick, "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 56 41 57 48 8D 6C 24 ?? 48 81 EC ?? ?? ?? ?? 4D 8B F8 48 8B F9 41 B6 01 83 B9 ?? ?? ?? ?? 01 74 ?? 84 D2 75 ?? 40 32 F6 EB ?? 41 0F B6 F6 E8")
+// CShipCaptainWindow's items (vtable slot 9, FUN_141b5ab00(window, out list, country, ?)): every ship of
+// the country (FUN_140734580), each as the ship + disp8 (at +6 of the entry shape); the list: data,
+// capacity +8, count +0xc.
+CODE(kCodeCaptainListStart, "48 89 5C 24 08 48 89 6C 24 18 48 89 54 24 10 56 57 41 54 41 56 41 57 48 83 EC ?? 0F 29 74 24 ?? 49 8B F0 4C 8B F2")
+CODE(kCodeCaptainListEntry, "49 8B 07 48 8D 58 ?? 48 85 C0 49 0F 44 DC 49 63 46 0C 41 8B 4E 08")
+static const size_t kCaptainListSlot = 9, kCodeCaptainListEntryOffset = 6;
+// The captain and admiral windows' "is open" (vtable slot 5, CShipCaptainWindow FUN_141b61180 and
+// CNavyLeaderWindow FUN_141b611d0): their GUI window (+0x6c0 / +0x678) shown. The buttons' handlers ask it
+// before toggling the window.
+CODE(kCodeRosterWindowIsOpen, "40 53 48 83 EC 20 48 8B D9 48 8B 89 ?? ?? 00 00 48 85 C9 74 ?? 48 8B 01 FF 90 ?? ?? 00 00 84 C0")
+static const size_t kRosterWindowIsOpenSlot = 5;
+
 #undef CODE
 #undef SIG
 #undef ANCHOR

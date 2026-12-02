@@ -840,8 +840,168 @@ void __fastcall HookSetLeader(uint8_t* fleet, uint8_t* leader) {
     g_setLeaderOrig(fleet, leader);
 }
 
+// --- The Officer Corps' admirals and captains by domain (NOTES.md U29) -------------------------------
+// Navy Command's buttons commander_roster_navy (admirals) and commander_roster_ship (ships' captains)
+// open the Officer Corps' roster windows (pointers in the view, kCodeOfficerCorpsSubWindows). A domain
+// may have two buttons of its own in the .gui: a click on one is the click of Navy Command's (forced:
+// the game's handlers as they are) with the domain remembered; a click on Navy Command's remembers the
+// navy (0). The roster windows then list only that domain's admirals (the picker filter below) and
+// ships (the captain list, CShipCaptainWindow slot 9). A domain without buttons stays in the navy's.
+struct NameRef {
+    const char* p;
+    size_t n;
+};
+using OcSetup_t = void(__fastcall*)(uint8_t* view);
+using OcRoot_t = uint8_t*(__fastcall*)(uint8_t* view);
+using FindIn_t = uint8_t*(__fastcall*)(void* window, const NameRef* name, bool a, bool b);
+using ButtonClick_t = void(__fastcall*)(uint8_t* button, char force, void* a3);
+using CaptainList_t = void*(__fastcall*)(uint8_t* window, uint8_t* out, void* country, void* a4);
+uint8_t* g_ocSetup = nullptr;
+OcSetup_t g_ocSetupOrig = nullptr;
+OcRoot_t g_ocRoot = nullptr;
+FindIn_t g_ocFindWindow = nullptr, g_ocFindButton = nullptr;
+uint8_t* g_buttonClick = nullptr;
+ButtonClick_t g_buttonClickOrig = nullptr;
+uint8_t* g_captainList = nullptr;
+CaptainList_t g_captainListOrig = nullptr;
+uint32_t g_ocWindows = 0, g_captainEntry = 0;
+void** g_vtOfficerCorps = nullptr;
+// Main thread (the UI's).
+uint8_t* g_ocView = nullptr;
+uint8_t* g_navyRoster[2] = {};       // Navy Command's admirals and captains buttons
+uint8_t* g_domainRoster[16][2] = {};  // per domain, its own
+int g_rosterDomain = -1;              // the last roster button's domain (-1: none clicked yet)
+
+// Is the window one of the Officer Corps' roster windows?
+bool OfficerCorpsWindow(const void* window) {
+    if (!window || !g_ocView || !IsA(g_ocView, g_vtOfficerCorps)) return false;
+    for (uint32_t i = 0; i < kOfficerCorpsSubWindows; ++i)
+        if (Rd<const void*>(g_ocView, g_ocWindows + 8 * i) == window) return true;
+    return false;
+}
+
+// The list a domain's admirals (which 0) or ships (which 1) are shown in: its own if it has the button.
+int RosterOf(int domain, int which) { return domain > 0 && domain < 16 && g_domainRoster[domain][which] ? domain : 0; }
+
+void OfficerCorpsReady(uint8_t* view) {
+    if (!IsA(view, g_vtOfficerCorps)) return;
+    uint8_t* root = g_ocRoot(view);
+    NameRef core = {"officer_core_view", 17};
+    uint8_t* cv = root ? g_ocFindWindow(root, &core, true, false) : nullptr;
+    if (!cv) return;
+    auto find = [&](const char* name) -> uint8_t* {
+        NameRef n = {name, strlen(name)};
+        return g_ocFindButton(cv, &n, false, false);
+    };
+    g_ocView = view;
+    g_navyRoster[0] = find("commander_roster_navy");
+    g_navyRoster[1] = find("commander_roster_ship");
+    int bound = 0;
+    for (int d = 1; d < 16; ++d)
+        for (int w = 0; w < 2; ++w) {
+            const char* name = g_hooks.rosterButton ? g_hooks.rosterButton(d, w) : nullptr;
+            g_domainRoster[d][w] = name && *name ? find(name) : nullptr;
+            if (name && *name && !g_domainRoster[d][w])
+                Log("ship_domains: no button %s in the Officer Corps (countryofficercorpview.gui); domain %d's %s stay in Navy Command's",
+                    name, d, w ? "captains" : "admirals");
+            bound += g_domainRoster[d][w] != nullptr;
+        }
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        Log("ship_domains: Officer Corps rosters: navy buttons %s/%s, %d domain button(s)", g_navyRoster[0] ? "found" : "missing",
+            g_navyRoster[1] ? "found" : "missing", bound);
+    }
+}
+
+void OfficerCorpsReadySafe(uint8_t* view) {
+    __try {
+        OfficerCorpsReady(view);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_ocView = nullptr;
+        Log("ERROR: ship_domains: fault while finding the Officer Corps' roster buttons; the rosters list every admiral and ship");
+    }
+}
+
+void __fastcall HookOfficerCorpsSetup(uint8_t* view) {
+    g_ocSetupOrig(view);
+    if (!g_off && view) OfficerCorpsReadySafe(view);
+}
+
+// Which of the Officer Corps' admiral and captain windows are open (a bit each): their "is open"
+// (vtable slot 5, kCodeRosterWindowIsOpen), as the buttons' handlers ask before toggling.
+using IsOpen_t = char(__fastcall*)(void* window);
+void** g_vtCaptainWindow = nullptr;
+void** g_vtAdmiralWindow = nullptr;
+uint32_t RosterWindowsShown() {
+    uint32_t mask = 0;
+    if (!g_ocView || !IsA(g_ocView, g_vtOfficerCorps)) return 0;
+    for (uint32_t i = 0; i < kOfficerCorpsSubWindows; ++i) {
+        void* w = Rd<void*>(g_ocView, g_ocWindows + 8 * i);
+        if ((IsA(w, g_vtCaptainWindow) || IsA(w, g_vtAdmiralWindow)) && ((IsOpen_t)(*(void***)w)[kRosterWindowIsOpenSlot])(w))
+            mask |= 1u << i;
+    }
+    return mask;
+}
+
+// A roster button's click for a list (0 the navy's, else a domain's): the game's click of `target`.
+// The game's button toggles its window, so a click for another list than the one shown would close it:
+// then it is clicked again, the window opening with the new list.
+void RosterClick(uint8_t* target, char force, void* a3, int list) {
+    int prev = g_rosterDomain;
+    g_rosterDomain = list;
+    uint32_t before = RosterWindowsShown();
+    g_buttonClickOrig(target, force, a3);
+    if (prev >= 0 && prev != list && (before & ~RosterWindowsShown())) g_buttonClickOrig(target, 1, a3);
+}
+
+void __fastcall HookButtonClick(uint8_t* button, char force, void* a3) {
+    if (!g_off && button && g_ocView) {
+        for (int w = 0; w < 2; ++w)
+            if (button == g_navyRoster[w]) {
+                RosterClick(button, force, a3, 0);
+                return;
+            }
+        for (int d = 1; d < 16; ++d)
+            for (int w = 0; w < 2; ++w)
+                if (button == g_domainRoster[d][w] && g_navyRoster[w] && IsA(g_ocView, g_vtOfficerCorps)) {
+                    RosterClick(g_navyRoster[w], 1, a3, d);
+                    return;
+                }
+    }
+    g_buttonClickOrig(button, force, a3);
+}
+
+// The captain list without the ships of other lists: the list's entries are ship + g_captainEntry.
+void FilterCaptains(uint8_t* out, int domain) {
+    uint8_t** data = Rd<uint8_t**>(out, 0);
+    int n = Rd<int>(out, 0xc), k = 0;
+    if (n < 0 || n > 100000 || (n && !data)) return;
+    for (int i = 0; i < n; ++i) {
+        uint8_t* e = data[i];
+        uint8_t* ship = e ? e - g_captainEntry : nullptr;
+        int d = ship && IsA(ship, g_vtShip) ? ShipDomain(ship) : -1;
+        if (d < 0 || RosterOf(d, 1) == domain) data[k++] = e;
+    }
+    *(int*)(out + 0xc) = k;
+}
+
+void* __fastcall HookCaptainList(uint8_t* window, uint8_t* out, void* country, void* a4) {
+    void* r = g_captainListOrig(window, out, country, a4);
+    if (!g_off && out && g_rosterDomain >= 0) {
+        __try {
+            if (OfficerCorpsWindow(window)) FilterCaptains(out, g_rosterDomain);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            g_off = true;
+            Log("ERROR: ship_domains: fault while filtering the captain list; ship domains are off for this session");
+        }
+    }
+    return r;
+}
+
 // The leader pickers' filter (kSigLeaderPickerFilter): in the fleet commander picker (CNavyLeaderWindow,
-// its fleet at +0x1e08), admirals of another domain are left out.
+// its fleet at +0x1e08), admirals of another domain are left out; in the Officer Corps' admiral roster
+// (no fleet), admirals of another list than the clicked button's.
 using PickerFilter_t = bool(__fastcall*)(uint8_t* picker, uint8_t* leader);
 uint8_t* g_pickerFilter = nullptr;
 PickerFilter_t g_pickerFilterOrig = nullptr;
@@ -850,9 +1010,14 @@ void** g_vtNavyLeaderWindow = nullptr;  // the fleet commander picker
 
 bool PickerFitsSafe(uint8_t* picker, uint8_t* leader) {
     __try {
+        if (!IsA(leader, g_vtNavyLeader)) return true;
+        if (g_rosterDomain >= 0 && OfficerCorpsWindow(picker)) {
+            int d = LeaderDomain(leader);
+            return d < 0 || RosterOf(d, 0) == g_rosterDomain;
+        }
         if (!IsA(picker, g_vtNavyLeaderWindow)) return true;
         uint8_t* fleet = Lookup(picker + kPickerFleet);
-        if (!IsA(leader, g_vtNavyLeader) || !IsA(fleet, g_vtFleet)) return true;
+        if (!IsA(fleet, g_vtFleet)) return true;
         return LeaderFits(fleet, leader);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return true;
@@ -867,9 +1032,10 @@ bool __fastcall HookPickerFilter(uint8_t* picker, uint8_t* leader) {
 
 // Promoting a ship's captain to admiral (CUpgradeShipCaptainCommand, the ship's handle +0x28): the game
 // makes a new admiral from the captain (FUN_14072f880(country), the navy leader maker, kCodeHireAdmiral)
-// while the command runs; when a domain's map mode is on, that admiral's character gets the domain's
-// flag after the command (set as set_character_flag does). Single player in mind: the map mode is the
-// local player's (NOTES.md U27.7). (1.20 has no other way for the player to get an admiral.)
+// while the command runs; when the ship is of a domain (its hull's archetype), that admiral's character
+// gets the domain's flag after the command (set as set_character_flag does; NOTES.md U27.7, U29). Every
+// machine reads the same ship, so multiplayer gets the same admiral. (1.20 has no other way for the
+// player to get an admiral.)
 using Upgrade_t = void(__fastcall*)(uint8_t* cmd);
 using MakeLeader_t = uint8_t*(__fastcall*)(void* a, void* b, void* c, void* d);
 using SetFlag_t = void(__fastcall*)(void* flags, int token, short value, short days);
@@ -895,19 +1061,29 @@ void FlagAdmiralSafe(uint8_t* leader, int domain) {
             return;
         }
         ((SetFlag_t)pFlagSet)(character + g_characterFlags, token, 1, 0);
-        Log("ship_domains: a captain promoted in a map mode is an admiral of domain %d", domain);
+        Log("ship_domains: a captain promoted from a ship of domain %d is its admiral", domain);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_off = true;
         Log("ERROR: ship_domains: fault while marking a promoted admiral; ship domains are off for this session");
     }
 }
 
+// The domain of the ship whose captain is promoted (the command's ship handle +0x28), 0 for none.
+int UpgradeDomainSafe(uint8_t* cmd) {
+    __try {
+        uint8_t* ship = ShipOf(cmd + 0x28);
+        int d = ship ? ShipDomain(ship) : 0;
+        return d > 0 && g_hooks.leaderFlag(d) > 0 ? d : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_off = true;
+        Log("ERROR: ship_domains: fault while reading a promoted captain's ship; ship domains are off for this session");
+        return 0;
+    }
+}
+
 void __fastcall HookUpgrade(uint8_t* cmd) {
     int domain = 0;
-    if (!g_off && cmd && g_leaderDomains) {
-        int d = MapModeDomain();
-        if (d > 0 && g_hooks.leaderFlag(d) > 0) domain = d;
-    }
+    if (!g_off && cmd && g_leaderDomains) domain = UpgradeDomainSafe(cmd);
     t_upgrading = domain > 0;
     t_made = nullptr;
     g_upgradeOrig(cmd);
@@ -1934,6 +2110,48 @@ bool HookShipDomains(const ShipDomainHooks& hooks) {
                 g_characterFlags, Rd<uint32_t>(set, kSigFleetSetLeaderField));
         } else {
             g_leaderDomains = 0;
+        }
+    }
+    bool rosters = false;
+    for (int d = 1; d < 16 && hooks.rosterButton; ++d) rosters = rosters || hooks.rosterButton(d, 0) || hooks.rosterButton(d, 1);
+    if (ok && rosters) {
+        // The Officer Corps' admirals and captains by domain (optional; NOTES.md U29).
+        size_t vn = 0;
+        uint8_t* setup = SigFindUnique("officer_corps_setup", kSigOfficerCorpsSetup);
+        uint8_t* click = SigFindUnique("button_click", kSigButtonClick);
+        uint8_t* fb = setup ? SigFindIn(setup, 0x1000, kCodeOfficerCorpsFindButton) : nullptr;
+        uint8_t* sw = setup ? SigFindIn(setup, 0x1000, kCodeOfficerCorpsSubWindows) : nullptr;
+        void** vc = FindVtableByRtti(".?AVCShipCaptainWindow@@", &vn);
+        size_t cn = vn;
+        uint8_t* list = vc && vn > kCaptainListSlot ? (uint8_t*)vc[kCaptainListSlot] : nullptr;
+        uint8_t* entry = list && SigMatchAt(list, kCodeCaptainListStart) ? SigFindIn(list, 0x200, kCodeCaptainListEntry) : nullptr;
+        g_vtOfficerCorps = FindVtableByRtti(".?AVCCountryArmyOfficerCorpView@@", &vn);
+        size_t an = 0;
+        g_vtCaptainWindow = vc;
+        g_vtAdmiralWindow = FindVtableByRtti(".?AVCNavyLeaderWindow@@", &an);
+        bool open = cn > kRosterWindowIsOpenSlot && an > kRosterWindowIsOpenSlot && g_vtAdmiralWindow &&
+                    SigMatchAt((uint8_t*)vc[kRosterWindowIsOpenSlot], kCodeRosterWindowIsOpen) &&
+                    SigMatchAt((uint8_t*)g_vtAdmiralWindow[kRosterWindowIsOpenSlot], kCodeRosterWindowIsOpen);
+        if (!setup || !click || !fb || !sw || !entry || !g_vtOfficerCorps || !open || Rd<uint32_t>(sw, kCodeOfficerCorpsSubWindowsDisp) > 0x8000 ||
+            entry[kCodeCaptainListEntryOffset] > 0x80) {
+            Log("ship_domains: the Officer Corps' rosters are not as analysed; they list every admiral and ship");
+        } else {
+            g_ocRoot = (OcRoot_t)SigFollowRel32(setup + kSigOfficerCorpsRootCall);
+            g_ocFindWindow = (FindIn_t)SigFollowRel32(setup + kSigOfficerCorpsFindWindowCall);
+            g_ocFindButton = (FindIn_t)SigFollowRel32(fb + kCodeOfficerCorpsFindButtonCall);
+            g_ocWindows = Rd<uint32_t>(sw, kCodeOfficerCorpsSubWindowsDisp);
+            g_captainEntry = entry[kCodeCaptainListEntryOffset];
+            bool hooked = HookQueue(setup, (void*)&HookOfficerCorpsSetup, (void**)&g_ocSetupOrig, "ship_domains_officer_corps");
+            hooked = hooked && HookQueue(click, (void*)&HookButtonClick, (void**)&g_buttonClickOrig, "ship_domains_roster_click");
+            hooked = hooked && HookQueue(list, (void*)&HookCaptainList, (void**)&g_captainListOrig, "ship_domains_captain_list");
+            if (!hooked) {
+                HookUnqueue(setup), HookUnqueue(click), HookUnqueue(list);
+                Log("ship_domains: the Officer Corps' roster hooks could not be queued; they list every admiral and ship");
+            } else {
+                g_ocSetup = setup, g_buttonClick = click, g_captainList = list;
+                Log("ship_domains: Officer Corps rosters: setup %s, button click %s, captain list %s, windows +0x%x, captain entry +0x%x",
+                    SigDescribe(setup).c_str(), SigDescribe(click).c_str(), SigDescribe(list).c_str(), g_ocWindows, g_captainEntry);
+            }
         }
     }
     if (ok) {

@@ -6,6 +6,12 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **`ship_domains`: Officer Corps rosters by domain** (NOTES.md U29). A domain may name two buttons of
+  its own (`officer_corps = { admirals = ... captains = ... }`): they open the game's admiral and
+  captain windows for the domain's admirals and ships only, Navy Command's for the rest. A ship's
+  captain promoted becomes the admiral of the ship's domain (was: of the domain whose map mode is on).
+  2 new signatures and 3 code shapes, checked on 1.20.1, 1.20, 1.19.5 and 1.19.4.2. The planets test:
+  Space Command's Fleet Admirals and Captains buttons.
 - **New feature `spirit_views`** (engine tier; guard `hoi4_loader_feature_spirit_views`; MODDING.md
   "Spirit slots in a section of their own", NOTES.md U28.10). A mod's Officer Corps spirit slots in a
   view of their own (`common/hoi4_loader_spirit_views`): the game's slots, picker, costs and AI, shown

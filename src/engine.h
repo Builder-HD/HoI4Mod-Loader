@@ -347,6 +347,10 @@ struct ShipDomainHooks {
     // A domain's admirals: the token of the character flag that marks them (0: the domain has none:
     // its fleets take any admiral). Any thread. Optional.
     int (*leaderFlag)(int domain);
+    // A domain's own Officer Corps roster buttons (names in countryofficercorpview.gui): which 0 its
+    // admirals', 1 its ships' captains'; null for none (its admirals and ships stay in Navy Command's
+    // lists). Main thread. Optional.
+    const char* (*rosterButton)(int domain, int which);
 };
 const void* RegionDominanceObject(int regionId);  // the region's CNavalRegionDominance, null if unresolved
 bool HookShipDomains(const ShipDomainHooks& hooks);
