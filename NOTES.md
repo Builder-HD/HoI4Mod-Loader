@@ -9987,3 +9987,46 @@ child of the Officer Corps it is dragged only inside it.
   (`space_command_spirit`, `space_academy_spirit`, `space_fleet_spirit`, navy type), the stats row
   and the effects stay.
 - New branch `feature/spirit-views` from `feature/space-officer-corps`.
+
+### U28.11: spirit_views, built (2026-12-02)
+
+Owner: yes, a loader feature, "small very general hooks".
+
+**Analysis (1.20.1, same on 1.20, 1.19.5, 1.19.4.2).** The Officer Corps window's setup (a virtual
+method, FUN_14179b4c0) calls the spirit view builder FUN_141dace80(controller, ?, window, prefix) for
+"army", "navy", "air" (controllers at the window +0x618/+0x658/+0x698, 0x40 bytes: +8 the view, +0x10
+its grid, +0x20/+0x2c the entries). The builder: FUN_14105e720(prefix + "_spirit") -> the category type
+(a token lookup: 1..4 for the spirit types, 0 for an unknown name); FindWindow(window, prefix +
+"_spirits_view") (FUN_142336390, recursive); FindGridBox(view, "spirit_grid") (FUN_142339dd0); the old
+grid emptied (FUN_1414246e0(grid): each child's deleting destructor, so the grid owns its entries); then
+for each idea category (FUN_140a92360(db, i): +8 valid, +0x78 type) of the type, its slot
+(FUN_140a92680(db, &cat+0x10): +0x10 valid, +0x38 the name), an entry FUN_141dac0a0(mem, ?, slot name +
+"_entry", callback, slot, category, controller), stored in the controller's list and added to its grid
+(FUN_1402f7ea0(grid, entry, 1), `mov rcx, [r14+0x10]` right after the constructor).
+
+**Hooks (two).** The entry constructor (only the builder calls it): for a slot listed in
+`common/hoi4_loader_spirit_views`, the controller's grid field points at the mod's view's grid until the
+next entry (or the builder's end), so the builder's add puts it there. The builder: before a run, the
+mod's grids this controller filled are emptied with the game's own function. The entry stays in the
+type's controller: the game updates it, its click opens the game's picker (one at a time, movable over
+the screen, back to its place when closed, closed with the Officer Corps), the costs are the type's
+experience (navy experience for navy spirits: the earlier scripted picker's command power was wrong),
+the AI picks as for any navy spirit. Fail safe: unknown shape -> no hooks; a fault -> off for the
+session, the grid field restored.
+
+**Checks.** `kSigSpiritViewBuild` (1 match on four builds), 5 code shapes in it (find view, find grid,
+clear, entry make, entry add; the grid field +0x10 the same in three of them, slot name +0x38).
+Signatures 231/231, shapes 114/114 on four builds; smoke passed (stubs regenerated, MODDING tables).
+
+**The planets test.** The scripted slots and picker are gone: `common/idea_tags` three categories of
+`type = navy_spirit` (Space Command 50, Space Academy 20, Space Fleet 35, vanilla's costs), their ideas
+(modifiers for the stats row, equipment bonuses for the space hulls, `ai_will_do`), the templates
+copied from vanilla's navy slots (`naval_command_spirit`, `naval_academy_spirit`, `navy_spirit`:
+their emblems), `space_spirits_view` in Space Command where vanilla's navy view is in Navy Command.
+
+In game (1.20.1, Earth A, +100 navy experience for the test only): Navy Command keeps its three
+slots, Space Command shows its three; a space slot opens the game's picker ("Spirit of the Space
+Command", four perks, cost in navy experience, the tooltip with each hull's bonuses); opening a navy
+slot replaces it; Deep Space Patrols and Orbital Gunnery picked (navy experience 100 -> 30): their
+icons in front of the slots' emblems, the stats row Speed 10%, Attack 5%, Range 15%, Detection 5%.
+No error.log or loader.log errors. Not tested yet: a loaded save (the builder's second run).
