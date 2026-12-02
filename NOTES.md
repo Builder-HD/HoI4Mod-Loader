@@ -10269,3 +10269,31 @@ Steps (the owner tests after each): 1. the loader's shown/hidden/stages with a t
 Death Star planet on the map; 3. the focus and the construction; 4. the rewards and upgrades; 5. the
 superlaser special project and a planet destroyed. Special projects need 1.20's own DLC (Götterdämmerung).
 Branch `feature/death-star` from `feature/space-admiral-traits`.
+
+### U31.4: the owner's rework of the construction (2026-12-02; replaces U31.3's start and phases)
+
+Owner: the focuses first ("Project Stardust"), then the construction appears but can't be entered
+yet; 5 to 7 focuses choosing its character (quality, speed, firepower, ...); during them the special
+projects (engine, superlaser, a third) and decisions; one final focus locks the decisions and finishes
+it: only then the planet can be set foot on. The owner has Gotterdammerung (special projects).
+
+- **The loader (U31.1) gets a stage that is shown but closed:** in `stages`, a stage may be
+  `enter = no`: the planet's disc and name shown on the space map, but the camera can't go onto it.
+- **The focus tree (proposed, 7 + the final):**
+  1. Project Stardust: the skeleton appears (stage 1, closed); the three special projects and the
+     construction decisions open.
+  2. Prefabricated Sections (speed) or Precision Assembly (quality).
+  3. Kyber Crystal Shipments (firepower: the superlaser) or Layered Deflectors (defence).
+  4. Turbolaser Emplacements (defence around its orbit).
+  5. Conscripted Labour (cheap and fast, stability down) or Imperial Engineering Corps (costly, better).
+  6. Hangar Complexes (starfighters, an air base in orbit).
+  7. Hyperdrive Integration (needs the engine project).
+  Final: Fully Operational: needs the three special projects done; locks the decisions; the station
+  finished (stage 2, open), its states handed over, the rewards.
+- **Special projects (three):** the Superlaser, the Hyperdrive (station-scale, later moving it
+  between systems), the Hypermatter Reactor (canon: what powers it; feeds the superlaser's recharge).
+- **Decisions while it is built (locked by the final focus):** e.g. Expedite Construction (more
+  factories, faster), Requisition Materials (steel, chromium), Jedha Kyber Mining (the superlaser
+  project faster), Security Crackdown (against sabotage, stability cost).
+- **Heavy:** long focuses, the factories and resources the decisions eat, three special projects at
+  once; **rewarding:** U31.3's rewards, the superlaser, the upgrades the choices made.
