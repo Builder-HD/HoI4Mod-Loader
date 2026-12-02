@@ -10118,3 +10118,55 @@ Navy Command's Admirals lists him, Fleet Admirals not. No loader.log or error.lo
 **Not yet:** the game's own wording in those windows ("Admirals" as the window title, "Admiral" before
 a name, "promote ... to the rank of Admiral") is the same for both lists; the citation badge counts
 Navy Command's button only.
+
+## U30: Fleet Admiral traits (plan, 2026-12-02)
+
+Owner: Fleet Admirals get traits of their own instead of the navy's; a long list of ideas (a space
+tree of 7 roots and ~40 traits, 14 personalities, 14 earned, 5 upgraded, 3 terrain), "IDEAS, NOT
+NECESSARY: take some of them, make them work". The space mod is Star Wars (canon names).
+
+### U30.1: what vanilla's data does (common/unit_leader/00_traits.txt)
+
+- Navy tree: 7 earned roots (`basic_trait`, `gain_xp` in combat scope, e.g. `capital_ship > 0`,
+  `screen_ship > 0.5`, `is_winning`, `gain_xp_on_spotting`; `gui_row`, column 0) and 22 assignable
+  traits under them (`any_parent`/`all_parents`, `mutually_exclusive`, `gui_row`/`gui_column`).
+- 18 navy personalities (`personality_trait`, rolled by `new_commander_weight`, FROM = the country:
+  academy spirits set factors), 4 terrain traits (`basic_terrain_trait`,
+  `gain_xp = { is_fighting_in_terrain = <terrain> }`).
+- Every trait may have `allowed` (unit leader scope): the Fleet Admirals' traits allow only admirals
+  with the space domain's flag, vanilla's navy traits only admirals without it.
+
+### U30.2: proposed (data; the loader only for the personality)
+
+The space mod (tools/space_mod.py), all data:
+1. **Vanilla's navy traits** for navy admirals only: the generator copies vanilla's 00_traits.txt with
+   `allowed = { NOT = { has_character_flag = space_admiral } }` added to the navy's (a mod replaces the
+   file; army traits untouched).
+2. **A space tree** (allowed: the flag): 7 earned roots as the navy's, space-themed: Line of Battle
+   (capital ships), Screen Commander (screens), Carrier Group Commander (space fighters), Hit-and-Fade
+   Raider, Holotable Tactician (winning), Long-Range Sensors (spotting), Damage Control Drills. Under
+   them about 14 assignable traits from the list: Turbolaser Gunnery / Deflector Discipline (one of
+   them) -> Full Broadside / Divert Power to Shields!, Star Destroyer Wedge; Corvette Wolfpack,
+   Point-Defense Master, Picket Line; Hangar Bay Chief -> Starfighter Screen / Bomber Run; Hyperspace
+   Ambush / Running Dark (one of them), Hammerhead Maneuver (needs Hyperspace Ambush and Corvette
+   Wolfpack); Microjump Maneuvers / Tractor Beam Lock (one of them), Master of the Holotable; Probe
+   Droid Network. Effects with vanilla's leader modifiers (they act on the admiral's fleet, which is a
+   space fleet).
+3. **Terrain:** Deep Space Navigator, Asteroid Field Ace, Hyperlane Runner (the space terrains).
+4. **Personalities (8):** By the Book, Reckless, Overcautious, Drops Out Too Close, Code of Honour,
+   Rules Through Fear, Calm Under Fire, Former Fighter Jockey.
+5. Each trait names its own sprite (a vanilla icon until the owner's).
+Left for later (need factions, techs or eras that don't exist yet): Base Delta Zero, Planet-Killer
+Overseer, Death Squadron Flagship, Gravity Well Tactics (Interdictor tech), the faction-only
+personalities, the upgraded traits.
+
+**The loader (general):** a promoted captain's admiral is made, personality rolled from the navy's,
+before the loader marks it the domain's. A ship_domains on_action `on_domain_admiral` (ROOT = the new
+admiral, unit leader scope; FROM = the country), fired right after the loader marks an admiral of a
+domain: the mod swaps the personality there (remove the navy's, add a space one by weights). Research
+first: how the game fires its unit leader on_actions (`on_unit_leader_promote_from_ranks_*`).
+
+To test first in game: does the trait tree hide traits a leader is not `allowed` (then the space tree
+can reuse the navy's rows), or show them locked (then the space tree needs rows of its own)?
+
+Branch `feature/space-admiral-traits` from `feature/space-rosters`.
