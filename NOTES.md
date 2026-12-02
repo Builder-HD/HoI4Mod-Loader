@@ -10208,3 +10208,64 @@ trees share the rows.
 
 Later: Base Delta Zero, Planet-Killer Overseer, Death Squadron Flagship, Gravity Well Tactics, faction
 personalities and the upgraded traits (they need factions, techs or eras); "Admiral" wording (U29.4).
+
+## U31: the Death Star, a planet built in game (plan, 2026-12-02)
+
+Owner: the Death Star as a planet that is spawned in, "so much cooler"; both stages (hidden, then a
+skeleton, then the finished station); and the opposite too: a planet that disappears at runtime. A
+national focus starts the construction, special projects for things like the superlaser, upgrades
+(orbital defences: defence around its orbit). It should feel HEAVY to build and be really rewarding.
+
+The map is fixed when the game loads: the Death Star's provinces and states exist from the start (a
+planet of the generated map), the loader only shows them when the game says so.
+
+### U31.1: the loader (globe, general: any planet of any mod)
+
+A planet's look by the game's state, read from global flags (saved with the game, the same on every
+machine; script sets them with `set_global_flag`, a value for a stage):
+```
+planet = {
+    ...
+    shown_by = hl_planet_death_star      # hidden until this global flag is set
+    hidden_by = hl_planet_alderaan_gone  # hidden while this global flag is set (a planet destroyed)
+    stages = {                           # the image (space map disc, overview) by the flag's value
+        flag = hl_planet_death_star
+        1 = "gfx/.../death_star_skeleton.png"
+        2 = "gfx/.../death_star.png"
+    }
+}
+```
+A hidden planet: no sphere, no disc or orbit on the space map, no name; the camera can't go there
+(jumps and zooming skip it), clicks there do nothing. Its provinces and units still exist: what
+happens to them is the mod's script (the loader only draws). Research first: how the globe builds its
+per-planet constants and picks the camera's planet, and reading global flags each frame cheaply.
+
+### U31.2: the map (tools/make_planets_map.py, general)
+
+`--extra-planet` style option for a small round planet with its own look (grey plating, the
+superlaser dish, the equatorial trench in the colour map) and a few states, owned by a placeholder tag
+that never plays until it is handed over.
+
+### U31.3: the space mod (separable, as the Space Command)
+
+- **Start:** a national focus (a small space focus tree for the test countries; the factions later):
+  "The Ultimate Weapon", long; it reveals the skeleton (stage 1) and starts the construction.
+- **Heavy:** construction phases as timed missions (decisions), each needing the last: hull frame,
+  reactor core, superlaser housing, final plating; months each, political power, a large share of the
+  civilian factories while they run (`civilian_factory_use`), steel and chromium; about two years in
+  all for a strong country, longer for a weak one. Delays if the work is sabotaged (later: espionage).
+- **Rewarding:** finished, the states go to the builder (stage 2): a dynamic modifier "The Ultimate
+  Weapon" (space dominance, command power, stability; enemies' war support down), the station a
+  fortress in orbit.
+- **Special projects:** the Superlaser (its prototype unlocks "Fire the Superlaser": a target planet's
+  states devastated and the planet hidden by `hidden_by`, an Alderaan), later its upgrades (recharge,
+  a single-reactor ignition against fleets).
+- **Upgrades:** Turbolaser Batteries, Deflector Shield Generator, Hangar Complex, Tractor Beam Array:
+  each a long, costly decision; defence and dominance in its orbit.
+- **Ties in:** the Fleet Admirals' Planet-Killer Overseer trait (U30 "later") needs the finished
+  Death Star.
+
+Steps (the owner tests after each): 1. the loader's shown/hidden/stages with a test planet; 2. the
+Death Star planet on the map; 3. the focus and the construction; 4. the rewards and upgrades; 5. the
+superlaser special project and a planet destroyed. Special projects need 1.20's own DLC (Götterdämmerung).
+Branch `feature/death-star` from `feature/space-admiral-traits`.
