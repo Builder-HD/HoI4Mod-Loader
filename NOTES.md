@@ -10075,3 +10075,46 @@ Checked on the four builds; the owner tests. Branch `feature/space-rosters` from
   Admiral. The navy keeps "Admiral"; for space, e.g. "Fleet Admiral" (commands a fleet) or "Commodore"
   (a promoted captain). It names the button, the list's title and the tooltips (localisation; the
   game's leader windows show no rank before a name).
+
+### U29.4: built (2026-12-02)
+
+Owner: yes to the plan; the space admiral is a **Fleet Admiral** (canon Imperial rank).
+
+**Analysis (1.20.1, the same on 1.20, 1.19.5, 1.19.4.2).**
+- The Officer Corps setup FUN_14179a5d0(view): root FUN_1412c8730(view), `officer_core_view` in it
+  (FUN_142336390(root, &name, 1, 1)), its buttons by name (FindButton FUN_142335dd0(core, &name, 0, 1)):
+  `commander_roster_navy` (+0x1d88) gets the view's observer (+0xc80), `commander_roster_ship` a bound
+  lambda (+0x1da0; its call FUN_14179e190 toggles the captain window: open -> close, else open).
+- The roster windows: pointers in the view at +0x2478 .. +0x2498 (five). `CShipCaptainWindow`'s items
+  (slot 9, FUN_141b5ab00(window, out, country, ?)): every ship of the country (FUN_140734580), each as
+  ship + 0x18; out = {data, capacity +8, count +0xc}. Its and `CNavyLeaderWindow`'s slot 5 is "is open"
+  (their GUI window at +0x6c0 / +0x678 shown). The admiral roster is a `CNavyLeaderWindow` without a
+  fleet, using the leader filter FUN_141b647e0 (U27) as the fleet commander picker does.
+- A button's click FUN_142321e10(button, force, ?): when pressed (+0xb0 == 1) or forced, its observers
+  (button +0x80: list +8, count +0x18, each one's slot +8) get the event (type 5, the button at +0x18).
+
+**Hooks.** The setup (after it: the view, Navy Command's two buttons and each domain's by name); the
+click (a domain's button -> Navy Command's, forced, the domain remembered; Navy Command's -> the navy
+remembered; when a click for another list closed the window it was showing, it is clicked again so the
+window opens with the new list); the captain list (after it: entries of another list removed, only in
+the Officer Corps' own windows); the existing leader filter (in the Officer Corps' windows without a
+fleet: the remembered list's admirals). Promotion: by the ship (`ShipOf(cmd + 0x28)` -> its domain), no
+longer by the map mode. Fail safe: unknown shapes -> no roster hooks (the game's lists), a fault -> off.
+
+**Checks.** 2 signatures (`kSigOfficerCorpsSetup`, `kSigButtonClick`), 3 code shapes groups
+(find button, sub-windows; captain list start and entry; is open), 233/233 signatures and 115/115
+shapes on four builds; smoke passed.
+
+**The planets test.** Space Command's `commander_roster_space` ("Fleet Admirals") and
+`commander_roster_space_ship` ("Captains"), copies of Navy Command's; the space domain's
+`officer_corps` in a file of the space mod's own (merged into the generator's domain).
+
+In game (1.20.1, Earth A): Space Command's Captains lists the six spaceships, Navy Command's only the
+test destroyer; switching between the two keeps the window open with the other list. Promoting Captain
+Bernard Richter (Orbital Cruiser 1): `a captain promoted from a ship of domain 1 is its admiral`;
+Fleet Admirals lists him, Navy Command's Admirals not. Promoting the destroyer's Captain Carl Keller:
+Navy Command's Admirals lists him, Fleet Admirals not. No loader.log or error.log errors.
+
+**Not yet:** the game's own wording in those windows ("Admirals" as the window title, "Admiral" before
+a name, "promote ... to the rank of Admiral") is the same for both lists; the citation badge counts
+Navy Command's button only.
