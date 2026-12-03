@@ -3,6 +3,7 @@
 
     python -I tools/make_planets_map.py --game "<HoI4 folder>" --out "<Documents>/mod/hoi4_loader_planets_test"
         [--tags PLA,PLB] [--gap 256] [--background <image>] [--space-height 2048] [--planet-sizes 5,3]
+        [--lite PLB|all] [--space-map <band folder> --space-planets endor,jakku]
 
 Reads the owner's own vanilla install and writes a total-conversion map mod (NOTES Part T): copy k of
 the map lies at z = k * (map height + gap), its provinces, states and strategic regions numbered after
@@ -10,7 +11,8 @@ the copies before it; the gaps between the copies are lake provinces (neither la
 movement, so nothing walks or sails from one copy to another). Above the copies a space band (NOTES.md
 Part U): sea provinces in space zones, a hole per planet (its size in space: --planet-sizes) holding
 hidden port provinces round its border (each its own state, given to a country's spaceport by
-script) around a lake; spaceship hulls and units. Every copy is owned entirely by one new
+script) around a lake; spaceship hulls and units. --space-map takes a space map of the mod's own instead
+of the grid (plan_space_map: its provinces, zones, terrains and planets' pockets). Every copy is owned entirely by one new
 country (one tag per copy). The generated files are copies of game data: never commit them.
 """
 import argparse
@@ -135,6 +137,40 @@ def read_bmp(path):
     stride = (w * bpp // 8 + 3) & ~3
     rows = [data[off + r * stride: off + (r + 1) * stride] for r in range(h)]  # bottom-up: rows[0] is z = 0
     return {"head": bytearray(data[:off]), "w": w, "h": h, "bpp": bpp, "stride": stride, "rows": rows}
+
+
+def province_neighbours(bmp, ids):
+    """Each province's neighbours (sharing a pixel edge) in a 24-bit BMP; ids: BGR bytes -> province."""
+    import itertools
+    w = bmp["w"]
+    near = {}
+
+    def link(a, b):
+        if a != b:
+            near.setdefault(a, set()).add(b)
+            near.setdefault(b, set()).add(a)
+    prev = None
+    for row in bmp["rows"]:
+        runs, x = [], 0
+        for bgr, g in itertools.groupby(row[i:i + 3] for i in range(0, w * 3, 3)):
+            n = sum(1 for _ in g)
+            runs.append((x + n, ids[bgr]))
+            x += n
+        for (_, a), (_, b) in zip(runs, runs[1:]):
+            link(a, b)
+        if prev:
+            i = j = 0
+            while i < len(prev) and j < len(runs):
+                link(prev[i][1], runs[j][1])
+                if prev[i][0] < runs[j][0]:
+                    i += 1
+                elif prev[i][0] > runs[j][0]:
+                    j += 1
+                else:
+                    i += 1
+                    j += 1
+        prev = runs
+    return near
 
 
 def write_bmp(path, bmp, rows):
@@ -325,9 +361,24 @@ def plan_space(map_w, z0, hs, sizes, next_id, free_colour, cell=96):
     def centre(c):
         return (xb[c[0]] + xb[c[0] + 1]) / 2.0, z0 + (yb[c[1]] + yb[c[1] + 1]) / 2.0
 
-    return {"next_id": next_id, "nx": nx, "ny": ny, "xb": xb, "yb": yb, "ws": ws, "hs": hs, "z0": z0, "info": info,
-            "colour": colour, "ports": ports, "inner": inner, "sea": sea, "edge": edge, "holes": holes, "centre": centre,
-            "belt_cols": belt_cols, "lane_cells": lane_cells}
+    sp = {"next_id": next_id, "nx": nx, "ny": ny, "xb": xb, "yb": yb, "ws": ws, "hs": hs, "z0": z0, "info": info,
+          "colour": colour, "ports": ports, "inner": inner, "sea": sea, "edge": edge, "holes": holes, "centre": centre,
+          "belt_cols": belt_cols, "lane_cells": lane_cells}
+    # What the rest reads of either kind of space map: positions, terrains, each planet's disc.
+    for pt in ports:
+        pt["xy"], pt["out_xy"] = centre(pt["cell"]), centre(pt["out"])
+        (x, z), (ox, oz) = pt["xy"], pt["out_xy"]
+        pt["bxy"] = (x + (ox - x) * 0.3, z + (oz - z) * 0.3)  # buildings: towards the sea it opens on
+    for c in sea:
+        c["xy"], c["terrain"] = centre(c["cell"]), space_terrain(sp, c["cell"])
+    sp["discs"] = []
+    for ix0, iy0, n5 in holes:
+        cx, cz = centre((ix0 + n5 // 2, iy0 + n5 // 2))
+        half = max(ws / nx, hs / ny) * n5 / 2.0  # half the hole's side: the disc reaches its corners
+        sp["discs"].append((cx, cz, int(half * 1.4142136) + 4))
+    lane = sorted(c for c, kk in lane_cells.items() if kk == 0)
+    sp["lane_start"] = info[lane[0]] if lane else None
+    return sp
 
 
 def space_terrain(sp, cell):
@@ -335,6 +386,232 @@ def space_terrain(sp, cell):
     if tuple(cell) in sp["lane_cells"]:
         return "space_hyperlane"
     return "space_asteroids" if cell[0] // 6 in sp["belt_cols"] else "space_deep"
+
+
+def plan_space_map(band, map_w, z0, keys, next_id, free_colour):
+    """A space map of the mod's own (--space-map, MODDING.md): band/map/provinces.bmp (24-bit, its width a
+    multiple of 256 and at most the map's less 256, its height a multiple of 256), band/map/definition.csv
+    (ids 1..n; sea provinces, lakes, and a land province in the middle of each planet's pocket),
+    band/map/strategicregions/ (ids 1..m), band/planets.csv (key;name;...;centre_province;...;x;...;
+    y_map;radius;centre_radius, y from the band's bottom). The planets of `keys` (one per copy, in its
+    order) get their pocket's centre split into up to 8 hidden ports, wedges meeting in the middle (land,
+    each its own state; its naval base on the sea it touches most; no lake in the middle: the game
+    looks for a region's province at the average of its provinces' positions, NOTES.md V4); every
+    other planet's centre is a lake. The band's provinces get new ids from next_id and colours of
+    their own; lake tiles fill the map's east of it."""
+    import itertools
+    import math
+    bmp = read_bmp(os.path.join(band, "map", "provinces.bmp"))
+    wb, hs = bmp["w"], bmp["h"]
+    if bmp["bpp"] != 24 or wb % 256 or hs % 256 or wb > map_w - 256:
+        fail("--space-map: provinces.bmp must be 24-bit, its width a multiple of 256 up to %d, its height a multiple of 256 "
+             "(it is %d x %d, %d bits)" % (map_w - 256, wb, hs, bmp["bpp"]))
+    defs = [l.split(";") for l in read_text(os.path.join(band, "map", "definition.csv")).splitlines() if l.strip()]
+    defs = [f for f in defs if f[0].strip().isdigit() and int(f[0]) > 0]
+    kind = {int(f[0]): f[4] for f in defs}
+    terrain = {int(f[0]): f[6] for f in defs}
+    by_bgr = {bytes((int(f[3]), int(f[2]), int(f[1]))): int(f[0]) for f in defs}
+    lines = read_text(os.path.join(band, "planets.csv")).splitlines()
+    head = lines[0].split(";")
+    planets = {}
+    for line in lines[1:]:
+        if line.strip():
+            f = dict(zip(head, line.split(";")))
+            planets[f["key"]] = f
+    for key in keys:
+        if key not in planets:
+            fail("--space-planets: %s is not in %s (it has %s)" % (key, os.path.join(band, "planets.csv"), ", ".join(planets)))
+    centres = {int(planets[key]["centre_province"]): k for k, key in enumerate(keys)}
+    others = {int(f["centre_province"]) for key, f in planets.items() if key not in keys}
+
+    # One pass over the band: each province's centroid, the centres' pixels.
+    rows = [r[:wb * 3] for r in bmp["rows"]]
+    acc = {}
+    cpix = {c: [] for c in centres}
+    runs = []
+    for z, row in enumerate(rows):
+        x = 0
+        for bgr, run in itertools.groupby(row[i:i + 3] for i in range(0, wb * 3, 3)):
+            n = sum(1 for _ in run)
+            p = by_bgr.get(bgr)
+            if p is None:
+                fail("--space-map: provinces.bmp has a colour without a definition at (%d, %d)" % (x, z))
+            a = acc.setdefault(p, [0.0, 0.0, 0])
+            a[0] += n * (x + (n - 1) / 2.0 + 0.5)
+            a[1] += n * (z + 0.5)
+            a[2] += n
+            if p in cpix:
+                cpix[p].extend((xx, z) for xx in range(x, x + n))
+            runs.append((p, x, n, z))
+            x += n
+    # Each province's position: its pixel nearest to its centroid (a position outside the province, e.g. a
+    # weather position on a lake or in a concave zone's hollow, sends the game into a search that divides
+    # by zero; NOTES.md V4).
+    cen = {p: (a[0] / a[2], a[1] / a[2]) for p, a in acc.items()}
+    best = {}
+    for p, x, n, z in runs:
+        cx, cz = cen[p]
+        px = min(max(cx, x + 0.5), x + n - 0.5)
+        px = int(px) + 0.5
+        d = (px - cx) ** 2 + (z + 0.5 - cz) ** 2
+        if p not in best or d < best[p][0]:
+            best[p] = (d, px, z + 0.5)
+    xy = {p: (b[1], z0 + b[2]) for p, b in best.items()}
+    del runs
+
+    # New ids and colours, in the band's order.
+    newid, colour = {}, {}
+    for f in defs:
+        p = int(f[0])
+        if p not in acc or p in centres:
+            continue
+        newid[p] = next_id
+        colour[next_id] = free_colour(next_id * 7919)
+        next_id += 1
+    inner, ports, override = [], [], {}
+    for c, k in sorted(centres.items(), key=lambda t: t[1]):
+        pl = planets[keys[k]]
+        px, pz = float(pl["x"]), float(pl["y_map"])
+        cr = float(pl["centre_radius"])
+        sector = {}
+        for x, z in cpix[c]:
+            dx, dz = x + 0.5 - px, z + 0.5 - pz
+            s = int((math.atan2(dz, dx) % (2 * math.pi)) / (math.pi / 4)) % 8
+            sector.setdefault(s, []).append((x, z))
+        if -1 in sector:
+            inner.append((next_id, k))
+            colour[next_id] = free_colour(next_id * 7919)
+            for x, z in sector[-1]:
+                override[(x, z)] = next_id
+            next_id += 1
+        n = 0
+        for s in range(8):
+            if s not in sector:
+                continue
+            pid = next_id
+            next_id += 1
+            colour[pid] = free_colour(pid * 7919)
+            touch = {}
+            for x, z in sector[s]:
+                override[(x, z)] = pid
+                for xx, zz in ((x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)):
+                    if 0 <= xx < wb and 0 <= zz < hs:
+                        q = by_bgr[rows[zz][xx * 3:xx * 3 + 3]]
+                        if kind.get(q) == "sea":
+                            touch[q] = touch.get(q, 0) + 1
+            if not touch:
+                fail("--space-map: planet %s: a port without a sea next to it" % keys[k])
+            out = max(touch, key=touch.get)
+            sx = sum(x + 0.5 for x, _ in sector[s]) / len(sector[s])
+            sz = sum(z + 0.5 for _, z in sector[s]) / len(sector[s])
+            ix, iz = min(sector[s], key=lambda q: (q[0] + 0.5 - sx) ** 2 + (q[1] + 0.5 - sz) ** 2)
+            at = (ix + 0.5, z0 + iz + 0.5)  # its pixel nearest its centroid: buildings and units there too
+            ports.append({"id": pid, "k": k, "n": n, "sea_band": out, "xy": at, "out_xy": xy[out], "bxy": at})
+            n += 1
+    for pt in ports:
+        pt["sea"] = newid[pt.pop("sea_band")]
+    sea = [{"id": newid[p], "xy": xy[p], "terrain": terrain[p]} for p in newid if kind[p] == "sea"]
+    lakes = [newid[p] for p in newid if kind[p] != "sea"]  # the band's lakes, and the other planets' centres
+    edge = []
+    for t in range(hs // 256):
+        for col in range(wb // 256, map_w // 256):
+            edge.append((next_id, t, col))
+            colour[next_id] = free_colour(next_id * 7919)
+            next_id += 1
+    regions = []
+    for path in sorted(glob.glob(os.path.join(band, "map", "strategicregions", "*.txt"))):
+        text = read_text(path)
+        provs = []
+        for x in re.search(r"provinces\s*=\s*\{([^}]*)\}", re.sub(r"#[^\n]*", "", text)).group(1).split():
+            p = int(x)
+            if p in centres:  # the planet's zone holds its ports
+                provs += [pt["id"] for pt in ports if pt["k"] == centres[p]] + [i for i, k in inner if k == centres[p]]
+            elif p in newid:
+                provs.append(newid[p])
+        regions.append((int(re.search(r"\bid\s*=\s*(\d+)", text).group(1)), text, provs))
+    # A zone in pieces (its provinces not all connected) is a map error the game stops at (NOTES.md V4).
+    near = province_neighbours({"w": wb, "rows": rows}, by_bgr)
+    back = {n: p for p, n in newid.items()}
+    for bid, _, provs in regions:
+        here = {back[n] for n in provs if n in back}
+        if any(pt["id"] in provs for pt in ports):
+            here |= {c for c, k in centres.items() if any(pt["id"] in provs for pt in ports if pt["k"] == k)}
+        if not any(kind.get(p) == "sea" for p in here):
+            continue  # lakes only (the game does not mind)
+        start = next(iter(here))
+        seen, todo = {start}, [start]
+        while todo:
+            for q in near.get(todo.pop(), ()):
+                if q in here and q not in seen:
+                    seen.add(q)
+                    todo.append(q)
+        if seen != here:
+            fail("--space-map: zone %d is in pieces (%d of its %d provinces connected); the game stops at such a map"
+                 % (bid, len(seen), len(here)))
+    discs = []
+    for key in keys:
+        pl = planets[key]
+        discs.append((float(pl["x"]), z0 + float(pl["y_map"]), int(math.ceil(float(pl["centre_radius"]))) + 1))
+    lane_start = None
+    if sea and discs:
+        lanes = [c for c in sea if c["terrain"] == "space_hyperlane"]
+        if lanes:
+            cx, cz = discs[0][:2]
+            lane_start = min(lanes, key=lambda c: (c["xy"][0] - cx) ** 2 + (c["xy"][1] - cz) ** 2)["id"]
+    pos = {newid[p]: xy[p] for p in newid}
+    pos.update((pt["id"], pt["xy"]) for pt in ports)
+    pos.update((i, discs[k][:2]) for i, k in inner)
+    return {"band": band, "pos": pos, "next_id": next_id, "ws": wb, "hs": hs, "z0": z0, "rows": rows, "by_bgr": by_bgr, "newid": newid,
+            "override": override, "kind": kind, "terrain_of": terrain, "colour": colour, "ports": ports, "inner": inner,
+            "sea": sea, "lakes": lakes, "edge": edge, "regions": regions, "discs": discs, "lane_start": lane_start,
+            "planets": [planets[k] for k in keys], "others": others}
+
+
+def space_map_rows(sp, map_w):
+    """provinces.bmp rows (bottom-up) of a --space-map band: its provinces recoloured, the pockets split,
+    the lake tiles east of it."""
+    bgr = {}
+    for old, p in sp["by_bgr"].items():
+        if p in sp["newid"]:
+            r, g, b = sp["colour"][sp["newid"][p]]
+            bgr[old] = bytes((b, g, r))
+    wb = sp["ws"]
+    by_z = {}
+    for (x, z), pid in sp["override"].items():
+        by_z.setdefault(z, []).append((x, pid))
+    rows = []
+    for z, row in enumerate(sp["rows"]):
+        out = bytearray(b"".join(bgr.get(row[i:i + 3], b"\0\0\0") for i in range(0, wb * 3, 3)))
+        for x, pid in by_z.get(z, ()):
+            r, g, b = sp["colour"][pid]
+            out[x * 3:x * 3 + 3] = bytes((b, g, r))
+        for pid, t, col in sp["edge"]:
+            if t == z // 256:
+                r, g, b = sp["colour"][pid]
+                out += bytes((b, g, r)) * 256
+        rows.append(bytes(out))
+    return rows
+
+
+def space_map_definitions(sp, continent):
+    lines = []
+    for p, pid in sp["newid"].items():
+        r, g, b = sp["colour"][pid]
+        if sp["kind"][p] == "sea":
+            lines.append("%d;%d;%d;%d;sea;false;%s;0" % (pid, r, g, b, sp["terrain_of"][p]))
+        else:
+            lines.append("%d;%d;%d;%d;lake;false;lakes;0" % (pid, r, g, b))
+    for pid, _ in sp["inner"]:
+        r, g, b = sp["colour"][pid]
+        lines.append("%d;%d;%d;%d;lake;false;lakes;0" % (pid, r, g, b))
+    for pt in sp["ports"]:
+        r, g, b = sp["colour"][pt["id"]]
+        lines.append("%d;%d;%d;%d;land;true;plains;%d" % (pt["id"], r, g, b, continent))
+    for pid, _, _ in sp["edge"]:
+        r, g, b = sp["colour"][pid]
+        lines.append("%d;%d;%d;%d;lake;false;lakes;0" % (pid, r, g, b))
+    lines.sort(key=lambda l: int(l.split(";")[0]))
+    return lines
 
 
 def space_rows(sp, map_w):
@@ -662,16 +939,16 @@ def write_space_content(out, game, sp, tags, loc):
     write_text(os.path.join(out, "common", "on_actions", "hoi4_loader_space_on_actions.txt"),
                "on_actions = {\n\ton_weekly = {\n\t\teffect = {\n\t\t\trandom_country = { hl_space_port_sync = yes }\n\t\t}\n\t}\n}\n")
     belts = lanes = 0
-    for n, (rid, cells) in enumerate(sp["zones"]):
-        if space_terrain(sp, cells[0]["cell"]) == "space_hyperlane":
+    for n, (rid, cells) in enumerate(sp["zones"] if "band" not in sp else ()):  # a band names its own
+        if cells[0]["terrain"] == "space_hyperlane":
             lanes += 1
             loc.append(' SPACE_ZONE_%d:0 "Hyperlane %d"' % (n + 1, lanes))
-        elif space_terrain(sp, cells[0]["cell"]) == "space_asteroids":
+        elif cells[0]["terrain"] == "space_asteroids":
             belts += 1
             loc.append(' SPACE_ZONE_%d:0 "Asteroid Belt %d"' % (n + 1, belts))
         else:
             loc.append(' SPACE_ZONE_%d:0 "Space Zone %d"' % (n + 1, n + 1))
-    write_space_terrain(out, game, loc)
+    sp["terrains"] = write_space_terrain(out, game, loc, sp.get("band"))
     for k, tag in enumerate(tags):
         loc.append(' SPACE_ORBIT_%s:0 "Orbit of Earth %s"' % (tag, chr(ord("A") + k)))
     for pt in sp["ports"]:
@@ -685,11 +962,12 @@ def write_space_content(out, game, sp, tags, loc):
 SPACE_UNITS = ("space_destroyer", "space_light_cruiser", "space_battleship")
 
 
-def write_space_terrain(out, game, loc):
+def write_space_terrain(out, game, loc, band=None):
     """Three naval terrains for the space map (vanilla's terrain file with them added; a strategic
     region picks one with naval_terrain, its provinces' terrain in definition.csv is the same): deep
     space; asteroid belts, where spaceships fight worse and are harder to see; hyperlanes (ships with a
-    hyper engine are meant to race through them: the speed is the loader's part, not terrain data)."""
+    hyper engine are meant to race through them: the speed is the loader's part, not terrain data).
+    With a --space-map (band), its own terrains too. Returns the space terrains' names."""
     text = read_text(os.path.join(game, "common", "terrain", "00_terrain.txt"))
     m = re.search(r"categories\s*=\s*\{", text)
     if not m:
@@ -708,6 +986,35 @@ def write_space_terrain(out, game, loc):
              "\n\tspace_hyperlane = {\n\t\tnaval_terrain = yes\n\t\tcolor = { 120 60 200 }\n\t\tmovement_cost = 1.0\n"
              "\t\tis_water = yes\n\t\tsound_type = sea\n" + lane +
              "\t\tminimum_seazone_dominance = 100\n\t}\n")
+    ours = re.findall(r"^\t(\w+) = \{", added, re.M)
+    terrains = list(ours)
+    if band:
+        # A --space-map's own terrains (its terrain_categories.txt: blocks for the categories), those the
+        # generator does not define; their speeds (common/hoi4_loader_terrain_speed/) and names likewise.
+        extra = read_text(os.path.join(band, "terrain_categories.txt"))
+        for name, body in re.findall(r"^\t(\w+)\s*=\s*\{(.*?)^\t\}", extra, re.M | re.S):
+            if name not in ours:
+                added += "\n\t%s = {%s\t}\n" % (name, body)
+                terrains.append(name)
+        speeds = []
+        for path in sorted(glob.glob(os.path.join(band, "common", "hoi4_loader_terrain_speed", "*.txt"))):
+            for name, body in re.findall(r"^(\w+)\s*=\s*\{(.*?)^\}", read_text(path), re.M | re.S):
+                if name not in ours:
+                    speeds.append("%s = {%s}\n" % (name, body))
+        if speeds:
+            write_text(os.path.join(out, "common", "hoi4_loader_terrain_speed", "hoi4_loader_space_map_speed.txt"),
+                       "# The space map's own terrain speeds (from --space-map).\n" + "\n".join(speeds))
+        for path in sorted(glob.glob(os.path.join(band, "localisation", "english", "*.yml"))):
+            for line in read_text(path).splitlines():
+                mm = re.match(r"\s*([\w.]+):\d*\s", line)
+                if not mm:
+                    continue
+                key = mm.group(1)
+                z = re.fullmatch(r"STRATEGICREGION_(\d+)", key)
+                if z:  # the band's zone names
+                    loc.append(" " + line.strip().replace(key, "SPACE_ZONE_%s" % z.group(1), 1))
+                elif re.sub(r"_desc$", "", key) not in ours:
+                    loc.append(" " + line.strip())
     write_text(os.path.join(out, "common", "terrain", "00_terrain.txt"), text[:m.end()] + added + text[m.end():])
     loc.append(' space_deep:0 "Deep Space"')
     loc.append(' space_deep_desc:0 "The empty space between the worlds."')
@@ -715,6 +1022,7 @@ def write_space_terrain(out, game, loc):
     loc.append(' space_asteroids_desc:0 "A field of rocks: spaceships move and fight slower here, and are harder to spot."')
     loc.append(' space_hyperlane:0 "Hyperlane"')
     loc.append(' space_hyperlane_desc:0 "A corridor of folded space: ships with a hyper engine race through it, others crawl."')
+    return terrains
 
 
 def write_space_tab(out, game, loc):
@@ -813,7 +1121,7 @@ def write_space_map_mode(out, game, loc):
     ])
 
 
-def write_space_domain(out, loc):
+def write_space_domain(out, loc, terrains):
     """The spaceships' domain (hoi4_loader's ship_domains): the space hulls, their bases on the space
     continent (the hidden spaceport docks), its waters (the space terrains). Built spaceships go only to
     the docks and space fleets, regular ships never there, and the two never share a task force or
@@ -822,7 +1130,7 @@ def write_space_domain(out, loc):
     write_text(os.path.join(out, "common", "hoi4_loader_ship_domains", "hoi4_loader_space_domain.txt"),
                "# The spaceships' domain (hoi4_loader ship_domains, MODDING.md).\n"
                "space = {\n\tarchetypes = { space_hull_light space_hull_cruiser space_hull_heavy }\n\tcontinents = { space }\n"
-               "\tterrains = { space_deep space_asteroids space_hyperlane }\n\topen_air_bases = yes\n"
+               "\tterrains = { " + " ".join(terrains) + " }\n\topen_air_bases = yes\n"
                "\tleader_flag = space_admiral\n"
                "\tmap_mode = { button = hl_space_map_mode_button glow = hl_space_map_mode_glow naval_look = hl_space_naval_button }\n}\n")
     loc.extend([
@@ -954,9 +1262,8 @@ def write_space_start(out, sp, tags, capitals, variants):
                            for i in range(2))
             hyper = ("\tfleet = {\n\t\tname = \"Hyper Squadron\"\n\t\tnaval_base = %d\n\t\ttask_force = {\n"
                      "\t\t\tname = \"Hyper Squadron\"\n\t\t\tlocation = %d\n%s\n\t\t}\n\t}\n" % (port["id"], port["id"], hs))
-        lane = sorted(c for c, kk in sp["lane_cells"].items() if kk == 0)
-        if k == 0 and lane and "ship_hull_light_1_hyper" in variants:
-            start = sp["info"][lane[0]]
+        if k == 0 and sp["lane_start"] and "ship_hull_light_1_hyper" in variants:
+            start = sp["lane_start"]
             race = ""
             for fname, unit, version in (("Lane Test Hyper", "space_destroyer", "Hyper Frigate"),
                                          ("Lane Test Plain", "space_destroyer", "Orbital Frigate")):
@@ -978,6 +1285,9 @@ def write_space_start(out, sp, tags, capitals, variants):
 
 # --- The mod ---------------------------------------------------------------------------------------
 
+LITE_SEA_GROUP = 3  # a lite copy's sea provinces: up to this many vanilla ones each (NOTES.md V4)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--game", required=True)
@@ -989,7 +1299,12 @@ def main():
                     help="map rows of the space band (a multiple of 256; 0: no space)")
     ap.add_argument("--no-death-star", action="store_true", help="no Death Star (NOTES.md U31) above the space band")
     ap.add_argument("--lite", default="",
-                    help="tags (or 'all') whose copy is lite: each state's land provinces one province (NOTES.md V3)")
+                    help="tags (or 'all') whose copy is lite: each state's land provinces one province, its sea provinces "
+                         "in groups of up to 3 (NOTES.md V3, V4)")
+    ap.add_argument("--space-map", default="",
+                    help="a folder with a space map of its own instead of the grid (see plan_space_map; NOTES.md V4)")
+    ap.add_argument("--space-planets", default="",
+                    help="with --space-map: per tag the key of its planet in the folder's planets.csv")
     ap.add_argument("--planet-sizes", default="",
                     help="each planet's size in space: its hole's side in cells of about 96 pixels, odd, 3 to 9, "
                          "in the order of --tags (default 5 each; a 3 has 8 docks, a 5 16, a 7 24)")
@@ -1017,6 +1332,17 @@ def main():
     space_h = args.space_height
     if space_h < 0 or space_h % 256:
         fail("--space-height: 0 or a multiple of 256")
+    band = args.space_map
+    band_keys = [v.strip().lower() for v in args.space_planets.split(",") if v.strip()]
+    if band:
+        if not os.path.isfile(os.path.join(band, "map", "provinces.bmp")):
+            fail("--space-map: no map/provinces.bmp in %s" % band)
+        if len(band_keys) != copies:
+            fail("--space-planets: one planet per tag (%d)" % copies)
+        with open(os.path.join(band, "map", "provinces.bmp"), "rb") as f:
+            space_h = struct.unpack_from("<i", f.read(26), 22)[0]  # the band's height
+    elif band_keys:
+        fail("--space-planets needs --space-map")
     if os.path.abspath(out).lower().startswith(os.path.abspath(game).lower()):
         fail("--out must not be inside the game folder")
     # The space mod's own content needs Pillow: checked before anything is written.
@@ -1069,6 +1395,28 @@ def main():
                 head = max(land, key=lambda v: (vps.get(v, -1.0), -land.index(v)))
                 for v in land:
                     rep[v] = head
+        # Its sea provinces in groups of up to LITE_SEA_GROUP, each connected and inside one strategic
+        # region (NOTES.md V4: the engine takes at most 65,535 province borders touching water).
+        zone = {}
+        for path in glob.glob(os.path.join(vmap, "strategicregions", "*.txt")):
+            text = re.sub(r"#[^\n]*", "", read_text(path))
+            rid = int(re.search(r"\bid\s*=\s*(\d+)", text).group(1))
+            for v in re.search(r"provinces\s*=\s*\{([^}]*)\}", text).group(1).split():
+                zone[int(v)] = rid
+        near = province_neighbours(read_bmp(os.path.join(vmap, "provinces.bmp")),
+                                   {bytes((b, g, r)): v for v, (r, g, b) in vcol.items()})
+        for v in sorted(p for p in vkind if vkind[p] == "sea"):
+            if v in rep:
+                continue
+            group = [v]
+            rep[v] = v
+            while len(group) < LITE_SEA_GROUP:
+                cand = sorted(q for p in group for q in near.get(p, ()) if vkind.get(q) == "sea" and q not in rep
+                              and zone.get(q) == zone.get(v))
+                if not cand:
+                    break
+                group.append(cand[0])
+                rep[cand[0]] = v
     # Copy k's provinces: ids in vanilla's order after the copies before it (pmaps[k]: vanilla id -> id).
     pmaps = []
     next_id = 1
@@ -1149,8 +1497,12 @@ def main():
         tiles = [b"".join(bytes((l[1][2], l[1][1], l[1][0])) * 256 for l in mine if l[4] == t) for t in range(gap // 256)]
         return [tiles[r // 256] for r in range(gap)]
     space = None
-    ds_on = bool(space_h) and not args.no_death_star
-    if space_h:
+    # The Death Star needs the grid (its hole); a space map of the mod's own has none.
+    ds_on = bool(space_h) and not args.no_death_star and not band
+    if band:
+        space = plan_space_map(band, map_w, copies * (map_h + gap), band_keys, next_id, free_colour)
+        next_id = space["next_id"]
+    elif space_h:
         # The Death Star's hole is the last (its ports k = copies).
         space = plan_space(map_w, copies * (map_h + gap), space_h, sizes + ([DS_HOLE] if ds_on else []), next_id, free_colour)
         next_id = space["next_id"]
@@ -1165,7 +1517,7 @@ def main():
         rows.extend(prov["rows"] if cmaps[k] is None else recolour_rows(prov["rows"], cmaps[k]))
     if space:
         rows.extend(gap_rows(copies))
-        rows.extend(space_rows(space, map_w))
+        rows.extend(space_map_rows(space, map_w) if band else space_rows(space, map_w))
     if ds:
         rows.extend(death_star_rows(ds, map_w))
     omap = os.path.join(out, "map")
@@ -1193,7 +1545,7 @@ def main():
     continents = read_text(os.path.join(vmap, "continent.txt"))
     space_continent = len(re.findall(r"^\s*\w+\s*$", continents.split("{", 1)[1].split("}", 1)[0], re.M)) + 1
     if space:
-        lines.extend(space_definitions(space, space_continent))
+        lines.extend(space_map_definitions(space, space_continent) if band else space_definitions(space, space_continent))
     if ds:
         lines.extend(death_star_definitions(ds, space_continent))
     write_text(os.path.join(omap, "definition.csv"), "\n".join(lines) + "\n")
@@ -1309,7 +1661,10 @@ def main():
                        "\thistory = {\n\t\towner = %s\n\t\tadd_core_of = %s\n%s\t}\n\tprovinces = { %d }\n"
                        # No railway or sea route reaches space: the port supplies itself (as from its spaceport).
                        "\tlocal_supplies = 20.0\n}\n" % (sid, sid, tag, tag, flags, pt["id"]))
-        print("space: %d x %d cells, %d sea provinces, %d hidden ports" % (space["nx"], space["ny"], len(space["sea"]), len(space["ports"])))
+        if band:
+            print("space: %s, %d x %d, %d sea provinces, %d hidden ports" % (band, space["ws"], space_h, len(space["sea"]), len(space["ports"])))
+        else:
+            print("space: %d x %d cells, %d sea provinces, %d hidden ports" % (space["nx"], space["ny"], len(space["sea"]), len(space["ports"])))
     # The Death Star's states (its rows of cells), owned by its placeholder.
     if ds:
         by_row = {}
@@ -1356,14 +1711,30 @@ def main():
             name = fname if k == 0 else re.sub(r"^\d+", str(rid + k * roff), fname)[:-4] + " " + tags[k] + ".txt"
             write_text(os.path.join(omap, "strategicregions", name), t)
     gap_region = roff * copies + 1
-    gap_ids = [l[0] for l in lakes] + (space["edge"] if space else []) + ([l["id"] for l in ds["lakes"]] if ds else [])
+    gap_ids = [l[0] for l in lakes] + ([e[0] if band else e for e in space["edge"]] if space else []) + ([l["id"] for l in ds["lakes"]] if ds else [])
     next_region = gap_region + 1
-    if space:
+    if band:
+        # The band's zones (their names SPACE_ZONE_<the band's id>, localised from the band's
+        # STRATEGICREGION_<id>); a planet's zone holds its ports and lake.
+        space["zones"], space["orbits"] = [], []
+        by_id = {c["id"]: c for c in space["sea"]}
+        for bid, text, provs in space["regions"]:
+            if not provs:
+                continue
+            rid = next_region
+            next_region += 1
+            t = re.sub(r"\bid\s*=\s*\d+", "id=%d" % rid, text, count=1)
+            t = re.sub(r'name\s*=\s*"[^"]*"', 'name="SPACE_ZONE_%d"' % bid, t, count=1)
+            t = re.sub(r"(provinces\s*=\s*\{)[^}]*(\})", lambda m: m.group(1) + "\n\t\t" + " ".join(map(str, provs)) + "\n\t" + m.group(2), t, count=1)
+            write_text(os.path.join(omap, "strategicregions", "%d-Space zone %d.txt" % (rid, bid)), t)
+            space["zones"].append((rid, [by_id.get(p) or {"xy": space["pos"][p], "lake": True} for p in provs]))
+    elif space:
         zones = {}
         for c in space["sea"]:
             lane = space["lane_cells"].get(tuple(c["cell"]))
-            # A lane's cells: zones of their own (about 6 cells long), the rest in the grid.
-            key = (c["cell"][0] // 6, c["cell"][1] // 5, 0) if lane is None else (c["cell"][0] // 6, c["cell"][1] // 5, 1)
+            # A lane's cells: zones of their own (about 6 cells long, each of one lane: two lanes ending at a
+            # hole in one zone leave it in pieces, which the game refuses, NOTES.md V4), the rest in the grid.
+            key = (c["cell"][0] // 6, c["cell"][1] // 5, 0 if lane is None else 1 + lane)
             zones.setdefault(key, []).append(c)
         space["zones"] = []
         for zk in sorted(zones, key=lambda z: (z[2], z[1], z[0])):
@@ -1374,7 +1745,7 @@ def main():
             space["zones"].append((rid, zones[zk]))
             write_text(os.path.join(omap, "strategicregions", "%d-Space zone %d.txt" % (rid, len(space["zones"]))),
                        region_text(rid, "SPACE_ZONE_%d" % len(space["zones"]), [c["id"] for c in zones[zk]],
-                                   space_terrain(space, zones[zk][0]["cell"])))
+                                   zones[zk][0]["terrain"]))
         space["orbits"] = []
         for k in range(len(space["holes"])):
             rid = next_region
@@ -1454,15 +1825,15 @@ def main():
         sea_kinds = [l.split(";")[1] for l in read_text(os.path.join(vmap, "unitstacks.txt")).splitlines() if l.startswith("2753;")]
         land_kinds = [l.split(";")[1] for l in read_text(os.path.join(vmap, "unitstacks.txt")).splitlines() if l.startswith("6521;")]
         for c in space["sea"]:
-            x, z = space["centre"](c["cell"])
+            x, z = c["xy"]
             stacks.extend("%d;%s;%s;9.50;%s;0.00;0.86" % (c["id"], kd, fnum(x), fnum(z)) for kd in sea_kinds)
         for pt in space["ports"]:
-            x, z = space["centre"](pt["cell"])
-            ox, oz = space["centre"](pt["out"])
+            x, z = pt["xy"]
+            ox, oz = pt["out_xy"]
             stacks.extend("%d;%s;%s;10.00;%s;0.00;0.86" % (pt["id"], kd, fnum(x), fnum(z)) for kd in land_kinds)
             # A vanilla coastal one-province state's building positions: per province, per coastal province
             # (naval ones: the sea next to it; the floating harbour: the province itself) and per state.
-            bx, bz = fnum(x + (ox - x) * 0.3), fnum(z + (oz - z) * 0.3)
+            bx, bz = map(fnum, pt["bxy"])
             st = pt["state"]
             for kind in ("supply_node", "bunker", "special_project_facility_spawn", "coastal_bunker", "naval_supply_hub",
                          "naval_headquarters", "air_base", "synthetic_refinery", "nuclear_reactor_spawn", "rocket_site_spawn",
@@ -1493,11 +1864,13 @@ def main():
     weather = copy_lines("weatherpositions.txt", weather_line)
     if space:
         for rid, cells in space["zones"]:
-            xs = [space["centre"](c["cell"]) for c in cells]
-            weather.append("%d;%s;10.00;%s;small" % (rid, fnum(sum(a for a, _ in xs) / len(xs)), fnum(sum(b for _, b in xs) / len(xs))))
+            # The position of the zone's province nearest its middle (inside a province of the zone).
+            xs = [c["xy"] for c in cells if not c.get("lake")] or [c["xy"] for c in cells]
+            mx, mz = sum(a for a, _ in xs) / len(xs), sum(b for _, b in xs) / len(xs)
+            x, z = min(xs, key=lambda q: (q[0] - mx) ** 2 + (q[1] - mz) ** 2)
+            weather.append("%d;%s;10.00;%s;small" % (rid, fnum(x), fnum(z)))
         for k, rid in enumerate(space["orbits"]):
-            ix0, iy0, n5 = space["holes"][k]
-            x, z = space["centre"]((ix0 + n5 // 2, iy0 + n5 // 2))
+            x, z = [pt for pt in space["ports"] if pt["k"] == k][0]["xy"]  # in its first port (the middle is a lake)
             weather.append("%d;%s;10.00;%s;small" % (rid, fnum(x), fnum(z)))
         weather.append("%d;%s;10.00;%s;small" % (gap_region, fnum(map_w / 2), fnum(space["z0"] - gap / 2)))
     if ds:
@@ -1682,7 +2055,7 @@ def main():
     if space:
         write_space_content(out, game, space, tags, loc)
         write_space_tab(out, game, loc)
-        write_space_domain(out, loc)
+        write_space_domain(out, loc, space["terrains"])
         write_space_map_mode(out, game, loc)
         write_equipment_bonus_enum(out, game)
         # The space mod's own content (tools/space_mod.py; NOTES.md U28).
@@ -1727,17 +2100,14 @@ def main():
     planets = []
     for k, tag in enumerate(tags):
         letter = chr(ord("A") + k)
-        loc.append(' PLANET_EARTH_%s:0 "Earth %s"' % (letter, letter))
+        loc.append(' PLANET_EARTH_%s:0 "%s"' % (letter, space["planets"][k]["name"] if band else "Earth " + letter))
         ox = (k - (copies - 1) / 2.0) * 1.4
         orbit = ""
         if space:
             # Its hole in the space map: the centre of its n x n cells; the disc reaches the hole's corners,
             # so its spaceport docks (only there for their naval bases) lie under the planet, out of sight.
             # The planet's size in space is its hole's.
-            ix0, iy0, n5 = space["holes"][k]
-            cx, cz = space["centre"]((ix0 + n5 // 2, iy0 + n5 // 2))
-            half = max(space["ws"] / space["nx"], space["hs"] / space["ny"]) * n5 / 2.0  # half the hole's side
-            radius = int(half * 1.4142136) + 4
+            cx, cz, radius = space["discs"][k]
             orbit = "\t\torbit = { x = %.0f y = %.0f radius = %d }\n" % (cx, cz, radius)
         runtime = ""
         if space and k == copies - 1 and copies > 1:
@@ -1750,16 +2120,14 @@ def main():
         # The Death Star (NOTES.md U31): shown from Project Stardust (hl_death_star_project), its frame
         # (stage 1, closed) until it is finished (stage 2: its own map, open).
         k = copies
-        ix0, iy0, n5 = space["holes"][k]
-        cx, cz = space["centre"]((ix0 + n5 // 2, iy0 + n5 // 2))
-        half = max(space["ws"] / space["nx"], space["hs"] / space["ny"]) * n5 / 2.0
+        cx, cz, radius = space["discs"][k]
         write_stage_test_image(os.path.join(out, "gfx", "hoi4_loader_planets_test", "death_star_frame.png"))
         planets.append("\tplanet = {\n\t\tname = PLANET_DEATH_STAR\n\t\tx = 0  y = %d  width = %d  height = %d\n"
                        "\t\tnorth = 90  south = -90  polar_cap_north = 90  polar_cap_south = -90\n"
                        "\t\toverview = { x = %.2f y = 0 size = 0.3 }\n\t\torbit = { x = %.0f y = %.0f radius = %d }\n"
                        "\t\tshown_by = hl_death_star_project\n\t\tstages = {\n\t\t\tflag = hl_death_star_stage\n"
                        "\t\t\t1 = { image = \"gfx/hoi4_loader_planets_test/death_star_frame.png\" enter = no }\n\t\t}\n\t}\n"
-                       % (space["z0"] + space_h + gap, DS_W, DS_H, (copies / 2.0 + 0.3) * 1.4, cx, cz, int(half * 1.4142136) + 4))
+                       % (space["z0"] + space_h + gap, DS_W, DS_H, (copies / 2.0 + 0.3) * 1.4, cx, cz, radius))
     # The camera may go higher, for the overview (hoi4_loader's camera_range raises the far plane with it).
     write_text(os.path.join(out, "common", "defines", "zz_hoi4_loader_planets.lua"),
                "-- hoi4_loader planets test: a higher camera for the overview of the planets."+"\n"
@@ -1788,12 +2156,19 @@ def main():
     for path in glob.glob(os.path.join(game, "localisation", "english", "*.yml")):
         for m in re.finditer(r'^\s*VICTORY_POINTS_(\d+):\d*\s*"(.*)"\s*$', read_text(path), re.M):
             vp[int(m.group(1))] = m.group(2)
+    # A copy's ids are vanilla's renumbered (lite copies are packed), so a province's new id may be another
+    # province's vanilla key: every head whose id is a vanilla key gets its own name (or none), in
+    # localisation/english/replace/ (the only place a mod's key wins over vanilla's).
+    vp_loc = ["l_english:"] + [line for line in loc if line.startswith(" VICTORY_POINTS_")]  # the Death Star's
+    loc = [line for line in loc if not line.startswith(" VICTORY_POINTS_")]
     for k in range(copies):
         if k == 0 and k not in lite:
             continue
-        for pid, name in sorted(vp.items()):
-            if pid <= poff and head_of(k, pid) == pid:
-                loc.append(' VICTORY_POINTS_%d:0 "%s"' % (pmaps[k][pid], name))
+        for pid in range(1, poff + 1):
+            if head_of(k, pid) == pid and (pid in vp or pmaps[k][pid] in vp):
+                vp_loc.append(' VICTORY_POINTS_%d:0 "%s"' % (pmaps[k][pid], vp.get(pid, "")))
+    write_text(os.path.join(out, "localisation", "english", "replace", "hoi4_loader_planets_vp_l_english.yml"),
+               "\n".join(vp_loc) + "\n", bom=True)
     write_text(os.path.join(out, "localisation", "english", "hoi4_loader_planets_l_english.yml"), "\n".join(loc) + "\n", bom=True)
 
     write_text(os.path.join(out, "descriptor.mod"),
