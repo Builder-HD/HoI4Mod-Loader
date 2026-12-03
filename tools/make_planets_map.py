@@ -916,7 +916,7 @@ def write_stage_test_image(path):
     img.save(path)
 
 
-def write_space_tests(out, loc, tags):
+def write_space_tests(out, loc, tags, extra=()):
     """Test decisions (any country, always): create a spaceship and a regular destroyer, as a dockyard
     would deliver them (ship_domains puts the spaceship at a spaceport dock, the destroyer at a naval
     base at sea, even though the docks are the country's best bases)."""
@@ -957,7 +957,7 @@ def write_space_tests(out, loc, tags):
               "each in the stockpile: the space fighters may not move or deploy to a land air base, the carrier fighters not "
               "onto a spaceship."))
     body = ["hl_space_tests = {"]
-    for key, effect, name, desc in tests:
+    for key, effect, name, desc in tuple(tests) + tuple(extra):
         body += ["\t%s = {" % key, "\t\tcost = 0", "\t\tfire_only_once = no", "\t\tcomplete_effect = {", "\t\t\t" + effect, "\t\t}", "\t}"]
         loc.append(' %s:0 "%s"' % (key, name))
         loc.append(' %s_desc:0 "%s"' % (key, desc))
@@ -1651,7 +1651,14 @@ def main():
             space_mod.write_space_officer_corps(out, game, loc, write_text, write_bytes, read_text)
         except space_mod.SpaceModError as e:
             fail("the Space Command: %s" % e)
-        write_space_tests(out, loc, tags)
+        extra_tests = []
+        if ds:
+            # The Death Star's construction (tools/space_death_star.py; NOTES.md U31).
+            import space_death_star
+            space_death_star.write_death_star(out, loc, write_text, {
+                "tags": tags, "ds_tag": DS_TAG, "ds_states": ds["states"], "vp": ds["vp"], "capitals": capitals,
+                "dock_states": [pt["state"] for pt in space["ports"] if pt["k"] == copies], "tests": extra_tests})
+        write_space_tests(out, loc, tags, extra_tests)
         write_space_start(out, space, tags, capitals, variants)
     # Character names (generals, admirals, ministers), the same plain list for every planet.
     males = "Adam Bernard Carl David Emil Felix Georg Henry Isaac Jonas Karl Leon Martin Noah Oscar Paul Robert Simon Thomas Victor"
