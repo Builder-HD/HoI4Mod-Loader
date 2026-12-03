@@ -2499,6 +2499,7 @@ space = {
     archetypes = { space_hull_light space_hull_cruiser space_hull_heavy }   # ship archetypes
     continents = { space }               # map/continent.txt: the states its naval bases are in
     terrains = { space_deep space_asteroids }   # its waters: sea provinces of these terrains (optional)
+    open_air_bases = yes                 # optional: its air bases also take planes of no domain
 }
 ```
 
@@ -2523,7 +2524,10 @@ space = {
   moves), a base of another domain becomes the best base of the fleet's own.
 - **Planes:** a domain's `archetypes` may list plane archetypes too (e.g. `space_fighter_airframe`).
   A plane of a domain may only use air bases of its domain, every other plane only bases of none: a
-  carrier's base is its ship's domain, a land air base its state's (by the continents). Moving a
+  carrier's base is its ship's domain, a land air base its state's (by the continents). With
+  `open_air_bases = yes` a domain's air bases (its carriers, its land bases) also take planes of no
+  domain, so the ordinary planes fly everywhere (its own planes, if it lists any, still only from its
+  bases). Moving a
   wing there and deploying new wings from the stockpile there are refused, as the game refuses any
   it doesn't allow; a base's "Create new Air Wing" list and its quick-deploy buttons leave out plane
   types of another domain (a wing type's domain: of the domain archetype its `need` holds). A hidden

@@ -6,6 +6,9 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **`ship_domains`: `open_air_bases = yes`** (NOTES.md U32). A domain's air bases (its carriers, its
+  land bases) also take planes of no domain. The planets test: no Space Fighters any more; every plane
+  flies from any air base and carrier, on a planet or in space (the Hangar Cruiser, the Death Star).
 - **`globe`:** a hidden planet's orbit is plain space on the space map: its docks, their names and the
   map mode's colours of its hole are no longer drawn there (the space sea's colours go on over it).
 - **`globe`:** sent to the space map from close up (a planet hidden under the camera, a map mode), the

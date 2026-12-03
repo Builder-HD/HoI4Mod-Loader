@@ -10410,3 +10410,31 @@ the test decision; Fully Operational: the decisions gone, stability 65 -> 75 %, 
 the station's sectors Earth A's (its map colour and name on the sphere; "An Urban province in Thermal
 Exhaust Sector, owner Earth A" on it), the modifier as above, the templates and "Royal Guard 1" in the
 save; error.log clean of the mod's lines.
+
+## U32: open air bases; the planets test without space fighters (2026-12-03)
+
+Owner: deploying space fighters on the Death Star but not on the planets is cool, but most ships, like
+TIE fighters, flew both in space and on planets; then: "remove the space fighters entirely, we should
+just use normal fighters now", they are the same.
+
+**The loader (`ship_domains`, general):** a domain's `open_air_bases = yes`: its air bases (land bases
+on its continents, its ships with a hangar) also take planes of no domain. The three checks (a wing
+moved to a base, a wing deployed from the stockpile, a base's quick-deploy and "Create new Air Wing"
+entries) answer by one rule (PlaneFits): the same domain, or planes of no domain at an open domain's
+base. Default (no key): as U25.2. The log line of the domain says so ("its air bases take planes of no
+domain too"). No new signature.
+
+**The planets test:** the Space Fighter is gone (its airframe, wing type, blueprints, pictures, names,
+its unlock in Hyper Drive, its design and test wing); the space domain lists no planes and has
+`open_air_bases = yes`: every plane flies from any air base and carrier, sea or space. The hangar holds
+10 carrier planes; the design "Test Carrier Fighter" is now "Carrier Fighter"; "Test: air wings in the
+capital" gives a wing of them and 40 in the stockpile; the Death Star's fighter wings (U31.9) are 50
+carrier fighters each.
+
+In game (1.20.1): the loader log "space: 3 archetype(s), 1 continent(s), 3 terrain(s); its air bases
+take planes of no domain too"; the Hangar Cruiser (docked at Spaceport Dock 1) a 0/30 air base, its
+"Create new Air Wing" list shows Carrier Fighter (40), deployed: 10/30, "Fighter (Carrier) deploying",
+nothing refused. Unit tests and smoke passed.
+
+Seen on the way: in the air map mode the hidden Death Star's orbit shows the air regions' borders
+meeting at its centre (a star of lines); U31.8 drops the borders there in the other modes. Left.
