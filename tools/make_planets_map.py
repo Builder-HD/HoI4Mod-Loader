@@ -547,67 +547,15 @@ def write_space_content(out, game, sp, tags, loc):
             for suffix, text_ in (("", "%s Space Hull %d"), ("_short", "%s Space Hull %d")):
                 loc.append(' space_hull_%s_%d%s:0 "%s"' % (hull, i, suffix, text_ % (label, i)))
             loc.append(' space_hull_%s_%d_desc:0 "A %s hull for ships in space."' % (hull, i, label.lower()))
-    # Space fighters: vanilla's carrier fighter airframe (its archetype and its 1936 model) under space_
-    # names, ten times the range. In the space ship domain (hoi4_loader ship_domains): they use only air
-    # bases of the domain, the spaceships with a hangar; no other plane lands on those.
-    tree = parse(read_text(os.path.join(game, "common", "units", "equipment", "plane_airframes.txt")))
-    keep = []
-    for k, o, v in get(tree, "equipments") or []:
-        if k in ("cv_small_plane_airframe", "cv_small_plane_airframe_1"):
-            v = [x for x in v if x[0] not in ("alias", "active", "parent", "can_be_produced")]
-            if k != "cv_small_plane_airframe":
-                v.append(("active", "=", "yes"))
-            keep.append((k.replace("cv_small_plane_airframe", "space_fighter_airframe"), o, v))
-    if len(keep) != 2:
-        fail("common/units/equipment/plane_airframes.txt: cv_small_plane_airframe or its _1 model missing")
-    text = "\n".join(dump([("equipments", "=", keep)])) + "\n"
-    text = re.sub(r"\bcv_small_plane_airframe\b", "space_fighter_airframe", text)
-    text = re.sub(r"(\bair_range\s*=\s*)(\d+(?:\.\d+)?)", lambda m: m.group(1) + "%g" % (float(m.group(2)) * 10), text)
-    write_text(os.path.join(out, "common", "units", "equipment", "space_fighter_airframe.txt"), text)
-    # Its wing type (a plane design is buildable only when an unlocked unit needs it): vanilla's carrier
-    # fighter's.
-    tree = parse(read_text(os.path.join(game, "common", "units", "air.txt")))
-    cv = [(k, o, v) for k, o, v in get(tree, "sub_units") or [] if k == "cv_fighter"]
-    if not cv:
-        fail("common/units/air.txt: no cv_fighter")
-    text = "\n".join(dump([("sub_units", "=", [("space_fighter", "=", cv[0][2])])])) + "\n"
-    text = re.sub(r"\bcv_small_plane_airframe\b", "space_fighter_airframe", text)
-    write_text(os.path.join(out, "common", "units", "space_fighter.txt"), text)
-    loc.append(' space_fighter:0 "Space Fighter"')
-    loc.append(' space_fighter_desc:0 "Fighters that fly from spaceships with a hangar."')
-    for k in ("space_fighter_airframe", "space_fighter_airframe_1"):
-        loc.append(' %s:0 "Space Fighter"' % k)
-        loc.append(' %s_short:0 "Space Fighter"' % k)
-        loc.append(' %s_desc:0 "A fighter for space: it flies only from spaceships with a hangar."' % k)
-    # Its Plane Designer blueprints: vanilla's for the carrier fighter's 1936 model, per graphical
-    # culture (equipment_designer_<type>[_<culture>]), under the space fighter's name.
-    bp = []
-    for path in sorted(glob.glob(os.path.join(game, "interface", "equipmentdesigner", "planes", "*.gui"))):
-        for _, _, v in parse(read_text(path)):
-            for k, o, w in v if isinstance(v, list) else []:
-                name = (get(w, "name") or "").strip('"') if k == "containerWindowType" and isinstance(w, list) else ""
-                if re.fullmatch(r"equipment_designer_cv_small_plane_airframe_1(_[a-z]+)?", name):
-                    bp.append((k, o, [(k2, o2, '"%s"' % name.replace("cv_small_plane_airframe", "space_fighter_airframe"))
-                                      if k2 == "name" else (k2, o2, v2) for k2, o2, v2 in w]))
-    if not bp:
-        fail("interface/equipmentdesigner/planes: no blueprint of cv_small_plane_airframe_1")
-    write_text(os.path.join(out, "interface", "equipmentdesigner", "planes", "hoi4_loader_space_fighter_blueprints.gui"),
-               "\n".join(dump([("guiTypes", "=", bp)])) + "\n")
-    # Its pictures (the production list, the air view) and its 3D model: the graphic database's
-    # default entry, vanilla's basic carrier fighter picture and the light plane model.
-    entry = ("\t\tpool = {\n\t\t\ticons = {\n\t\t\t\tGFX_basic_small_airframe_medium\n\t\t\t}\n"
-             "\t\t\tmodels = {\n\t\t\t\tlight_plane_entity\n\t\t\t}\n\t\t}\n")
-    write_text(os.path.join(out, "gfx", "interface", "equipmentdesigner", "graphic_db", "hoi4_loader_space_plane_icons.txt"),
-               "default = {\n" + "".join("\t%s = {\n%s\t}\n" % (k, entry)
-                                         for k in ("space_fighter_airframe", "space_fighter_airframe_1")) + "}\n")
     # The hangar: any spaceship with a slot for it (cruiser and heavy hulls' custom slots) becomes a
-    # carrier for planes (the game's carrier test reads the design's type: add_equipment_type).
+    # carrier for planes (the game's carrier test reads the design's type: add_equipment_type): the
+    # game's own carrier planes fly from it, as from a sea carrier, a land air base or the Death Star's.
     write_text(os.path.join(out, "common", "units", "equipment", "modules", "hoi4_loader_space_hangar.txt"),
                "equipment_modules = {\n\tspace_hangar = {\n\t\tabbreviation = \"hng\"\n\t\tcategory = ship_airplane_launcher\n"
                "\t\tgfx = ship_airplane_launcher_1\n\t\tadd_equipment_type = carrier\n\t\tadd_stats = {\n\t\t\tcarrier_size = 1\n"
                "\t\t\tbuild_cost_ic = 300\n\t\t}\n\t}\n}\n")
     loc.append(' space_hangar:0 "Space Hangar"')
-    loc.append(' space_hangar_desc:0 "Room for 10 space fighters."')
+    loc.append(' space_hangar_desc:0 "Room for 10 carrier planes."')
     for unit, label in (("destroyer", "Space Destroyer"), ("light_cruiser", "Space Cruiser"), ("battleship", "Space Battleship")):
         tree = parse(read_text(os.path.join(game, "common", "units", unit + ".txt")))
         subs = get(tree, "sub_units") or []
@@ -658,7 +606,7 @@ def write_space_content(out, game, sp, tags, loc):
                "\t\tspace_hyper_engine_light = 2.0\n\t\tspace_hyper_engine_cruiser = 2.0\n\t\tspace_hyper_engine_heavy = 2.0\n"
                "\t}\n}\n")
     write_text(os.path.join(out, "common", "technologies", "hoi4_loader_space_technologies.txt"),
-               "technologies = {\n\tspace_hyper_drive = {\n\t\tenable_equipments = { space_fighter_airframe_1 }\n\t\tenable_equipment_modules = {\n"
+               "technologies = {\n\tspace_hyper_drive = {\n\t\tenable_equipment_modules = {\n"
                "\t\t\tspace_hyper_engine_light\n\t\t\tspace_hyper_engine_cruiser\n\t\t\tspace_hyper_engine_heavy\n\t\t}\n"
                "\t\tresearch_cost = 2\n\t\tstart_year = 1936\n\t\tfolder = {\n\t\t\tname = mtgnavalfolder\n"
                "\t\t\tposition = { x = 14 y = 0 }\n\t\t}\n\t\tcategories = {\n\t\t\tnaval_equipment\n\t\t}\n"
@@ -869,11 +817,12 @@ def write_space_domain(out, loc):
     """The spaceships' domain (hoi4_loader's ship_domains): the space hulls, their bases on the space
     continent (the hidden spaceport docks), its waters (the space terrains). Built spaceships go only to
     the docks and space fleets, regular ships never there, and the two never share a task force or
-    fleet; the map tooltip over space reads the keys below (KEY_space) instead of the navy's."""
+    fleet; the map tooltip over space reads the keys below (KEY_space) instead of the navy's. Planes are
+    of no domain: they fly from any air base and carrier, on a planet or in space (open_air_bases)."""
     write_text(os.path.join(out, "common", "hoi4_loader_ship_domains", "hoi4_loader_space_domain.txt"),
                "# The spaceships' domain (hoi4_loader ship_domains, MODDING.md).\n"
-               "space = {\n\tarchetypes = { space_hull_light space_hull_cruiser space_hull_heavy space_fighter_airframe }\n\tcontinents = { space }\n"
-               "\tterrains = { space_deep space_asteroids space_hyperlane }\n"
+               "space = {\n\tarchetypes = { space_hull_light space_hull_cruiser space_hull_heavy }\n\tcontinents = { space }\n"
+               "\tterrains = { space_deep space_asteroids space_hyperlane }\n\topen_air_bases = yes\n"
                "\tleader_flag = space_admiral\n"
                "\tmap_mode = { button = hl_space_map_mode_button glow = hl_space_map_mode_glow naval_look = hl_space_naval_button }\n}\n")
     loc.extend([
@@ -932,7 +881,7 @@ def write_space_tests(out, loc, tags, extra=()):
               "Test: hyperlane race", "Places two fleets at the first hyperlane's west end: one Hyper Frigate, one Orbital "
               "Frigate. Give both a patrol in the lane's last zone and see which arrives first."),
              ("hl_test_create_hangar", "create_ship = { type = space_hull_cruiser_1 equipment_variant = \"Hangar Cruiser\" creator = ROOT }",
-              "Test: build a hangar cruiser", "Creates a Hangar Cruiser (an Orbital Cruiser with three Space Hangars): room for 30 space fighters."),
+              "Test: build a hangar cruiser", "Creates a Hangar Cruiser (an Orbital Cruiser with three Space Hangars): room for 30 carrier planes."),
              ("hl_test_space_admiral", "create_navy_leader = { name = \"Space Admiral Vega\" skill = 3 attack_skill = 3 "
               "defense_skill = 3 maneuvering_skill = 3 coordination_skill = 3 } random_navy_leader = { limit = { NOT = { "
               "has_character_flag = space_admiral } } set_character_flag = space_admiral }",
@@ -950,12 +899,11 @@ def write_space_tests(out, loc, tags, extra=()):
               "Test: the Death Star's next stage", "Hidden, then its frame (stage 1: shown, can't be entered), then finished "
               "(stage 2: its own map, open), then hidden again (the global flags hl_death_star_project and hl_death_star_stage)."),
              ("hl_test_air_wings", "if = { limit = { tag = %s } load_oob = \"%s_air_test\" } "
-              "add_equipment_to_stockpile = { type = space_fighter_airframe_1 amount = 40 variant_name = \"Space Fighter\" } "
-              "add_equipment_to_stockpile = { type = cv_small_plane_airframe_1 amount = 40 variant_name = \"Test Carrier Fighter\" }"
+              "add_equipment_to_stockpile = { type = cv_small_plane_airframe_1 amount = 40 variant_name = \"Carrier Fighter\" }"
               % (tags[0], tags[0]),
-              "Test: air wings in the capital", "A wing of Space Fighters and one of carrier fighters in the capital, and 40 of "
-              "each in the stockpile: the space fighters may not move or deploy to a land air base, the carrier fighters not "
-              "onto a spaceship."))
+              "Test: air wings in the capital", "A wing of carrier fighters in the capital and 40 in the stockpile: "
+              "like any plane they may use any air base and any carrier, on a planet or in space (the Hangar Cruiser, the "
+              "Death Star's air base)."))
     body = ["hl_space_tests = {"]
     for key, effect, name, desc in tuple(tests) + tuple(extra):
         body += ["\t%s = {" % key, "\t\tcost = 0", "\t\tfire_only_once = no", "\t\tcomplete_effect = {", "\t\t\t" + effect, "\t\t}", "\t}"]
@@ -1017,12 +965,11 @@ def write_space_start(out, sp, tags, capitals, variants):
                          "amount = 1 owner = %s version_name = \"%s\" } } }\n\t\t}\n\t}\n"
                          % (fname, port["id"], fname, start, fname, unit, tag, version))
             write_text(os.path.join(out, "history", "units", "%s_lane_test.txt" % tag), "units = {\n%s}\n" % race)
-        if k == 0 and "space_fighter" in variants:
+        if k == 0 and "cv_fighter" in variants:
             cap_state = capitals[tag][0]
             write_text(os.path.join(out, "history", "units", "%s_air_test.txt" % tag),
-                       "air_wings = {\n\t%d = {\n\t\tspace_fighter_airframe_1 = { owner = \"%s\" amount = 10 version_name = \"Space Fighter\" }\n"
-                       "\t\tname = \"Test Space Fighters\"\n\t}\n\t%d = {\n\t\tcv_small_plane_airframe_1 = { owner = \"%s\" amount = 10 "
-                       "version_name = \"Test Carrier Fighter\" }\n\t\tname = \"Test Carrier Fighters\"\n\t}\n}\n" % (cap_state, tag, cap_state, tag))
+                       "air_wings = {\n\t%d = {\n\t\tcv_small_plane_airframe_1 = { owner = \"%s\" amount = 10 "
+                       "version_name = \"Carrier Fighter\" }\n\t\tname = \"Test Carrier Fighters\"\n\t}\n}\n" % (cap_state, tag))
         write_text(os.path.join(out, "history", "units", "%s_space.txt" % tag),
                    "units = {\n\tfleet = {\n\t\tname = \"First Space Fleet\"\n\t\tnaval_base = %d\n\t\ttask_force = {\n"
                    "\t\t\tname = \"First Space Fleet\"\n\t\t\tlocation = %d\n%s\n\t\t}\n\t}\n%s}\n"
@@ -1561,10 +1508,9 @@ def main():
                 hm = [(k2, o2, [(mk, mo, "space_hangar" if mk in ("mid_1_custom_slot", "mid_2_custom_slot", "rear_1_custom_slot") else mv)
                                 for mk, mo, mv in v2]) for k2, o2, v2 in blk if k2 == "modules"]
                 variants["hangar_cruiser"] = [("name", "=", '"Hangar Cruiser"'), ("type", "=", "space_hull_cruiser_1")] + hm
-            if ty == "small_plane_airframe_1" and "space_fighter" not in variants:
+            if ty == "small_plane_airframe_1" and "cv_fighter" not in variants:
                 mods = [(k2, o2, v2) for k2, o2, v2 in blk if k2 == "modules"]
-                variants["space_fighter"] = [("name", "=", '"Space Fighter"'), ("type", "=", "space_fighter_airframe_1")] + mods
-                variants["cv_fighter"] = [("name", "=", '"Test Carrier Fighter"'), ("type", "=", "cv_small_plane_airframe_1")] + mods
+                variants["cv_fighter"] = [("name", "=", '"Carrier Fighter"'), ("type", "=", "cv_small_plane_airframe_1")] + mods
             # And a regular design of the same light hull, for the "build a destroyer" test decision.
             if ty == "ship_hull_light_1" and "test_destroyer" not in variants:
                 variants["test_destroyer"] = ([("name", "=", '"Test Destroyer"'), ("type", "=", "ship_hull_light_1")]

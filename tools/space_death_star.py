@@ -117,8 +117,8 @@ def write_death_star(out, loc, write_text, info):
                           "division_template = \\\"%s\\\" start_experience_factor = 0.8\" owner = ROOT prioritize_location = %d } } }"
                           % (var, k - 1, array_state, name, k, name, vp))
     for k in range(1, 8):
-        finish.append("if = { limit = { check_variable = { hl_ds_fighters > %d } } add_equipment_to_stockpile = { type = space_fighter_airframe_1 "
-                      "amount = 50 producer = ROOT } }" % (k - 1))
+        finish.append("if = { limit = { check_variable = { hl_ds_fighters > %d } } add_equipment_to_stockpile = { type = cv_small_plane_airframe_1 "
+                      "amount = 50 variant_name = \"Carrier Fighter\" producer = ROOT } }" % (k - 1))
     focuses = [
         focus("hl_ds_project_stardust", "GFX_goal_generic_secret_weapon", 4, 0, 10,
               ["custom_effect_tooltip = hl_ds_project_stardust_tt", "hidden_effect = {", "set_global_flag = %s" % PROJECT_FLAG,
@@ -270,9 +270,9 @@ def write_death_star(out, loc, write_text, info):
         ' hl_ds_decisions_desc:0 "The Death Star\'s construction. Everything decided here ends when it is §YFully Operational§!."',
         ' hl_ds_one_death_star_tt:0 "No one has begun a Death Star yet"',
         ' hl_ds_guard_tt:0 "A division of the §YImperial Guard§! arrives on the Death Star when it is §YFully Operational§!."',
-        ' hl_ds_fighters_tt:0 "§G50§! space fighters arrive when it is §YFully Operational§!."',
-        ' hl_ds_interceptors_tt:0 "§G50§! space fighters arrive when it is §YFully Operational§!; sortie efficiency §G+10%§! then."',
-        ' hl_ds_bombers_tt:0 "§G50§! space fighters arrive when it is §YFully Operational§!; capital ship attack §G+5%§! then."',
+        ' hl_ds_fighters_tt:0 "§G50§! fighters arrive when it is §YFully Operational§!."',
+        ' hl_ds_interceptors_tt:0 "§G50§! fighters arrive when it is §YFully Operational§!; sortie efficiency §G+10%§! then."',
+        ' hl_ds_bombers_tt:0 "§G50§! fighters arrive when it is §YFully Operational§!; capital ship attack §G+5%§! then."',
         ' hl_ds_lambda_tt:0 "Naval invasion capacity §G+2§! once it is §YFully Operational§!."',
         ' hl_ds_launch_tubes_tt:0 "Sortie efficiency §G+15%§! once it is §YFully Operational§!."',
     ])
