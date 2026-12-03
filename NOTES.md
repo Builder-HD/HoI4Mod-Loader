@@ -8603,3 +8603,95 @@ one lea on both. Build and smoke test pass (signature count 186).
 
 **Not done:** in-game test, cost measurement (`trigger_timing`), multiplayer, Design B. Reading the
 unread callees of W2.5 (access lookup, can enter) to the bottom is still open.
+
+# Part X: pausing production lines (`production_line_pause`)
+
+Request (2026-12-01): set a production line to 0 factories to pause it (vanilla only reaches 0 when
+a line is added while no factories are free), and let a mod choose, through a game rule, how fast a
+paused line's efficiency decays. Opt-in through global flags, as every loader feature.
+
+## X1: findings (1.20 `v1.20.0.0.8873`, the ghidra120 project; addresses for orientation only)
+
+- **The factories command** `CAddProductionLineFactoriesCommand` (vtable `0x142a16168`; constructor
+  `0x1411d0c30(cmd, line, delta)`) carries a delta. Its validity check (slot 9, `0x1411f1510`):
+  `0 <= line->requested + delta <= line->GetMaxAllowedFactories()` (vtable `+0x58`). Its execute
+  (slot 10, `0x1411dfc30`) calls `SetRequestedFactories(line, requested + delta)` (`0x1419c85b0`),
+  which only caps at the maximum. **The engine accepts 0**; `requested` is `line+0xe8`.
+- **The clamp is in the UI.** The line item's +/- click (`0x141dea6d0`, bound in `0x141dd6360`):
+  step from `0x141dddce0(item)` (Shift/Ctrl), negated for the three "-" buttons (`item+0x2200`,
+  `+0x2208`, `+0x2210`); a decrease that would leave `<= 0` becomes `mov ebx,1; sub ebx,requested`.
+  Patching that imm32 to 0 makes the delta `-requested`, so the line goes to 0. The factory bar's
+  segment click (`0x141debb70`) sets `(segment+1) * step`, clamped to `>= 1`; it never asks for 0,
+  so it is left alone.
+- **Assigned vs requested:** `Production::SetLineFactories` (`0x140ed5260`, "nNewQueuedFactories
+  >= 0") splits the assigned factories into `line+0x1c` (production_data's A) and `line+0x18` (B)
+  and queues the rest of `requested` (`0x141553a10`).
+- **Efficiency is per factory slot:** `line+0xc0` is an int64 array (fixed point, 1 percentage
+  point = `1 << 15`), one entry per slot up to the maximum. The military line's daily step (vtable
+  slot 30, `0x140ff62a0`) ends with the gain on used slots (`0x1419c60b0`, slots `< line+0x18`,
+  clamped to the line's min/max) and the loss on unused ones (`0x1419c61c0`): every slot
+  `>= line+0x18` loses `EFFICIENCY_LOSS_PER_UNUSED_DAY << 15` (define int at `0x1433e6e8c`; this is
+  its only reader). The loss is not clamped; the gain clamps a slot again once it is used.
+  So in vanilla a line at 0 factories already decays at 1 point per day on every slot.
+- **Naval lines** (vtable slot 30 `0x140ff6b30`) never call the loss: no efficiency.
+- Same code on 1.19.5 (clamp at `0x141de6fca`, loss `0x1419c2b10`) and 1.20.1 (same addresses as 1.20).
+
+## X2: design
+
+- `hoi4_loader_production_line_pause` (global flag): the clamp's imm32 is written to 0 while the
+  flag is set and back to 1 otherwise (main thread, at the frame's safe point; the click runs on
+  the main thread too). Only changes which command the local player posts; vanilla's validation
+  accepts it on every machine, with or without the loader.
+- `hoi4_loader_paused_line_efficiency_loss` (global flag, `value` = hundredths of a point per day):
+  a detour on the loss function. For a line with `requested == 0` it takes `(value << 15) / 100`
+  from the same slots instead of the define; any other line, or no flag, runs the original. Flag
+  values are stored as given (SetFlag writes `value` unconditionally), so 0 means no loss.
+- Both flags are read at game entry (`OnGameEntered`, after `on_startup`) and in single player every
+  30 frames. In multiplayer only at entry: the decay changes game state in the daily tick, so every
+  machine must switch at the same day. The detour reads an atomic the main thread sets; it never
+  reads flags itself (the production tick's thread is not assumed).
+- Fail-safe: a fault in the detour switches the hook to the original, and on the main thread the
+  minimum goes back to 1 and the feature's flag is cleared.
+- Every offset comes from the two signatures (`kSigLineFactoriesClamp`, `kSigLineEfficiencyLoss`);
+  cross-checks: both read the max-factories vtable slot at the same offset, the clamp's imm is 1,
+  the loss's used-slot field equals production_data's field B. `check_code_shapes.py` repeats them.
+
+## X3: implementation (2026-12-01, branch `feature/production-line-pause`)
+
+`engine_production_pause.cpp`, `plugin_production_pause.cpp`. Test mod: both flags at
+`on_startup` (0.25 points per day) and decisions to switch them. A separate mod, Production Line
+Pause, sets both from a game rule.
+
+**Checked offline:** `check_signatures.py` (188/188) and `check_code_shapes.py` ok on 1.19.5,
+1.20 and 1.20.1 (requested `+0xe8`, used slots `+0x18`, slots `+0xc0`, max slot `+0x58`, shift 15).
+Build and smoke test pass.
+
+**To verify in game:**
+1. Without either flag: "-" stops at 1, `loader.log` says production stays vanilla.
+2. With the pause flag: "-" from 1 goes to 0, the line stays, produces nothing; "+" restores it.
+   The item's step update (vtable slot 18, `0x141df2580`) only shows the -/+ pair for the step (1, 5,
+   10); no count-based disable was found, so the click should reach the handler at 1.
+3. Loss 500: a paused line's efficiency (tooltip) drops 5 points a day; loss 0: unchanged; no flag:
+   1 point. A line with factories is unaffected.
+4. `set_global_flag = { flag = ... value = 0 }` keeps value 0 (not turned into 1 by the effect).
+5. Save at 0 factories, load without the loader: the line is still at 0.
+6. Multiplayer (not tested).
+
+## X4: first in-game test, and the shown efficiency (2026-12-01)
+
+- **Owner's test (1.20.1, loaded save):** "-" from 1 goes to 0 and the line stays. But the
+  efficiency shown at once was 0.00% (tooltip "Production Efficiency: 0.00% (0.000% per day)").
+- **Why:** the line's efficiency getter (`0x1419c25c0`) is `Average(line, out, line+0x18)`
+  (`0x1419c2450`): the mean of the first n slots, and 0 when n (used slots) is 0. The slots keep
+  their values; only the display (and the AI's line evaluation, `0x1413a2590`, the getter's other
+  game-logic caller) see 0. Restoring factories resumes from the stored slots.
+- **Fix:** a detour on the getter (`kSigLineEfficiency`, cross-checked: its used-slot disp is the
+  loss's, the average's max slot is the clamp's): while the pause flag is set, a line with 0
+  requested and 0 used factories reports slot 0 (clamped at 0), what it resumes at with one factory.
+  Optional: a shape mismatch only leaves the vanilla 0%.
+- **Console** (owner's request): no console command sets a flag (Part J: the game has none); the
+  companion mod got `event hoi4_loader_production_line_pause.1`, a choice of the same rates.
+- Checked offline: signatures 189/189 and code shapes ok on 1.19.5, 1.20, 1.20.1; smoke passes.
+- **Owner's second test (1.20.1, single player, with the X4 fix):** X3 items 1-5 all passed, and so
+  did the shown efficiency (a paused line shows its stored efficiency, decaying day by day) and the
+  rate change through the companion mod's console event. Multiplayer (item 6) is still not tested.

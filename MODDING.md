@@ -49,6 +49,7 @@ Current features:
 | `air_scenarios` | engine | `hoi4_loader_plugin_air_scenarios` | new air scenarios (the 3D air animations on the map) for chosen missions, planes and countries, defined in `common/hoi4_loader_air_scenarios/`; no script commands, see below |
 | `equipment_designers` | engine | `hoi4_loader_plugin_equipment_designers` | designer windows for equipment the game gives none (e.g. `type = infantry`, `air_transport`, `convoy`): the tank, plane or ship designer window with the mod's title, slots, stats, experience and hidden elements, defined in `common/hoi4_loader_equipment_designers/`; no script commands, see below |
 | `production_tabs` | engine | `hoi4_loader_plugin_production_tabs` | which archetypes the production screen's "add production line" tabs list (`add` / `remove` per tab), and new tabs with the mod's own buttons, defined in `common/hoi4_loader_production_tabs/`; no script commands, see below |
+| `production_line_pause` | engine (needs `lifecycle`) | `hoi4_loader_plugin_production_line_pause` | tools a mod switches on with global flags: production lines set to 0 factories, and how fast a paused line's efficiency decays; off until a mod sets them, see below |
 | `province_terrain` | engine (needs `lifecycle`) | `hoi4_loader_plugin_province_terrain` | `set_province_terrain`, `reset_province_terrain`, `province_has_terrain`, `state_has_terrain`: change provinces' terrain category at runtime (movement, combat, supply, attrition; not the map's look), saved, see below |
 | `engine_on_actions` | engine (needs `lifecycle`) | `hoi4_loader_plugin_engine_on_actions` | on_actions vanilla never fires: `on_construction_finished`, `on_technology_researched`, `on_battle_started`, `on_battle_won`, `on_battle_lost`, `on_division_trained`, `on_division_destroyed`, `on_naval_battle_won`, `on_naval_battle_lost`, `on_ship_sunk`, `on_decision_taken`, `on_province_captured`, `on_focus_completed`, and the data commands `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province`, see below |
 | `map_adjacency` | engine (needs `lifecycle`) | `hoi4_loader_plugin_map_adjacency` | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable`: close and open borders between provinces and whole states at runtime (as `map/adjacencies.csv`'s and `history/states`' impassable), saved, see below |
@@ -164,6 +165,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `air_scenarios` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_air_scenarios.txt` |
 | `equipment_designers` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_equipment_designers.txt` |
 | `production_tabs` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_production_tabs.txt` |
+| `production_line_pause` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_production_line_pause.txt` |
 | `set_province_terrain`, `reset_province_terrain`, `province_has_terrain`, `state_has_terrain` | `scripted_triggers/hoi4_loader_feature_province_terrain.txt` |
 | the engine on_actions, `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province` | `scripted_triggers/hoi4_loader_feature_engine_on_actions.txt` |
 | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable` | `scripted_triggers/hoi4_loader_feature_map_adjacency.txt` |
@@ -1419,6 +1421,55 @@ nothing but set it.
 - **Script:** use vanilla `remove_building = { type = supply_node level = 1 province = N }`; it
   updates supply too. `hoi4_loader_feature_province_building_removal = yes` (ship the stub) tells
   whether the cross is available, for example for a hint in a decision's description.
+
+## Pausing production lines (`production_line_pause`)
+
+No script commands: two global flags, both opt-in. Without them the production view and
+efficiency stay vanilla.
+
+```
+# The factory "-" button of a production line goes down to 0 instead of stopping at 1.
+set_global_flag = hoi4_loader_production_line_pause
+
+# Every factory slot of a paused military line loses 0.25 efficiency points per day.
+set_global_flag = { flag = hoi4_loader_paused_line_efficiency_loss value = 25 }
+```
+
+- **Pausing:** with `hoi4_loader_production_line_pause` set, a line can be set to 0 factories with
+  "-" (Shift/Ctrl steps too). It stays in the list and produces nothing; "+" gives it factories
+  again. Vanilla already keeps lines with no factories (a line added while none are free), and its
+  own factories command accepts 0, so only the button's minimum changes. Clicking the factory bar
+  still sets at least the first segment, as in vanilla.
+- **Decay:** vanilla takes `EFFICIENCY_LOSS_PER_UNUSED_DAY` (1 point) per day from every factory
+  slot a line does not use, so a paused line loses that on all its slots. With
+  `hoi4_loader_paused_line_efficiency_loss` set, a paused military line (0 factories requested)
+  loses the flag's `value` in hundredths of a point instead: `100` is vanilla's 1 point, `25` a
+  quarter, `0` none, `500` five. Lines with factories are never changed (their unused slots keep the
+  define). Naval lines have no efficiency. The flag works on its own too, for lines that are at 0
+  some other way.
+- **Shown efficiency:** the game shows a line's efficiency as the mean of its used slots, which is
+  0% for a line with no factories although every slot keeps its value. While the pause flag is
+  set, a paused line shows its first slot's efficiency instead (what it resumes at with one
+  factory), so the decay is visible. The AI's line evaluation reads the same value.
+- **Console:** the game has no console command for flags, but `event` fires any event. The
+  separate mod Production Line Pause has `event hoi4_loader_production_line_pause.1`, a choice of
+  rates; a mod can do the same with its own event that sets the flags.
+- **When the flags are read:** at game entry, and in single player again every 30 frames (a
+  decision, the console or `on_game_loaded` counts within a second). In multiplayer only at game
+  entry, because the decay changes game state in the daily tick and every machine must use the same
+  rate from the same day: set them at `on_startup` (from game rules, for example) and leave them.
+  Every player needs the loader for the decay; the 0-factory button only affects the clicking
+  player's own lines and works for everyone.
+- **Fail-safe:** if the decay hook faults, the feature logs it and switches itself off: the
+  minimum goes back to 1, paused lines lose the define again, and
+  `hoi4_loader_feature_production_line_pause` turns false.
+- **Saves:** nothing of the loader's own is saved. A line at 0 factories is a state vanilla has
+  too, so saves load without the loader (the line stays at 0 until "+" is clicked).
+- **Log:** `production_line_pause: lines can be set to 0 factories (a mod set ...)`, `paused lines
+  lose 0.25 efficiency points per day (...)`, or `neither ... nor ... set; production stays vanilla`.
+- **Test mod:** sets both at `on_startup` (0.25 points) and has decisions to switch them (category
+  "HOI4 Loader: Production Line Pause").
+
 ## Converting earlier generations (`equipment_conversion`)
 
 Tools for a mod about equipment conversion. **The loader changes nothing on its own:** until a mod

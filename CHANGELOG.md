@@ -11,6 +11,17 @@ A–F; NOTES.md has the findings and test results behind each.
   without it there is no removal cross on province buildings. **Players:** install the mod
   Province Building Dismantle, which sets it for new games and loaded saves. The test mod sets
   the flag at `on_startup` and has decisions to clear and set it.
+- **New feature `production_line_pause`** (engine tier; guard
+  `hoi4_loader_feature_production_line_pause`; NOTES.md Part X, MODDING.md "Pausing production
+  lines"). Two opt-in global flags, nothing changes without them. `hoi4_loader_production_line_pause`
+  lets a production line's factory "-" button go down to 0 instead of stopping at 1 (the game's own
+  factories command already accepts 0). `hoi4_loader_paused_line_efficiency_loss` (flag `value` =
+  hundredths of an efficiency point per day) replaces `EFFICIENCY_LOSS_PER_UNUSED_DAY` for military
+  lines at 0 requested factories; other lines keep the define. Read at game entry, and every 30
+  frames in single player. A paused line shows the efficiency it resumes at (its first slot's)
+  instead of the game's 0%. Signatures and code shapes checked offline on 1.19.5, 1.20 and 1.20.1
+  (189 signatures and anchors); 0 factories tested in game on 1.20.1. The test mod sets both at `on_startup` and
+  has decisions to switch them. The separate mod Production Line Pause sets them from a game rule.
 
 ## 0.7.2-beta (2026-11-28), script version 3
 

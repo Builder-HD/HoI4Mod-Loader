@@ -1,0 +1,46 @@
+# production_line_pause (NOTES.md Part X): switch the two opt-in flags. With the pause flag a
+# production line's "-" button goes to 0; the loss flag's value is hundredths of an efficiency
+# point a paused military line loses per slot and day (without it: the game's 1 point).
+# loader.log says which rate is in use within a second (single player).
+hoi4_loader_production_pause_category = {
+
+	hoi4_lp_test_pause_on = {
+		icon = generic_industry
+		cost = 0
+		visible = { NOT = { has_global_flag = hoi4_loader_production_line_pause } }
+		complete_effect = { set_global_flag = hoi4_loader_production_line_pause }
+		ai_will_do = { base = 0 }
+	}
+
+	hoi4_lp_test_pause_off = {
+		icon = generic_industry
+		cost = 0
+		visible = { has_global_flag = hoi4_loader_production_line_pause }
+		complete_effect = { clr_global_flag = hoi4_loader_production_line_pause }
+		ai_will_do = { base = 0 }
+	}
+
+	# 0: a paused line keeps its efficiency.
+	hoi4_lp_test_loss_none = {
+		icon = generic_industry
+		cost = 0
+		complete_effect = { set_global_flag = { flag = hoi4_loader_paused_line_efficiency_loss value = 0 } }
+		ai_will_do = { base = 0 }
+	}
+
+	# 5 points per day: visible on the line's efficiency within a few days.
+	hoi4_lp_test_loss_fast = {
+		icon = generic_industry
+		cost = 0
+		complete_effect = { set_global_flag = { flag = hoi4_loader_paused_line_efficiency_loss value = 500 } }
+		ai_will_do = { base = 0 }
+	}
+
+	# Back to the game's EFFICIENCY_LOSS_PER_UNUSED_DAY.
+	hoi4_lp_test_loss_vanilla = {
+		icon = generic_industry
+		cost = 0
+		complete_effect = { clr_global_flag = hoi4_loader_paused_line_efficiency_loss }
+		ai_will_do = { base = 0 }
+	}
+}

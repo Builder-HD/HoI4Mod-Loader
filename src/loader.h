@@ -159,6 +159,7 @@ bool ProvinceBuildingRemovalInit();  // plugin_province_buildings.cpp
 bool AirScenariosInit();      // plugin_air_scenarios.cpp
 bool EquipmentDesignersInit();  // plugin_equipment_designers.cpp
 bool ProductionTabsInit();      // plugin_production_tabs.cpp
+bool ProductionLinePauseInit(); // plugin_production_pause.cpp
 bool ProvinceTerrainInit();     // plugin_province_terrain.cpp
 bool EngineOnActionsInit();     // plugin_engine_on_actions.cpp
 bool MapAdjacencyInit();        // plugin_map_adjacency.cpp

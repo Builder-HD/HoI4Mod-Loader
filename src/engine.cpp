@@ -500,6 +500,7 @@ bool Resolve() {
     ResolveAirScenarios();  // after ResolveData: cross-checks production_data's design type
     ResolveDesigners();  // after ResolveData: production_data's type offsets
     ResolveProductionTabs();  // after ResolveData: production_data's type offsets
+    ResolveProductionPause();  // after ResolveData: production_data's assigned-factories field
     ResolveProvinceData();  // after ResolveRailways: the province controller offset
     ResolveSendHome();  // after ResolveArmies, ResolveData and ResolveProvinceData
     ResolveDivisionPathing();  // after ResolveSendHome (cross-check), ResolveData and ResolveProvinceData
