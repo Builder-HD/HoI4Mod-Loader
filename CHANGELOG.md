@@ -6,6 +6,11 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Province building removal opt-in** (`province_building_removal`; NOTES.md I5). The state view
+  stays vanilla until a mod sets the global flag `hoi4_loader_province_building_dismantling`:
+  without it there is no removal cross on province buildings. **Players:** install the mod
+  Province Building Dismantle, which sets it for new games and loaded saves. The test mod sets
+  the flag at `on_startup` and has decisions to clear and set it.
 - **New feature `production_line_pause`** (engine tier; guard
   `hoi4_loader_feature_production_line_pause`; NOTES.md Part X, MODDING.md "Pausing production
   lines"). Two opt-in global flags, nothing changes without them. `hoi4_loader_production_line_pause`
