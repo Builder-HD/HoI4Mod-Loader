@@ -10438,3 +10438,49 @@ nothing refused. Unit tests and smoke passed.
 
 Seen on the way: in the air map mode the hidden Death Star's orbit shows the air regions' borders
 meeting at its centre (a star of lines); U31.8 drops the borders there in the other modes. Left.
+
+# Part V: more planets, the province limit (investigation)
+
+Owner (2026-12-03): a preview of the owner's galaxy map ("Star Wars - Twilight of the Republic") in
+the planets test, six planets as Earth copies: A Endor, B Jakku, C Corellia, D Nubia, E Duro,
+F Coruscant; "if it doesn't work, you gotta make it work, planets will only be added". Asked how the
+six should fit once the limit below showed: "try raising the limit". Branch `feature/province-limit`
+(from `feature/galaxy-space`, the galaxy space band for the generator, not started yet).
+
+## V1: what was tested (1.20.1, the planets test generator)
+
+| Map | Provinces | Height | Result |
+|---|---|---|---|
+| 4 copies, space 2048 | 55,014 | 12,032 | main menu |
+| 5 copies, space 2048 | 68,449 | 14,336 | "Failed to load the map", error.log: `prov 68450 has no continent` |
+| 6 copies, space 1792 | 81,771 | 16,384 | the same, `prov 81772 has no continent` |
+| 2 copies, gap 3584 / 4096 / 4608 / 5120 (gap lakes 256 x gap) | 28,046 | 13,312 to 16,384 | crash (access violation) |
+| 2 copies, the same gaps in 256 x 256 lake tiles | 28,618 / 28,882 | 13,312 / 16,384 | main menu |
+| 4 copies, space 4352 / 6400 (grid space band) | 56,367 / 57,607 | 14,336 / 16,384 | crash (divide by zero) / "Failed to load the map", nothing logged; not followed up |
+
+- **Height is not the limit** (16,384 rows load). The crashes were lake provinces of about a million
+  pixels; the generator now tiles the gaps (commit "any number of copies, gap lakes in 256 x 256
+  tiles", which also replaces the copies' colour tables by explicit colour maps: the old search found
+  a free table for one extra copy only).
+- **The province count is**: every map above 65,535 provinces fails, every map below loads.
+
+## V2: why (Ghidra, 1.20.1, without auto-analysis; addresses for orientation only)
+
+- `prov %d has no continent` (`0x1429c04a0`) is logged by `0x140ab7860`: per province index 1..count
+  (`map+0x230`) of the definitions (`map+0x830`, 0x28 bytes each), a land province (`+5 & 2`) whose
+  continent (`+6`) is 0. With more than 65,535 provinces the count is one more than definition.csv's
+  rows: an index that no definition fills.
+- **The province bitmap is an array of 16-bit indices.** The loader of provinces.bmp's pixels
+  (`0x140ab2a20`, called first by `0x140ab8510`, the one that logs "Bitmap and province definition
+  disagree ...") walks `map+0x40` x `map+0x44` pixels reading `*(uint16 *)(index_map + 2 * (y * w + x))`
+  (`index_map = *(map+0x830) + 0x18`) and stores each province's spans as three int16 (x, y, length,
+  6 bytes each, `province+0x58`, count `+0x64`). So a province index is 16 bits wherever the engine
+  goes from a map point to a province (borders, picking, the spans every map mode paints from).
+- The GPU side is not indexed: the map shader takes colour textures painted on the CPU
+  (`GradientBorderChannel1/2`, `ProvinceSecondaryColorMap`), no province index texture.
+- `max_provinces` is a token of `default.map`'s parser (id 10289) but nothing found reads it; vanilla's
+  default.map has no such key.
+
+**Raising it** means a 32-bit index map: its allocation, its builder (the colour lookup that fills it),
+every reader of `index_map` and the int16 spans (x up to 32,767 is fine; the province is not in them,
+the index map is), on every supported version. Readers are not yet counted (needs the full analysis).
