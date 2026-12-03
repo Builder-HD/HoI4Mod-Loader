@@ -988,6 +988,8 @@ def main():
     ap.add_argument("--space-height", type=int, default=2048,
                     help="map rows of the space band (a multiple of 256; 0: no space)")
     ap.add_argument("--no-death-star", action="store_true", help="no Death Star (NOTES.md U31) above the space band")
+    ap.add_argument("--lite", default="",
+                    help="tags (or 'all') whose copy is lite: each state's land provinces one province (NOTES.md V3)")
     ap.add_argument("--planet-sizes", default="",
                     help="each planet's size in space: its hole's side in cells of about 96 pixels, odd, 3 to 9, "
                          "in the order of --tags (default 5 each; a 3 has 8 docks, a 5 16, a 7 24)")
@@ -997,6 +999,10 @@ def main():
     copies = len(tags)
     if copies < 1 or any(not re.fullmatch(r"[A-Z][A-Z0-9]{2}", t) for t in tags):
         fail("--tags: three-letter tags, e.g. PLA,PLB")
+    lite_tags = set(tags) if args.lite.strip().lower() == "all" else {t.strip().upper() for t in args.lite.split(",") if t.strip()}
+    if lite_tags - set(tags):
+        fail("--lite: not in --tags: %s" % ", ".join(sorted(lite_tags - set(tags))))
+    lite = {k for k, t in enumerate(tags) if t in lite_tags}
     if args.gap <= 0 or args.gap % 256:
         fail("--gap: a positive multiple of 256")
     gap = args.gap
@@ -1041,22 +1047,70 @@ def main():
     ids = [int(f[0]) for f in defs]
     if ids != list(range(len(ids))):
         fail("definition.csv: ids not 0..n in order")
-    poff = ids[-1]  # copy k's province = vanilla's + k * poff
-    colours = sorted({(int(f[1]), int(f[2]), int(f[3])) for f in defs})
-    # Copy k >= 1: every vanilla colour gets a colour of its own, unused by vanilla and the other copies.
+    poff = ids[-1]  # vanilla's provinces: 1..poff
+    vkind = {int(f[0]): f[4] for f in defs}
+    vcol = {int(f[0]): (int(f[1]), int(f[2]), int(f[3])) for f in defs}
+    colours = sorted(set(vcol.values()))
+    # A lite copy (NOTES.md V3): each state's land provinces are one province, the one with the state's
+    # biggest victory point (else its first). rep: vanilla province -> the province it is part of.
+    rep = {}
+    if lite:
+        for path in sorted(glob.glob(os.path.join(game, "history", "states", "*.txt"))):
+            st = get(parse(read_text(path)), "state")
+            if st is None:
+                continue
+            provs = [int(v) for _, _, v in (get(st, "provinces") or [])]
+            vps = {}
+            for hk, _, hv in (get(st, "history") or []):
+                if hk == "victory_points" and isinstance(hv, list) and len(hv) == 2:
+                    vps[int(hv[0][2])] = float(hv[1][2])
+            land = [v for v in provs if vkind.get(v) == "land"]
+            if land:
+                head = max(land, key=lambda v: (vps.get(v, -1.0), -land.index(v)))
+                for v in land:
+                    rep[v] = head
+    # Copy k's provinces: ids in vanilla's order after the copies before it (pmaps[k]: vanilla id -> id).
+    pmaps = []
+    next_id = 1
+    for k in range(copies):
+        pm = {0: 0}
+        for v in range(1, poff + 1):
+            if k not in lite or rep.get(v, v) == v:
+                pm[v] = next_id
+                next_id += 1
+        if k in lite:
+            for v, head in rep.items():
+                pm[v] = pm[head]
+        pmaps.append(pm)
+
+    def head_of(k, v):
+        return rep.get(v, v) if k in lite else v
+
+    # Colours: copy 0 keeps vanilla's (a lite copy its heads'); every other copy a colour of its own per
+    # province, unused by vanilla and the other copies. cmaps[k]: vanilla colour -> the copy's colour.
     used = set(colours)
-    cmaps = [None]
+    cmaps = []
     seed = 1
-    for k in range(1, copies):
-        cmap = {}
-        for c in colours:
+    for k in range(copies):
+        if k == 0 and k not in lite:
+            cmaps.append(None)
+            continue
+        own = {}
+        for v in range(1, poff + 1):
+            if head_of(k, v) != v:
+                continue
+            if k == 0:
+                own[v] = vcol[v]
+                continue
             while True:
                 seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
                 rgb = (seed >> 7 & 255, seed >> 15 & 255, seed >> 23 & 255)
                 if rgb not in used and rgb != (0, 0, 0):
                     used.add(rgb)
-                    cmap[c] = rgb
+                    own[v] = rgb
                     break
+        cmap = {vcol[v]: own[head_of(k, v)] for v in range(1, poff + 1)}
+        cmap[(0, 0, 0)] = (0, 0, 0)
         cmaps.append(cmap)
 
     prov = read_bmp(os.path.join(vmap, "provinces.bmp"))
@@ -1084,7 +1138,6 @@ def main():
     # The gap's lakes: tiles of 256 x 256 (copy k's gap below it, for k >= 1).
     lake_tiles = map_w // 256
     lakes = []  # (id, rgb, copy above it, column, row of tiles in the gap)
-    next_id = poff * copies + 1
     for k in range(1, copies + (1 if space_h else 0)):  # copies' gaps, and the space band's (k = copies)
         for trow in range(gap // 256):
             for col in range(lake_tiles):
@@ -1123,11 +1176,17 @@ def main():
 
     lines = ["0;0;0;0;land;false;unknown;0"]
     for k in range(copies):
+        coastal = {head_of(k, int(f[0])) for f in defs[1:] if f[5] == "true"}
         for f in defs[1:]:
+            v = int(f[0])
+            if head_of(k, v) != v:
+                continue
             g = list(f)
-            g[0] = str(int(f[0]) + k * poff)
-            if k:
-                g[1], g[2], g[3] = map(str, cmaps[k][(int(f[1]), int(f[2]), int(f[3]))])
+            g[0] = str(pmaps[k][v])
+            if cmaps[k] is not None:
+                g[1], g[2], g[3] = map(str, cmaps[k][vcol[v]])
+            if v in coastal:
+                g[5] = "true"
             lines.append(";".join(g))
     for lid, (r, g, b), _, _, _ in lakes:
         lines.append("%d;%d;%d;%d;lake;false;lakes;0" % (lid, r, g, b))
@@ -1181,25 +1240,41 @@ def main():
     soff = max(int(get(st, "id")) for _, st in states)
 
     def remap_state(st, k, tag):
+        pm = pmaps[k]
         out_items = []
         for key, op, value in st:
             if key == "id":
                 out_items.append((key, op, str(int(value) + k * soff)))
             elif key == "provinces":
-                out_items.append((key, op, [(None, None, str(int(v) + k * poff)) for _, _, v in value]))
+                provs = []
+                for _, _, v in value:
+                    if pm[int(v)] not in provs:
+                        provs.append(pm[int(v)])
+                out_items.append((key, op, [(None, None, str(p)) for p in provs]))
             elif key == "history":
                 hist = [("owner", "=", tag), ("add_core_of", "=", tag), ("set_state_flag", "=", "hl_planet_%d" % k)]
+                vps = {}  # province -> its value (a lite copy's merged provinces: the biggest)
                 for hk, hop, hv in value:
                     if hk == "victory_points" and isinstance(hv, list) and len(hv) == 2:
-                        hist.append((hk, hop, [(None, None, str(int(hv[0][2]) + k * poff)), hv[1]]))
+                        p, val = pm[int(hv[0][2])], hv[1][2]
+                        if p not in vps or float(val) > float(vps[p]):
+                            vps[p] = val
                     elif hk == "buildings" and isinstance(hv, list):
-                        b = []
+                        b, per_prov = [], {}
                         for bk, bop, bv in hv:
                             if bk is not None and bk.isdigit():
-                                b.append((str(int(bk) + k * poff), bop, bv))
+                                n = str(pm[int(bk)])
+                                if n in per_prov:  # merged provinces: the first of each building
+                                    have = {x[0] for x in per_prov[n]}
+                                    per_prov[n].extend(x for x in bv if x[0] not in have)
+                                else:
+                                    per_prov[n] = list(bv)
+                                    b.append((n, bop, per_prov[n]))
                             else:
                                 b.append((bk, bop, bv))
                         hist.append((hk, hop, b))
+                for p, val in vps.items():
+                    hist.append(("victory_points", "=", [(None, None, str(p)), (None, None, val)]))
                 out_items.append((key, op, hist))
             else:
                 out_items.append((key, op, value))
@@ -1265,16 +1340,19 @@ def main():
         regs.append((os.path.basename(path), rid, text))
     roff = max(r[1] for r in regs)
 
-    def remap_provinces_block(text, add):
-        return re.sub(r"(provinces\s*=\s*\{)([^}]*)(\})",
-                      lambda m: m.group(1) + " " + " ".join(str(int(x) + add) for x in re.sub(r"#[^\n]*", "", m.group(2)).split())
-                      + " " + m.group(3),
-                      text, count=1)
+    def remap_provinces_block(text, pm):
+        def ids(m):
+            out = []
+            for x in re.sub(r"#[^\n]*", "", m.group(2)).split():
+                if pm[int(x)] not in out:
+                    out.append(pm[int(x)])
+            return m.group(1) + " " + " ".join(map(str, out)) + " " + m.group(3)
+        return re.sub(r"(provinces\s*=\s*\{)([^}]*)(\})", ids, text, count=1)
 
     for k in range(copies):
         for fname, rid, text in regs:
             t = re.sub(r"\bid\s*=\s*\d+", "id=%d" % (rid + k * roff), text, count=1)
-            t = remap_provinces_block(t, k * poff)
+            t = remap_provinces_block(t, pmaps[k])
             name = fname if k == 0 else re.sub(r"^\d+", str(rid + k * roff), fname)[:-4] + " " + tags[k] + ".txt"
             write_text(os.path.join(omap, "strategicregions", name), t)
     gap_region = roff * copies + 1
@@ -1322,11 +1400,14 @@ def main():
     # Coordinate lists.
     def copy_lines(name, fn):
         src = read_text(os.path.join(vmap, name)).splitlines()
-        res = []
+        res, seen = [], set()
         for k in range(copies):
             for line in src:
                 if line.strip():
-                    res.append(fn(line, k))
+                    out_line = fn(line, k)
+                    if out_line is not None and out_line not in seen:  # a lite copy's merged lines once
+                        seen.add(out_line)
+                        res.append(out_line)
         return res
 
     def buildings_line(line, k):
@@ -1334,12 +1415,14 @@ def main():
         f[0] = str(int(f[0]) + k * soff)
         f[4] = fnum(float(f[4]) + zoff(k))
         if int(f[6]) > 0:
-            f[6] = str(int(f[6]) + k * poff)
+            f[6] = str(pmaps[k][int(f[6])])
         return ";".join(f)
 
     def unitstacks_line(line, k):
         f = line.split(";")
-        f[0] = str(int(f[0]) + k * poff)
+        if head_of(k, int(f[0])) != int(f[0]):  # a lite copy: the merged province's positions only
+            return None
+        f[0] = str(pmaps[k][int(f[0])])
         f[4] = fnum(float(f[4]) + zoff(k))
         return ";".join(f)
 
@@ -1351,11 +1434,18 @@ def main():
 
     def chain_line(line, k):
         f = line.split()
-        return " ".join(f[:2] + [str(int(p) + k * poff) for p in f[2:]])
+        provs = []
+        for p in f[2:]:
+            n = pmaps[k][int(p)]
+            if not provs or provs[-1] != n:  # a lite copy: a stretch inside a merged province is gone
+                provs.append(n)
+        if len(provs) < 2:
+            return None
+        return " ".join([f[0], str(len(provs))] + [str(p) for p in provs])
 
     def node_line(line, k):
         f = line.split()
-        return f[0] + " " + str(int(f[1]) + k * poff)
+        return f[0] + " " + str(pmaps[k][int(f[1])])
 
     buildings = copy_lines("buildings.txt", buildings_line)
     stacks = copy_lines("unitstacks.txt", unitstacks_line)
@@ -1431,9 +1521,13 @@ def main():
                 if rk == "name" and k:
                     rv = '"%s_%s"' % (rv.strip('"'), tags[k])
                 elif rk == "required_provinces":
-                    rv = [(None, None, str(int(v) + k * poff)) for _, _, v in rv]
+                    req = []
+                    for _, _, v in rv:
+                        if pmaps[k][int(v)] not in req:
+                            req.append(pmaps[k][int(v)])
+                    rv = [(None, None, str(v)) for v in req]
                 elif rk == "icon":
-                    rv = str(int(rv) + k * poff)
+                    rv = str(pmaps[k][int(rv)])
                 items.append((rk, rop, rv))
             rules_out.append((key, op, items))
     write_text(os.path.join(omap, "adjacency_rules.txt"), "\n".join(dump(rules_out)) + "\n")
@@ -1449,7 +1543,9 @@ def main():
                 continue
             for i in (0, 1, 3):
                 if f[i].strip() and int(f[i]) >= 0:
-                    f[i] = str(int(f[i]) + k * poff)
+                    f[i] = str(pmaps[k][int(f[i])])
+            if f[0] == f[1]:  # a lite copy: both ends in one merged province
+                continue
             for i in (5, 7):
                 if f[i].strip() and int(f[i]) >= 0:
                     f[i] = str(int(f[i]) + zoff(k))
@@ -1692,9 +1788,12 @@ def main():
     for path in glob.glob(os.path.join(game, "localisation", "english", "*.yml")):
         for m in re.finditer(r'^\s*VICTORY_POINTS_(\d+):\d*\s*"(.*)"\s*$', read_text(path), re.M):
             vp[int(m.group(1))] = m.group(2)
-    for k in range(1, copies):
+    for k in range(copies):
+        if k == 0 and k not in lite:
+            continue
         for pid, name in sorted(vp.items()):
-            loc.append(' VICTORY_POINTS_%d:0 "%s"' % (pid + k * poff, name))
+            if pid <= poff and head_of(k, pid) == pid:
+                loc.append(' VICTORY_POINTS_%d:0 "%s"' % (pmaps[k][pid], name))
     write_text(os.path.join(out, "localisation", "english", "hoi4_loader_planets_l_english.yml"), "\n".join(loc) + "\n", bom=True)
 
     write_text(os.path.join(out, "descriptor.mod"),

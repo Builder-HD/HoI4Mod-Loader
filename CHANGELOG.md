@@ -6,6 +6,9 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **The planets test: lite copies** (NOTES.md V3). `tools/make_planets_map.py --lite PLA,PLB` (or
+  `all`) makes those planets lite, each state's land one province: 4,340 provinces a planet instead of
+  13,382, so six planets stay under the engine's 65,535 provinces (NOTES.md V1, V2).
 - **`ship_domains`: `open_air_bases = yes`** (NOTES.md U32). A domain's air bases (its carriers, its
   land bases) also take planes of no domain. The planets test: no Space Fighters any more; every plane
   flies from any air base and carrier, on a planet or in space (the Hangar Cruiser, the Death Star).

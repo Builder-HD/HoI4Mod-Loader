@@ -10484,3 +10484,34 @@ six should fit once the limit below showed: "try raising the limit". Branch `fea
 **Raising it** means a 32-bit index map: its allocation, its builder (the colour lookup that fills it),
 every reader of `index_map` and the int16 spans (x up to 32,767 is fine; the province is not in them,
 the index map is), on every supported version. Readers are not yet counted (needs the full analysis).
+
+## V3: for now, lite copies (`--lite`)
+
+Owner (2026-12-03): "make the notes and do a lite version for now", the limit to be raised later on a
+branch of its own. `tools/make_planets_map.py --lite PLA,PLC` (or `all`): those copies are **lite**,
+each state's land provinces one province (the one with the state's biggest victory point, else its
+first; its definition coastal if any of them was). Sea provinces and lakes stay. A lite copy is
+1,081 land + 3,133 sea + 126 lake = 4,340 provinces against vanilla's 13,382, so six planets fit
+(27,333) with room for the space map.
+
+- Ids: every copy's provinces in vanilla's order after the copies before it (no more fixed offset); a
+  lite copy's merged provinces map to its head. Colours: copy 0 keeps vanilla's (a lite copy 0 its
+  heads'), the others one fresh colour per province.
+- Remapped and deduplicated: state provinces, victory points (a merged province keeps the biggest),
+  the state's province buildings (per merged province the first of each building), strategic
+  regions, adjacency rules, adjacencies.csv (a strait inside one merged province is dropped),
+  buildings.txt, unitstacks.txt (the head's positions), railways (a stretch inside one merged
+  province is gone; a line of fewer than 2 provinces dropped), supply nodes, victory point names.
+
+**In game (1.20.1, the space grid band):**
+
+| Map | Provinces | Height | Result |
+|---|---|---|---|
+| 2 lite copies, space 2048 | 9,982 | 7,424 | main menu |
+| 5 lite copies, space 2048 | 23,044 | 14,336 | main menu |
+| 6 lite copies, space 1024 | 26,834 | 15,616 | main menu |
+| 6 lite copies, space 1792, no Death Star | 27,195 | 15,616 | main menu |
+| 6 lite copies, space 1792 and the Death Star | 27,333 | 16,384 | abort (0xc0000409, fast fail 7) right after `Loaded 27334 provinces.`, no crash dump, nothing in error.log |
+
+Not followed up: two mostly-lake copies at 16,384 rows load (V1), so it is not the height alone.
+The preview keeps to 15,616 rows (its Death Star a pocket of the galaxy band, no band of its own).
