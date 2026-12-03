@@ -1042,21 +1042,22 @@ def main():
     if ids != list(range(len(ids))):
         fail("definition.csv: ids not 0..n in order")
     poff = ids[-1]  # copy k's province = vanilla's + k * poff
-    colours = {(int(f[1]), int(f[2]), int(f[3])) for f in defs}
-    transforms = [None]
+    colours = sorted({(int(f[1]), int(f[2]), int(f[3])) for f in defs})
+    # Copy k >= 1: every vanilla colour gets a colour of its own, unused by vanilla and the other copies.
+    used = set(colours)
+    cmaps = [None]
+    seed = 1
     for k in range(1, copies):
-        used = set(colours) | {c for t in transforms[1:] for c in t[1]}
-        for key in range(1, 256):
-            table = bytes((x + key * 37) % 256 ^ key for x in range(256))
-            if len(set(table)) != 256:
-                continue
-            mapped = {(table[r], table[g], table[b]) for r, g, b in colours}
-            if not mapped & used:
-                transforms.append((table, mapped))
-                break
-        else:
-            fail("no free colour mapping for copy %d" % k)
-    tables = [None] + [t[0] for t in transforms[1:]]
+        cmap = {}
+        for c in colours:
+            while True:
+                seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+                rgb = (seed >> 7 & 255, seed >> 15 & 255, seed >> 23 & 255)
+                if rgb not in used and rgb != (0, 0, 0):
+                    used.add(rgb)
+                    cmap[c] = rgb
+                    break
+        cmaps.append(cmap)
 
     prov = read_bmp(os.path.join(vmap, "provinces.bmp"))
     if prov["bpp"] != 24:
@@ -1064,9 +1065,12 @@ def main():
     map_w, map_h = prov["w"], prov["h"]
     if map_w % 256 or map_h % 256:
         fail("the vanilla map is not a multiple of 256")
-    used = set(colours)
-    for t in transforms[1:]:
-        used |= t[1]
+
+    def recolour_rows(rows, cmap):
+        """BMP rows (BGR) with every colour mapped by cmap."""
+        bgr = {bytes((b, g, r)): bytes((nb, ng, nr)) for (r, g, b), (nr, ng, nb) in cmap.items()}
+        n = map_w * 3
+        return [b"".join(map(bgr.__getitem__, (row[i:i + 3] for i in range(0, n, 3)))) + row[n:] for row in rows]
 
     def free_colour(seed):
         c = seed
@@ -1079,12 +1083,18 @@ def main():
 
     # The gap's lakes: tiles of 256 x 256 (copy k's gap below it, for k >= 1).
     lake_tiles = map_w // 256
-    lakes = []  # (id, rgb, copy above it, column)
+    lakes = []  # (id, rgb, copy above it, column, row of tiles in the gap)
     next_id = poff * copies + 1
     for k in range(1, copies + (1 if space_h else 0)):  # copies' gaps, and the space band's (k = copies)
-        for col in range(lake_tiles):
-            lakes.append((next_id, free_colour(next_id * 7919), k, col))
-            next_id += 1
+        for trow in range(gap // 256):
+            for col in range(lake_tiles):
+                lakes.append((next_id, free_colour(next_id * 7919), k, col, trow))
+                next_id += 1
+
+    def gap_rows(k):
+        mine = [l for l in lakes if l[2] == k]
+        tiles = [b"".join(bytes((l[1][2], l[1][1], l[1][0])) * 256 for l in mine if l[4] == t) for t in range(gap // 256)]
+        return [tiles[r // 256] for r in range(gap)]
     space = None
     ds_on = bool(space_h) and not args.no_death_star
     if space_h:
@@ -1098,22 +1108,10 @@ def main():
     rows = []
     for k in range(copies):
         if k:
-            mine = [l for l in lakes if l[2] == k]
-            for r in range(gap):
-                row = bytearray()
-                for l in mine:
-                    rr, gg, bb = l[1]
-                    row += bytes((bb, gg, rr)) * 256
-                rows.append(bytes(row))
-        rows.extend(prov["rows"] if tables[k] is None else [r.translate(tables[k]) for r in prov["rows"]])
+            rows.extend(gap_rows(k))
+        rows.extend(prov["rows"] if cmaps[k] is None else recolour_rows(prov["rows"], cmaps[k]))
     if space:
-        mine = [l for l in lakes if l[2] == copies]
-        for r in range(gap):
-            row = bytearray()
-            for l in mine:
-                rr, gg, bb = l[1]
-                row += bytes((bb, gg, rr)) * 256
-            rows.append(bytes(row))
+        rows.extend(gap_rows(copies))
         rows.extend(space_rows(space, map_w))
     if ds:
         rows.extend(death_star_rows(ds, map_w))
@@ -1129,10 +1127,9 @@ def main():
             g = list(f)
             g[0] = str(int(f[0]) + k * poff)
             if k:
-                t = tables[k]
-                g[1], g[2], g[3] = (str(t[int(f[1])]), str(t[int(f[2])]), str(t[int(f[3])]))
+                g[1], g[2], g[3] = map(str, cmaps[k][(int(f[1]), int(f[2]), int(f[3]))])
             lines.append(";".join(g))
-    for lid, (r, g, b), _, _ in lakes:
+    for lid, (r, g, b), _, _, _ in lakes:
         lines.append("%d;%d;%d;%d;lake;false;lakes;0" % (lid, r, g, b))
     continents = read_text(os.path.join(vmap, "continent.txt"))
     space_continent = len(re.findall(r"^\s*\w+\s*$", continents.split("{", 1)[1].split("}", 1)[0], re.M)) + 1
