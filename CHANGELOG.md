@@ -12,7 +12,10 @@ A–F; NOTES.md has the findings and test results behind each.
   camera now lands over the orbit: the game eases its tilt while it rises, so its look-at is kept on
   the orbit for half a second. **The planets test:** a Death Star above the space band (32 provinces,
   4 states of a placeholder country, its own orbit with 8 hangar docks), shown and staged by global
-  flags (`--no-death-star` leaves it out).
+  flags (`--no-death-star` leaves it out); built in game (NOTES.md U31.9): the "Project Stardust"
+  focus branch with its choices, three special projects (Superlaser, Hypermatter Reactor, Station
+  Hyperdrive), construction, Imperial Guard and hangar decisions, and "Fully Operational", which hands
+  the station over, opens it and spawns the guard raised.
 - **`globe`: planets at runtime** (NOTES.md U31). A planet's `shown_by` / `hidden_by` (global flags)
   and `stages` (a global flag's value: an image instead of its map, `enter = no` to keep the camera
   off it) let a planet appear, disappear or change during the game. No new signature. The planets

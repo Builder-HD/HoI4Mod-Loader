@@ -10365,3 +10365,48 @@ outside the orbit (HL_GlobeHiddenHoleOffset, straight out from its centre, map u
 shaders make uv: x / MAP_SIZE_X, -z / MAP_SIZE_Y, times MAP_POW2), so the space sea's tint goes on over
 the hole (a disc a little darker than the space around it in the first tries, then gone). In game: the
 hidden Death Star's orbit is plain space; stage 1 still shows its frame there.
+
+### U31.9: step 3 built: the construction (2026-12-03)
+
+tools/space_death_star.py (the space mod's, separable; make_planets_map.py calls it when the Death
+Star is on the map): for the countries of the space focus tree (PLA, PLB), U31.4/U31.5 as built.
+
+- **Focuses (hl_space_focus):** Project Stardust (one Death Star in the world: not while another
+  country builds or has it) -> Prefabricated Sections / Precision Assembly -> Kyber Crystal Shipments
+  / Layered Deflectors -> Turbolaser Emplacements -> Conscripted Labour / Imperial Engineering Corps
+  -> Hangar Complexes -> Hyperdrive Integration (the hyperdrive project done) -> Fully Operational
+  (cost 20, the three projects done). Project Stardust: the global flags (stage 1, the frame),
+  the builder's flag, the choices' variables and the construction's dynamic modifier "Project
+  Stardust" (civilian factory use 10, political power -0.25, then what the choices change); a physics
+  facility (nuclear_facility) in a core state if the country has none (vanilla's foci do it so:
+  random_core_state with all_provinces; the capital first). The choices change the variables
+  (factory use, special project speed, stability, firepower, defence, sortie, invasion capacity).
+- **Special projects (specialization_nuclear, the builder only):** the Superlaser (insane, long; 20
+  steel, 10 chromium, 10 tungsten), the Hypermatter Reactor and the Station Hyperdrive (large, long);
+  each sets `<id>_done`; vanilla's generic nuclear prototype rewards.
+- **Decisions ("Project Stardust", the builder until Fully Operational):** Expedite Construction,
+  Requisition Materials (reactor progress), Jedha Kyber Mining (superlaser +15 %), Security Crackdown;
+  the Imperial Guard: Royal Guard Detachment (1), Stormtrooper Legion (up to 3), Death Star Troopers
+  (up to 2), each political power and manpower, a variable; after Hangar Complexes: TIE Fighter
+  Wings (up to 5), TIE Interceptor Squadrons, TIE Bomber Squadrons, Lambda Shuttle Fleet, Launch
+  Tubes (sortie efficiency).
+- **Fully Operational:** the station's and its docks' states to the country, stage 2 (open: the camera
+  can go onto it), the decisions gone, "Project Stardust" off and "The Ultimate Weapon" on (stability
+  +10 %, war support +15 %, political power +0.5, command power +25 %, navy experience +25 %, capital
+  ship attack and defence, sortie efficiency and invasion capacity from the choices); anti-air 5 on its
+  states (turbolasers), air base 10 in the Superlaser Array (hangars); the guard's templates and
+  divisions in the Superlaser Array at Superlaser Command (create_unit is a state effect: in a country
+  scope it fails, "invalid scope state"); 50 space fighters per TIE wing.
+- **Tests:** "Test: the Death Star's projects done" (complete_special_project x 3), "Test: the next
+  Death Star focus" (completes the next focus in order, its `available` not checked).
+- The placeholder country's scientists get European portraits (portraits/, per tag: the game picks
+  them by the capital's continent, the station's is none of Earth's; the 4 lines of U31.7 gone).
+
+In game (1.20.1, planets test, Earth A): the focus tree with its exclusives; Project Stardust: the
+frame in its orbit, the decisions, the modifier (political power -0.25, factory use 10), a Nuclear
+Research Facility in a core state, the three projects listed; the hangar decisions after Hangar
+Complexes; Royal Guard Detachment taken (75 political power, 5000 manpower); the projects completed by
+the test decision; Fully Operational: the decisions gone, stability 65 -> 75 %, war support 50 -> 65 %,
+the station's sectors Earth A's (its map colour and name on the sphere; "An Urban province in Thermal
+Exhaust Sector, owner Earth A" on it), the modifier as above, the templates and "Royal Guard 1" in the
+save; error.log clean of the mod's lines.
