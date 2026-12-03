@@ -6,6 +6,12 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Province building removal opt-in** (`province_building_removal`; NOTES.md I5). The state view
+  stays vanilla until a mod sets the global flag `hoi4_loader_province_building_dismantling`:
+  without it there is no removal cross on province buildings. **Players:** install the mod
+  Province Building Dismantle, which sets it for new games and loaded saves. The test mod sets
+  the flag at `on_startup` and has decisions to clear and set it.
+
 ## 0.7.2-beta (2026-11-28), script version 3
 
 - **Game 1.20.1** (`v1.20.1.0.0fd1`, Steam update of 2026-11-26) is listed in `loader_config.ini`.

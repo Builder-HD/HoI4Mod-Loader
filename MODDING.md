@@ -44,7 +44,7 @@ Current features:
 | `railways` | engine (needs `lifecycle`) | `hoi4_loader_plugin_railways` | `downgrade_railway`: lower or remove a railway; `has_railway_between` trigger, see below |
 | `railway_queue` | engine (needs `railways`) | `hoi4_loader_plugin_railway_queue` | `queue_railway_dismantle`: dismantling as a construction queue entry; Alt+Shift dismantling on the railway map only once a mod sets `hoi4_loader_railway_dismantling`, see below |
 | `time_control` | engine (needs `lifecycle`) | `hoi4_loader_plugin_time_control` | `force_game_speed`, `release_game_speed`, `hide_date_display`, `hide_time_controls`, `has_forced_game_speed`: lock the game speed (and the pause) for a while, hide the top bar's date; single player, see below |
-| `province_building_removal` | engine (needs `lifecycle`) | `hoi4_loader_plugin_province_building_removal` | a removal cross on the state view's province buildings (supply hub, naval base, bunkers); no script commands, see below |
+| `province_building_removal` | engine (needs `lifecycle`) | `hoi4_loader_plugin_province_building_removal` | a removal cross on the state view's province buildings (supply hub, naval base, bunkers), only once a mod sets `hoi4_loader_province_building_dismantling`; no script commands, see below |
 | `equipment_conversion` | engine (needs `lifecycle`) | `hoi4_loader_plugin_equipment_conversion` | tools a mod switches on with global flags: "Convert from Stockpile" from every earlier generation, a cost factor, "same role only"; off until a mod sets them, see below |
 | `air_scenarios` | engine | `hoi4_loader_plugin_air_scenarios` | new air scenarios (the 3D air animations on the map) for chosen missions, planes and countries, defined in `common/hoi4_loader_air_scenarios/`; no script commands, see below |
 | `equipment_designers` | engine | `hoi4_loader_plugin_equipment_designers` | designer windows for equipment the game gives none (e.g. `type = infantry`, `air_transport`, `convoy`): the tank, plane or ship designer window with the mod's title, slots, stats, experience and hidden elements, defined in `common/hoi4_loader_equipment_designers/`; no script commands, see below |
@@ -1366,6 +1366,21 @@ when parsing) and do nothing. Guard them with `hoi4_loader_feature_time_control 
 ## Removing province buildings (`province_building_removal`)
 
 No script commands: this feature changes the UI.
+
+**The state view stays vanilla until a mod opts in.** The cross shows only while the global flag
+`hoi4_loader_province_building_dismantling` is set; without it there is no cross and the state view
+is exactly the game's. The separate mod **Province Building Dismantle** (its own repository) does
+nothing but set it.
+
+- **Set it** at `on_startup` (global flags are saved with the game). To reach saves started
+  without the mod as well, set it at `on_game_loaded` too: the cross is single player only, as
+  that on_action is. Setting it on a loader without this switch is harmless (older loaders show
+  the cross anyway).
+- **When a change counts:** at game entry (a new game after `on_startup`, a loaded save), and in
+  single player also mid-game: the loader reads it every 30 frames, so `on_game_loaded`, a decision
+  or the console counts within a second.
+- `hoi4_loader_feature_province_building_removal` says whether the feature works, not whether the
+  flag is set; check `has_global_flag` for that.
 
 - **What the player sees:** in the state view's province row (supply hub, naval base, bunker,
   coastal bunker and the other province buildings), each building gets the same red cross that

@@ -4458,6 +4458,37 @@ The railway review (H3, "After the PR #2 review") asked the same questions of th
     *Tested 2026-11-10: the dialog opens from the province row, Cancel and OK behave as described.*
 11. **After a fault** (not reproducible on purpose; check by reading `loader.log` if one ever
     happens): state views opened afterwards show no cross.
+
+## I5: vanilla state view unless a mod opts in (requested 2026-11-29)
+
+As for railways (H8): the owner wants the cross only when a mod switches it on. The separate mod
+Province Building Dismantle sets the flag.
+
+- **The gate:** the engine side asks the plugin's `Allowed()` both whether the cross may show
+  (`MayShow`, which `UpdateBody` turns into the button's visibility) and whether a click counts
+  (`OnClick`). `Allowed()` now also needs the global flag `hoi4_loader_province_building_dismantling`.
+  Without it the patched button stays hidden, as in multiplayer, and no dialog can open (it only
+  opens from the cross).
+- **The `.gui` patch stays unconditional:** `countrystateview.gui` is read at startup, before any
+  game or flag exists.
+- **Reading the flag:** off during `OnGameEntering`, read at `OnGameEntered`, and in single player
+  every 30 frames into an atomic (`Allowed()` runs on the UI thread). The mod's `on_game_loaded`
+  fires after `OnGameEntered`, so a save started without the mod gets the cross at the next frame
+  read, within a second.
+- **Test mod:** `hoi4_loader_test_province_building_on_actions.txt` sets the flag at `on_startup`;
+  decisions "vanilla state view" / "loader removal cross" clear and set it (guarded by
+  `hoi4_loader_feature_province_building_removal`, whose stub the test mod now ships).
+- **In-game test plan:**
+  1. New game with the test mod: the cross shows on Berlin's supply hub as before.
+  2. "Province buildings: vanilla state view": within a second the cross is gone, also in a state
+     view opened afterwards.
+  3. "Province buildings: loader removal cross": it is back, and a removal still works (with
+     confirmation and the wartime cooldown).
+  4. Without the test mod and without Province Building Dismantle: no cross; `loader.log` says the
+     flag is not set.
+  5. A save from step 4, loaded with only Province Building Dismantle: the cross appears within a
+     second (its `on_game_loaded`).
+
 # Part J: equipment conversion (`equipment_conversion`)
 
 Built on `feature/equipment-conversion` (PR #4, closed in review: a gameplay change belongs in a
