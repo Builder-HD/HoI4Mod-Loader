@@ -354,6 +354,9 @@ struct ShipDomainHooks {
     // A navy leader became a domain's admiral through the loader (a promoted captain), right after
     // its character got the domain's flag. Game thread (the command). Optional.
     void (*admiralJoined)(void* leader, int domain);
+    // A domain's air bases (land bases on its continents, its ships with a hangar) also take planes of
+    // no domain (open_air_bases = yes). Any thread. Optional (without it: only the domain's planes).
+    bool (*openAirBases)(int domain);
 };
 // The game's scope setter for a navy leader (every_navy_leader's), null if unresolved.
 void* NavyLeaderScopeSetter();

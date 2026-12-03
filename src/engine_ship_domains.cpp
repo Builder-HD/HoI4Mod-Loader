@@ -613,10 +613,15 @@ int AirBaseDomain(uint8_t* base) {
     return ship ? ShipDomain(ship) : -1;
 }
 
+// Planes of domain w at a base of domain b (-1 unknown: let the game decide): the same domain, or
+// planes of no domain at a base of a domain whose air bases are open to them.
+bool PlaneFits(int w, int b) {
+    return w < 0 || b < 0 || w == b || (w == 0 && g_hooks.openAirBases && g_hooks.openAirBases(b));
+}
+
 bool WingFitsSafe(uint8_t* wing, uint8_t* base) {
     __try {
-        int w = WingDomain(wing), b = AirBaseDomain(base);
-        return w < 0 || b < 0 || w == b;
+        return PlaneFits(WingDomain(wing), AirBaseDomain(base));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_off = true;
         Log("ERROR: ship_domains: fault while checking an air wing's base; ship domains are off for this session");
@@ -689,7 +694,7 @@ bool DeployAirWingFits(const uint8_t* cmd) {
     } else {
         w = SubUnitDomain(Rd<const void*>(cmd, 0x80));  // the wing type (as the quick-deploy entry's)
     }
-    return w < 0 || w == b;
+    return PlaneFits(w, b);
 }
 
 // A quick-deploy plane type at a base (FUN_141f0dd80(entry, base): stock and the base's kind): the
@@ -704,7 +709,7 @@ bool QuickDeployDomainFits(uint8_t* entry, uint8_t* base) {
     if (b < 0) return true;
     int w = SubUnitDomain(Rd<const void*>(entry, 8));
     if (w < 0) w = PlaneTypeDomain(Rd<const void*>(entry, 0x10));
-    return w < 0 || w == b;
+    return PlaneFits(w, b);
 }
 
 bool QuickDeployFitsSafe(uint8_t* entry, uint8_t* base) {

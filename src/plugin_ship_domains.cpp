@@ -16,6 +16,8 @@
 //       continents = { space }                         # continents (map/continent.txt) of its bases
 //       terrains = { space_deep space_asteroids }      # its waters: sea provinces of these terrains
 //       leader_flag = space_admiral                    # optional: its admirals have this character flag
+//       open_air_bases = yes                           # optional: its air bases and carriers take planes of
+//                                                      # no domain too (default: only the domain's planes)
 //       map_mode = {                                   # optional: a map mode of its own (NOTES.md U26)
 //           button = hl_space_map_mode_button          # a buttonType in the mod's mapmodes_interface.gui
 //           glow = hl_space_map_mode_glow              # optional: a containerWindowType shown while it is on
@@ -64,7 +66,8 @@ struct Domain {
     std::string modeButton, modeGlow, modeNaval;  // its map mode (empty: none)
     std::string leaderFlag;                       // its admirals' character flag (empty: none)
     std::string rosterAdmirals, rosterCaptains;   // its own Officer Corps roster buttons (empty: none)
-    int leaderToken = 0;                          // its token (interned before each game entry)
+    bool openAirBases = false;                    // its air bases take planes of no domain too
+    int leaderToken = 0;                         // its token (interned before each game entry)
     void* buttonEl = nullptr;                     // bound in the current bar (main thread)
     void* glowEl = nullptr;
     void* navalEl = nullptr;
@@ -178,6 +181,8 @@ const char* RosterButton(int domain, int which) {
     return b.empty() ? nullptr : b.c_str();
 }
 
+bool OpenAirBases(int domain) { return domain > 0 && (size_t)domain <= g_domains.size() && g_domains[(size_t)domain - 1].openAirBases; }
+
 void Refused(int command) {
     static const char* const kNames[] = {"moving ships into a task force", "detaching ships into a task force",
                                          "putting task forces into a fleet", "a fleet's home base", "a naval line's deployment target",
@@ -225,6 +230,12 @@ void ParseFile(const std::string& text, const std::string& shown) {
             if (ScriptTree::EqualsNoCase(c.key, "leader_flag")) {
                 if (c.block || c.value.empty()) Log("%s: %s line %d: leader_flag = <character flag>", kFeature, shown.c_str(), c.line);
                 else d->leaderFlag = c.value;
+                continue;
+            }
+            if (ScriptTree::EqualsNoCase(c.key, "open_air_bases")) {
+                if (c.block || (!ScriptTree::EqualsNoCase(c.value, "yes") && !ScriptTree::EqualsNoCase(c.value, "no")))
+                    Log("%s: %s line %d: open_air_bases = yes | no", kFeature, shown.c_str(), c.line);
+                else d->openAirBases = ScriptTree::EqualsNoCase(c.value, "yes");
                 continue;
             }
             if (ScriptTree::EqualsNoCase(c.key, "officer_corps")) {
@@ -344,7 +355,8 @@ void ResolveBeforeEntry() {
             g_terrains.push_back({t, domain});
             ++terrains;
         }
-        Log("%s: %s: %d archetype(s), %d continent(s), %d terrain(s)", kFeature, d.name.c_str(), archetypes, found, terrains);
+        Log("%s: %s: %d archetype(s), %d continent(s), %d terrain(s)%s", kFeature, d.name.c_str(), archetypes, found, terrains,
+            d.openAirBases ? "; its air bases take planes of no domain too" : "");
     }
     std::sort(g_archetypes.begin(), g_archetypes.end());
 }
@@ -493,7 +505,7 @@ bool ShipDomainsInit() {
         return false;
     }
     g_waterKeys.assign(g_domains.size(), {});
-    if (!Engine::HookShipDomains({&ArchetypeDomain, &ProvinceDomain, &Delivered, &Refused, &DomainProvinces, &RegionDomain, &WaterKey, &ArchetypeAt, &LeaderFlag, &RosterButton, &AdmiralJoined})) {
+    if (!Engine::HookShipDomains({&ArchetypeDomain, &ProvinceDomain, &Delivered, &Refused, &DomainProvinces, &RegionDomain, &WaterKey, &ArchetypeAt, &LeaderFlag, &RosterButton, &AdmiralJoined, &OpenAirBases})) {
         Log("%s: hooks could not be queued", kFeature);
         return false;
     }
