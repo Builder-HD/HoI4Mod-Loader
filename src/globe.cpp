@@ -365,6 +365,7 @@ bool MakeParams(const Settings& s, const std::vector<Planet>& planets, float map
         }
         for (int k = 0; k < 4; ++k) q[6][k] = p.imageCell[k];
         q[7][0] = p.nameFrac, q[7][1] = polar ? 1.0f : 0.0f;
+        q[7][2] = p.hidden && v.space && p.hasOrbit ? 1.0f : 0.0f;  // its orbit shows plain space (HL_GlobeHiddenHole)
     }
     return true;
 }
@@ -518,6 +519,42 @@ const char kHlsl[] =
     "\tfloat3 r = float3( d.x, d.y * vL.z + d.z * vL.w, d.z * vL.z - d.y * vL.w );\n"
     "\treturn vC.xyz + r * ( vC.w + p.y * HL_GlobeP[ i * 8 + 4 ].w );\n"
     "}\n"
+    "// Over the space map, inside the orbit of a hidden planet: plain space there (the ground without the\n"
+    "// map mode's colours; names, borders and what lies on the ground dropped), not its docks.\n"
+    "bool HL_GlobeHiddenHole( float3 p )\n"
+    "{\n"
+    "\tif ( HL_GlobeU.x <= 0.5f )\n"
+    "\t\treturn false;\n"
+    "\tfor ( int h = 0; h < 16; ++h )\n"
+    "\t{\n"
+    "\t\tif ( h >= (int)HL_GlobeB.x )\n"
+    "\t\t\tbreak;\n"
+    "\t\tfloat4 vC = HL_GlobeP[ h * 8 + 1 ];\n"
+    "\t\tif ( HL_GlobeP[ h * 8 + 7 ].z > 0.5f && distance( p.xz, vC.xz ) < vC.w )\n"
+    "\t\t\treturn true;\n"
+    "\t}\n"
+    "\treturn false;\n"
+    "}\n"
+    "// Inside a hidden planet's orbit, the offset (map units) from flat point p to the point just outside\n"
+    "// it, straight out from its centre (the water reads the space sea's map mode there); else 0.\n"
+    "float2 HL_GlobeHiddenHoleOffset( float3 p )\n"
+    "{\n"
+    "\tif ( HL_GlobeU.x <= 0.5f )\n"
+    "\t\treturn float2( 0.0f, 0.0f );\n"
+    "\tfor ( int h = 0; h < 16; ++h )\n"
+    "\t{\n"
+    "\t\tif ( h >= (int)HL_GlobeB.x )\n"
+    "\t\t\tbreak;\n"
+    "\t\tfloat4 vC = HL_GlobeP[ h * 8 + 1 ];\n"
+    "\t\tfloat2 vDir = p.xz - vC.xz;\n"
+    "\t\tfloat fLen = length( vDir );\n"
+    "\t\tif ( HL_GlobeP[ h * 8 + 7 ].z <= 0.5f || fLen >= vC.w )\n"
+    "\t\t\tcontinue;\n"
+    "\t\tvDir = fLen > 0.001f ? vDir / fLen : float2( 1.0f, 0.0f );\n"
+    "\t\treturn vC.xz + vDir * vC.w * 1.08f - p.xz;\n"
+    "\t}\n"
+    "\treturn float2( 0.0f, 0.0f );\n"
+    "}\n"
     "// The bent position of flat point p and its planet's centre. Dropped: what lies on no planet (the\n"
     "// frame, the logo, the gaps between planets), planets not drawn (or drawn as their image), and\n"
     "// everything in a wrap copy's pass (the main camera draws every planet).\n"
@@ -581,6 +618,8 @@ const char kHlsl[] =
     "// What lies on the ground (borders, rivers, trees, units): as the ground.\n"
     "float4 HL_GlobeSurface( float4 vPos )\n"
     "{\n"
+    "\tif ( HL_GlobeA.x > 0.0f && vPos.w != 0.0f && HL_GlobeHiddenHole( vPos.xyz / vPos.w ) )\n"
+    "\t\treturn float4( HL_GlobeAway( vPos.xyz / vPos.w ) * vPos.w, vPos.w );\n"
     "\treturn HL_Globe( vPos );\n"
     "}\n"
     "// Also drops what lies beyond its planet's horizon: for things drawn without a depth test, such as\n"
@@ -591,7 +630,7 @@ const char kHlsl[] =
     "\t\treturn vPos;\n"
     "\tfloat3 vCentre;\n"
     "\tfloat3 q = HL_GlobePoint( vPos.xyz / vPos.w, vCentre );\n"
-    "\tif ( dot( q - vCentre, vCamPos - q ) < 0.0f )\n"
+    "\tif ( dot( q - vCentre, vCamPos - q ) < 0.0f || HL_GlobeHiddenHole( vPos.xyz / vPos.w ) )\n"
     "\t\tq = HL_GlobeAway( q );\n"
     "\treturn float4( q * vPos.w, vPos.w );\n"
     "}\n"
@@ -847,7 +886,7 @@ const char kHlsl[] =
     "\t\tif ( h >= (int)HL_GlobeB.x )\n"
     "\t\t\tbreak;\n"
     "\t\tfloat4 vC = HL_GlobeP[ h * 8 + 1 ];\n"
-    "\t\tif ( HL_GlobeP[ h * 8 + 3 ].w > 0.5f && distance( p.xz, vC.xz ) < vC.w )\n"
+    "\t\tif ( ( HL_GlobeP[ h * 8 + 3 ].w > 0.5f || HL_GlobeP[ h * 8 + 7 ].z > 0.5f ) && distance( p.xz, vC.xz ) < vC.w )\n"
     "\t\t\treturn 0.0f;\n"
     "\t}\n"
     "\treturn 1.0f;\n"
@@ -867,6 +906,8 @@ const char kHlsl[] =
     "float3 HL_GlobeSpaceGround( float3 vDiffuse, float3 vPrepos ) { return vDiffuse; }\n"
     "float4 HL_GlobeNameOut( float4 vOut, float3 vPrepos ) { return vOut; }\n"
     "float HL_GlobeSpaceCover( float3 p ) { return 1.0f; }\n"
+    "bool HL_GlobeHiddenHole( float3 p ) { return false; }\n"
+    "float2 HL_GlobeHiddenHoleOffset( float3 p ) { return float2( 0.0f, 0.0f ); }\n"
     "#endif\n"
     "#endif\n";
 
@@ -936,16 +977,17 @@ std::string PatchCode(const std::string& code, int mode, int* count) {
 const char kSpaceWater[] =
     "\n\t\t\tif ( HL_GlobeSpaceOn() )\n"
     "\t\t\t{\n"
-    "\t\t\t\tclip( HL_GlobeOverSpace( Input.pos ) && HL_GlobeSpaceCover( Input.pos ) > 0.5f ? 1.0f : -1.0f );\n"
+    "\t\t\t\tfloat2 vHLUV = Input.uv + HL_GlobeHiddenHoleOffset( Input.pos ) * float2( MAP_POW2_X / MAP_SIZE_X, -MAP_POW2_Y / MAP_SIZE_Y );\n"
+    "\t\t\t\tclip( HL_GlobeOverSpace( Input.pos ) && ( HL_GlobeSpaceCover( Input.pos ) > 0.5f || HL_GlobeHiddenHole( Input.pos ) ) ? 1.0f : -1.0f );\n"
     "\t\t\t\tfloat3 vHL0 = float3( 0.0f, 0.0f, 0.0f ), vHL1 = float3( 1.0f, 1.0f, 1.0f );\n"
     "\t\t\t\tfloat3 vHLUp = float3( 0.0f, 1.0f, 0.0f );\n"
     "\t\t\t\tfloat vHLBloom0 = 0.0f, vHLBloom1 = 0.0f;\n"
-    "\t\t\t\tgradient_border_apply( vHL0, vHLUp, Input.uv, GradientBorderChannel1, GradientBorderChannel2, 0.0f, vGBCamDistOverride_GBOutlineCutoff.zw * GB_OUTLINE_CUTOFF_SEA, vGBCamDistOverride_GBOutlineCutoff.xy, vHLBloom0 );\n"
-    "\t\t\t\tgradient_border_apply( vHL1, vHLUp, Input.uv, GradientBorderChannel1, GradientBorderChannel2, 0.0f, vGBCamDistOverride_GBOutlineCutoff.zw * GB_OUTLINE_CUTOFF_SEA, vGBCamDistOverride_GBOutlineCutoff.xy, vHLBloom1 );\n"
-    "\t\t\t\tsecondary_color_mask( vHL0, vHLUp, Input.uv, ProvinceSecondaryColorMap, vHLBloom0 );\n"
-    "\t\t\t\tsecondary_color_mask( vHL1, vHLUp, Input.uv, ProvinceSecondaryColorMap, vHLBloom1 );\n"
-    "\t\t\t\tdominance_fx_apply( vHL0, vHLUp, Input.uv, GradientBorderChannel1, GradientBorderChannel2, GradientBorderChannel3, vGBCamDistOverride_GBOutlineCutoff.zw * GB_OUTLINE_CUTOFF_SEA, vGBCamDistOverride_GBOutlineCutoff.xy, 0.0f );\n"
-    "\t\t\t\tdominance_fx_apply( vHL1, vHLUp, Input.uv, GradientBorderChannel1, GradientBorderChannel2, GradientBorderChannel3, vGBCamDistOverride_GBOutlineCutoff.zw * GB_OUTLINE_CUTOFF_SEA, vGBCamDistOverride_GBOutlineCutoff.xy, 0.0f );\n"
+    "\t\t\t\tgradient_border_apply( vHL0, vHLUp, vHLUV, GradientBorderChannel1, GradientBorderChannel2, 0.0f, vGBCamDistOverride_GBOutlineCutoff.zw * GB_OUTLINE_CUTOFF_SEA, vGBCamDistOverride_GBOutlineCutoff.xy, vHLBloom0 );\n"
+    "\t\t\t\tgradient_border_apply( vHL1, vHLUp, vHLUV, GradientBorderChannel1, GradientBorderChannel2, 0.0f, vGBCamDistOverride_GBOutlineCutoff.zw * GB_OUTLINE_CUTOFF_SEA, vGBCamDistOverride_GBOutlineCutoff.xy, vHLBloom1 );\n"
+    "\t\t\t\tsecondary_color_mask( vHL0, vHLUp, vHLUV, ProvinceSecondaryColorMap, vHLBloom0 );\n"
+    "\t\t\t\tsecondary_color_mask( vHL1, vHLUp, vHLUV, ProvinceSecondaryColorMap, vHLBloom1 );\n"
+    "\t\t\t\tdominance_fx_apply( vHL0, vHLUp, vHLUV, GradientBorderChannel1, GradientBorderChannel2, GradientBorderChannel3, vGBCamDistOverride_GBOutlineCutoff.zw * GB_OUTLINE_CUTOFF_SEA, vGBCamDistOverride_GBOutlineCutoff.xy, 0.0f );\n"
+    "\t\t\t\tdominance_fx_apply( vHL1, vHLUp, vHLUV, GradientBorderChannel1, GradientBorderChannel2, GradientBorderChannel3, vGBCamDistOverride_GBOutlineCutoff.zw * GB_OUTLINE_CUTOFF_SEA, vGBCamDistOverride_GBOutlineCutoff.xy, 0.0f );\n"
     "\t\t\t\tfloat3 vHLA = saturate( 1.0f - ( vHL1 - vHL0 ) );\n"
     "\t\t\t\tfloat fHLA = max( vHLA.r, max( vHLA.g, vHLA.b ) );\n"
     "\t\t\t\treturn float4( fHLA > 0.001f ? saturate( vHL0 / fHLA ) : vHL0, fHLA );\n"
@@ -998,6 +1040,12 @@ std::string PixelCode(const std::string& code, int* count) {
             ++*count;
         }
         if (from) res = named + res.substr(from);
+        // The map modes' colours inside a hidden planet's orbit: read just outside it (the space sea's),
+        // as the water does: `Input.uv2` -> `( Input.uv2 + HL_GlobeHiddenHoleOffset( ... ) * ... )` in the
+        // gradient border and secondary colour calls.
+        static const std::regex mmRx(R"(((?:gradient_border_apply|secondary_color_mask)\s*\(\s*diffuse\.rgb\s*,\s*normal\s*,\s*)Input\.uv2)");
+        res = std::regex_replace(res, mmRx,
+                                 "$1( Input.uv2 + HL_GlobeHiddenHoleOffset( Input.prepos ) * float2( MAP_POW2_X / MAP_SIZE_X, -MAP_POW2_Y / MAP_SIZE_Y ) )");
     }
     return res;
 }

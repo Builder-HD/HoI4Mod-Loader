@@ -2439,11 +2439,12 @@ planet = {
 }
 ```
 
-- **Hidden:** not drawn anywhere (globe, overview, space map: no disc and no hole there, the space map
-  is drawn at its orbit as anywhere else), no name; the camera can't go there (jumps, zooming in, the
+- **Hidden:** not drawn anywhere (globe, overview, space map: its orbit is plain space there, with
+  the space sea's map mode colours; what lies at it, such as its docks and their names, is not
+  drawn), no name; the camera can't go there (jumps, zooming in, the
   overview skip it); a camera on it when it hides goes to the space map (else to an open planet). Its
-  provinces, states and units still exist: what happens to them (owner, buildings such as its docks,
-  units) is the mod's script.
+  provinces, states and units still exist: what happens to them (owner, buildings, units) is the mod's
+  script.
 - **A stage** (the flag's value matches): its image (PNG, JPEG or BMP, square, transparent around it)
   replaces the planet over the space map (on its sphere, facing the camera) and in the overview;
   `enter = no` keeps the camera off it (it is shown, its name too). A value with no stage, or the flag

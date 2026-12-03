@@ -6,6 +6,8 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **`globe`:** a hidden planet's orbit is plain space on the space map: its docks, their names and the
+  map mode's colours of its hole are no longer drawn there (the space sea's colours go on over it).
 - **`globe`:** sent to the space map from close up (a planet hidden under the camera, a map mode), the
   camera now lands over the orbit: the game eases its tilt while it rises, so its look-at is kept on
   the orbit for half a second. **The planets test:** a Death Star above the space band (32 provinces,

@@ -10352,3 +10352,16 @@ it: the camera to the space map. Found and fixed: GoToSpace from close up landed
 
 Left: the docks' icon at a hidden planet's orbit; 4 "failed to generate a portrait" lines for the
 placeholder country (special projects' scientists); the frame picture is a placeholder.
+
+### U31.8: a hidden planet's orbit, plain space (2026-12-03)
+
+Owner: the dock icon at a hidden planet's orbit. The orbit's hole holds its docks (land provinces) and
+its inner lake: their ground, borders, names and icons were drawn there. Params: a hidden planet's
+`q[7].z` = 1 over the space map. Shader: HL_GlobeHiddenHole(p) (inside such an orbit); HL_GlobeSurface
+and HL_GlobeCull drop what lies there (borders, rivers, trees, units, the dock's model); the names'
+pixel cover (HL_GlobeSpaceCover) is 0 there; the terrain's and the water's map mode calls (gradient
+borders, secondary colour; on the water also the dominance effect) read their uv at the point just
+outside the orbit (HL_GlobeHiddenHoleOffset, straight out from its centre, map units to uv as the
+shaders make uv: x / MAP_SIZE_X, -z / MAP_SIZE_Y, times MAP_POW2), so the space sea's tint goes on over
+the hole (a disc a little darker than the space around it in the first tries, then gone). In game: the
+hidden Death Star's orbit is plain space; stage 1 still shows its frame there.

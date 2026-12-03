@@ -406,7 +406,8 @@ static void TestRuntime() {
     Globe::Params p;
     Check(Globe::MakeParams(s, pl, 5632, v, &p) && p.kind(0) == 1.0f && p.kind(1) == 1.0f, "space: both planets drawn");
     pl[1].hidden = true;
-    Check(Globe::MakeParams(s, pl, 5632, v, &p) && p.kind(1) == 0.0f && p.kind(0) == 1.0f, "space: a hidden planet not drawn (no hole)");
+    Check(Globe::MakeParams(s, pl, 5632, v, &p) && p.kind(1) == 0.0f && p.kind(0) == 1.0f && p.pl[1 * 8 + 7][2] == 1.0f && p.pl[7][2] == 0.0f,
+          "space: a hidden planet not drawn, its orbit marked as plain space");
     pl[1].hidden = false, pl[1].imageInSpace = true, pl[1].image = true;
     Check(Globe::MakeParams(s, pl, 5632, v, &p) && p.kind(1) == 2.0f, "space: a stage's image drawn as the image");
 }
