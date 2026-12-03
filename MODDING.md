@@ -2610,6 +2610,10 @@ space = {
 Its localisation key is its name (`space_asteroids: "Asteroid Belt"`). No loader feature is needed;
 the planets test (`tools/make_planets_map.py`) makes "Deep Space" and an "Asteroid Belt" column
 between each two planets (spaceships 30% slower, -10% attack and defence, harder to see).
+With `--space-map <folder>` it takes a space map of the mod's own instead (its provinces, zones,
+terrains and the planets' pockets, NOTES.md V4). Keep each strategic region's provinces connected: the
+game stops at a region in pieces ("MAP_ERROR: Strategic region ... is fractioned!", a map loading error
+message), lake-only regions excepted.
 
 **Mod advice:** a country can only use a domain's ships where it has a base of that domain, so make
 building them depend on one (e.g. `is_buildable` / a technology or decision that needs the base).

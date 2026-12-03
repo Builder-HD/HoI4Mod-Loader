@@ -6,6 +6,10 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **The planets test: `--space-map`** (NOTES.md V4). A space map of the mod's own instead of the grid
+  (its provinces, zones, terrains, and planets' pockets split into hidden ports, `--space-planets`);
+  lite copies also group their sea provinces (3 to 1). Fixed: the grid's hyperlane zones could be in
+  pieces (two lanes ending at one hole), which the game stops at; victory point names of lite copies.
 - **The planets test: lite copies** (NOTES.md V3). `tools/make_planets_map.py --lite PLA,PLB` (or
   `all`) makes those planets lite, each state's land one province: 4,340 provinces a planet instead of
   13,382, so six planets stay under the engine's 65,535 provinces (NOTES.md V1, V2).

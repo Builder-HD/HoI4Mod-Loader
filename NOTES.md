@@ -10513,5 +10513,68 @@ first; its definition coastal if any of them was). Sea provinces and lakes stay.
 | 6 lite copies, space 1792, no Death Star | 27,195 | 15,616 | main menu |
 | 6 lite copies, space 1792 and the Death Star | 27,333 | 16,384 | abort (0xc0000409, fast fail 7) right after `Loaded 27334 provinces.`, no crash dump, nothing in error.log |
 
-Not followed up: two mostly-lake copies at 16,384 rows load (V1), so it is not the height alone.
-The preview keeps to 15,616 rows (its Death Star a pocket of the galaxy band, no band of its own).
+The last row's cause is not the height (V4.2): with the Death Star's hole the grid band has two
+hyperlane zones in pieces, a map error the game stops at.
+
+## V4: the preview, a space map of the mod's own (`--space-map`)
+
+The preview the owner asked for: Earth A Endor, B Jakku, C Corellia, D Nubia, E Duro, F Coruscant,
+all lite, under a strip of the owner's galaxy map (`Star Wars - Twilight of the Republic`, its
+`tools/build_galaxy_map.py` and `tools/export_space_band.py`, kept in that mod, not here).
+
+```
+python tools/export_space_band.py          # in the Twilight mod: build/space_band (rows 1580..3372 of the galaxy)
+python -I tools/make_planets_map.py --game ... --out ... --tags PLA,PLB,PLC,PLD,PLE,PLF --lite all \
+    --space-map "<Twilight>/build/space_band" --space-planets endor,jakku,corellia,nubia,duro,coruscant
+```
+
+### V4.1: the generator (`plan_space_map`)
+
+- `--space-map DIR` replaces the grid: `DIR/map/provinces.bmp` (24-bit, width a multiple of 256 up to the
+  map's less 256, height a multiple of 256: the band's height, `--space-height` is ignored),
+  `map/definition.csv` (ids 1..n: sea, lakes, a land province in each planet's pocket),
+  `map/strategicregions/`, `planets.csv` (key, name, centre province, x, y from the bottom, radius,
+  centre radius), `terrain_categories.txt`, `common/hoi4_loader_terrain_speed/`, `localisation/english/`.
+- Each `--space-planets` key (one per tag): its pocket's centre becomes up to 8 hidden ports (wedges
+  meeting in the middle), each with its naval base on the sea province it touches most; the planet's
+  zone holds them. Other planets' centres become lakes. Its globe disc: the centre's radius + 1 (the
+  ring of orbit provinces stays visible).
+- The band's provinces get new ids and colours, zones `SPACE_ZONE_<band id>` (names from the band's
+  `STRATEGICREGION_<id>`), lake tiles east of it. The band's terrains go into 00_terrain.txt and the
+  space domain's terrains beside the grid's (the space traits still name `space_deep`), its speeds into a
+  file of their own (the generator's `space_hyperlane` speed with the hyper engines kept).
+- Positions (unitstacks, weather, ports' buildings): each province's pixel nearest its centroid.
+- No Death Star with a band (it needs the grid's hole); the preview keeps to 15,616 rows anyway.
+- `--lite` also groups a lite copy's sea provinces: up to 3 vanilla ones each (`LITE_SEA_GROUP`),
+  connected, inside one strategic region (3,133 -> about 1,230 a copy; a lite copy is about 2,435
+  provinces). Not needed for the limit (V4.2), kept: fewer naval provinces load faster.
+- Victory point names of lite copies: their packed ids are vanilla keys of other provinces, so the names
+  go to `localisation/english/replace/` (a mod's key in the plain folder loses to vanilla's: "Mexico
+  City" stood next to Karlsruhe).
+
+### V4.2: what stopped the game (found with a small ctypes debugger: hoi4.exe under DEBUG_ONLY_THIS_PROCESS, a stack scan for return addresses)
+
+1. **A strategic region in pieces** (its provinces not connected) fails the map check
+   (`0x1401e40f0` -> `0x1401e6500` -> `0x1401e5e00`, "MAP_ERROR: Strategic region ... is fractioned!",
+   then `0x140202130` "IsMapInGoodState": the MAP_LOADING_ERROR message and `abort()`, 0xc0000409 fast fail 7,
+   the log lost with the process). Lake-only regions in pieces are fine (the planets gap, the galaxy's
+   edge). Cases: the crop of the galaxy (5 zones; the export now gives a piece to the neighbouring zone
+   of its galactic region), and the grid's hyperlane zones (two lanes ending at one hole in one zone,
+   V3's last row; the zone key now includes the lane). The generator refuses a band with a zone in pieces.
+2. **A region whose box centre lies in none of its provinces, on the box's centre line**: at the bitmap's
+   load (`0x140ab2a20` -> `0x140b14300`) each region's box of its provinces (`0x141644310`) and then a
+   search from the box centre towards it in steps of 10 (`0x141644b70`) that divides by
+   `x - box centre x`: 0 (0xc0000094). Endor's zone with its ports in a region of their own was a ring
+   round an empty middle. Ports and ring stay in one zone.
+
+The water-edge count in V3's notes (65,208 against 64,922) was a coincidence: with sea groups and the
+galaxy band (17,342 provinces, 36k edges) the map still stopped until the zones were whole.
+
+### V4.3: in game (1.20.1)
+
+6 lite planets and the galaxy strip: 17,342 provinces, 5632 x 15,616, main menu after about 70 s (most
+of it "Precalculating Naval Distances"), a game started as Earth A. Over space: the galaxy's zones and
+the planets where the owner drew them (Coruscant, the Corellia/Nubia/Duro trio, Jakku, Endor). **The
+planets are small at the galaxy's scale**: their discs (radius 7 to 12 pixels) are a few screen pixels at
+the space map's lowest camera, too small to zoom onto. Bigger pockets (the galaxy tool's
+`PLANET_MIN_D`) or the band drawn larger are the owner's call.
