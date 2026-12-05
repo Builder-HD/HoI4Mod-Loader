@@ -15,9 +15,10 @@
 //    province id above 65,535 named another province (a crash in the border types of non-neighbours).
 //  - the per-thread scratch buffer (4 MiB; the buildings loader takes 59 bytes a province from it on
 //    vanilla, more than 4 MiB from about 70,000 provinces on) grows by 4 MiB per 32,768 provinces.
-// All of it or nothing: if any of the code is not found exactly as analysed, nothing is patched and
-// the log says why. A map within 65,536 provinces (rows and ids) leaves the code alone. Runtime only:
-// hoi4.exe on disk is never touched.
+// The borders apply on every map (NOTES.md V9: vanilla's counts fit 16 bits, but a map can pass 65,535
+// border records or areas long before 65,535 provinces); the index map and the scratch buffer only above
+// 65,535 provinces (rows or ids), together with the borders. Each part is all of it or nothing: if any
+// of its code is not found exactly as analysed, it is not patched and the log says why. Runtime only: hoi4.exe on disk is never touched.
 #include <windows.h>
 
 #include <cstdint>
@@ -408,28 +409,149 @@ uint64_t BuildDetour(uint8_t* obj, uint8_t* bitmap, char addUnknown) {
     return added ? 1 : 0;
 }
 
+// --- The scratch buffer ------------------------------------------------------------------------
+
+const uint32_t kScratchGame = 0x400000;  // the game's 4 MiB per thread
+
+struct ScratchPlan {
+    long long provinces = 0;
+    uint32_t size = kScratchGame;  // what the loader sets (the game's when that is enough)
+    bool needed = false;           // more than the game's 4 MiB
+    bool found = false;            // the size's immediate, as analysed
+    Patch patch{};
+};
+
+// The buildings loader takes (states + provinces) x building slots bytes from the scratch buffer at
+// once (59 slots on vanilla): 4 MiB more per 32,768 provinces above 65,536.
+ScratchPlan PlanScratch(long long provinces) {
+    ScratchPlan s;
+    s.provinces = provinces;
+    if (provinces > 0x10000) {
+        s.needed = true;
+        s.size = (uint32_t)(kScratchGame * ((provinces + 0x7FFF) / 0x8000));
+    }
+    uint8_t* at = SigFindUnique("scratch_buffer_size", kSigScratchBufferSize);
+    uint32_t old = 0;
+    if (at) memcpy(&old, at + 1, 4);
+    s.found = at && old == kScratchGame;
+    if (s.found) {
+        s.patch.at = at + 1;
+        s.patch.len = 4;
+        memcpy(s.patch.bytes, &s.size, 4);
+    }
+    return s;
+}
+
+// --- Writing -----------------------------------------------------------------------------------
+
+struct Hook {
+    uint8_t* target;
+    void* detour;
+    void** original;
+    const char* name;
+};
+
+// Makes every patch writable, queues the hooks, then writes all patches; on any failure nothing is
+// written (and no hook stays queued).
+bool ApplyAll(std::vector<Patch>* patches, const std::vector<Hook>& hooks) {
+    size_t made = 0;
+    for (; made < patches->size(); ++made)
+        if (!VirtualProtect((*patches)[made].at, (*patches)[made].len, PAGE_EXECUTE_READWRITE, &(*patches)[made].oldProtect))
+            break;
+    auto restore = [&](size_t n) {
+        DWORD dummy;
+        for (size_t i = n; i-- > 0;) VirtualProtect((*patches)[i].at, (*patches)[i].len, (*patches)[i].oldProtect, &dummy);
+    };
+    if (made < patches->size()) {
+        DWORD err = GetLastError();
+        restore(made);
+        Log("province_limit: cannot make %s writable (error %lu); nothing patched", SigDescribe((*patches)[made].at).c_str(),
+            err);
+        return false;
+    }
+    size_t queued = 0;
+    for (; queued < hooks.size(); ++queued)
+        if (!HookQueue(hooks[queued].target, hooks[queued].detour, hooks[queued].original, hooks[queued].name)) break;
+    if (queued < hooks.size()) {
+        for (size_t i = queued; i-- > 0;) HookUnqueue(hooks[i].target);
+        restore(patches->size());
+        Log("province_limit: cannot hook %s; nothing patched", hooks[queued].name);
+        return false;
+    }
+    for (Patch& p : *patches) memcpy(p.at, p.bytes, p.len);
+    for (size_t i = patches->size(); i-- > 0;) {
+        DWORD dummy;
+        VirtualProtect((*patches)[i].at, (*patches)[i].len, (*patches)[i].oldProtect, &dummy);
+        FlushInstructionCache(GetCurrentProcess(), (*patches)[i].at, (*patches)[i].len);
+    }
+    return true;
+}
+
+void LogBorders(size_t changes) {
+    Log("province_limit: borders: %zu code changes: area labels, chain slots, border record numbers and the records' "
+        "province ids are 32-bit (up to 2,097,151 border records)",
+        changes);
+}
+
+void LogScratch(const ScratchPlan& s) {
+    if (s.needed) Log("province_limit: the scratch buffer is %u MiB per thread instead of %u", s.size >> 20, kScratchGame >> 20);
+}
+
 }  // namespace
 
+// Any map: the borders (32-bit labels, records and their province ids; vanilla's counts fit 16 bits,
+// but a map with more than 65,535 border records or areas needs them). Above 65,535 provinces also the
+// 32-bit index map and the scratch buffer, which need the borders.
 bool ProvinceLimitInit() {
     std::wstring rel = L"map\\" + ModList::DefaultMapFile(GameFolder(), UserFolder(), "definitions", L"definition.csv");
     std::wstring path = ModList::WinningFile(GameFolder(), UserFolder(), rel);
     CsvCount csv;
-    if (!CountDefinitions(path, &csv)) {
-        Log("province_limit: cannot read %s; left alone", ModList::Narrow(rel).c_str());
-        return true;
+    bool haveCsv = CountDefinitions(path, &csv);
+    if (!haveCsv) Log("province_limit: cannot read %s: the map's size is unknown", ModList::Narrow(rel).c_str());
+    bool big = haveCsv && (csv.rows > 0x10000 || csv.maxId > 0xFFFF);
+    long long provinces = !haveCsv ? 0 : csv.rows > csv.maxId + 1 ? csv.rows : csv.maxId + 1;
+
+    // Find everything first; patch only if all of it is there. The borders first: their patterns overlap
+    // some index map reads' (all are matched before any write).
+    std::vector<Patch> patches;
+    int borderMissing = 0;
+    uint8_t* cave = nullptr;
+    bool borders = BorderPatches(&patches, &cave, &borderMissing);
+    if (!borders) {
+        patches.clear();
+        if (cave) VirtualFree(cave, 0, MEM_RELEASE);
+        cave = nullptr;
     }
-    if (csv.rows <= 0x10000 && csv.maxId <= 0xFFFF) {
-        Log("province_limit: %lld provinces (ids up to %lld) fit the engine's 16-bit index map; left alone", csv.rows,
-            csv.maxId);
-        return true;
+    size_t borderChanges = patches.size();
+    ScratchPlan scratch = PlanScratch(provinces);
+    bool scratchOk = !scratch.needed || scratch.found;
+    if (scratch.needed && scratch.found) patches.push_back(scratch.patch);
+    std::vector<Hook> hooks;
+
+    if (!big) {
+        if (haveCsv)
+            Log("province_limit: %lld provinces (ids up to %lld) fit the engine's 16-bit index map; it stays as it is",
+                csv.rows, csv.maxId);
+        if (!borders)
+            Log("province_limit: %d of %d border changes not found as analysed%s; the borders stay 16-bit (a map with more "
+                "than 65,535 border records or areas draws or loads wrong)",
+                borderMissing, kExpectedBorderSites, borderMissing ? "" : " (or their code not placed)");
+        if (patches.empty() && hooks.empty()) return false;
+        if (!ApplyAll(&patches, hooks)) {
+            if (cave) VirtualFree(cave, 0, MEM_RELEASE);
+            return false;
+        }
+        if (borders) LogBorders(borderChanges);
+        if (scratchOk) LogScratch(scratch);
+        return borders && scratchOk;
     }
     Log("province_limit: %s has %lld provinces (ids up to %lld): the index map needs 32-bit ids",
         ModList::Narrow(path).c_str(), csv.rows, csv.maxId);
 
-    // Find everything first; patch only if all of it is there.
     int sites = (int)(sizeof kSites / sizeof kSites[0]);
     if (sites != kExpectedSites) {
         Log("province_limit: the site table has %d entries, expected %d; nothing patched", sites, kExpectedSites);
+        if (cave) VirtualFree(cave, 0, MEM_RELEASE);
         return false;
     }
     uint8_t* build = SigFindUnique("province_index_build", kSigProvinceIndexBuild);
@@ -437,26 +559,8 @@ bool ProvinceLimitInit() {
     uint8_t* call = build ? SigFindIn(build, 0x400, kCodeProvinceDefinitionAddCall) : nullptr;
     uint8_t* add = call ? SigFollowRel32(call + kCodeProvinceDefinitionAddCallOffset) : nullptr;
     if (add && !SigMatchAt(add, kCodeProvinceDefinitionAdd)) add = nullptr;
-    std::vector<Patch> patches;
-    int missing = 0, borderMissing = 0;
-    uint8_t* cave = nullptr;
-    // The borders first: their patterns overlap some index map reads' (all are matched before any write).
-    bool borders = BorderPatches(&patches, &cave, &borderMissing);
-    size_t borderChanges = patches.size();
-    // The scratch buffer's size: the imm32 of `mov ecx, 0x400000` at the game's start.
-    long long provinces = csv.rows > csv.maxId + 1 ? csv.rows : csv.maxId + 1;
-    const uint32_t kScratchGame = 0x400000;
-    uint32_t scratch = (uint32_t)(kScratchGame * ((provinces + 0x7FFF) / 0x8000));
-    uint8_t* scratchAt = SigFindUnique("scratch_buffer_size", kSigScratchBufferSize);
-    uint32_t scratchOld = 0;
-    if (scratchAt) memcpy(&scratchOld, scratchAt + 1, 4);
-    if (scratchAt && scratchOld == kScratchGame) {
-        Patch p{};
-        p.at = scratchAt + 1;
-        p.len = 4;
-        memcpy(p.bytes, &scratch, 4);
-        patches.push_back(p);
-    }
+    int missing = 0;
+    size_t before = patches.size();
     for (const Site& s : kSites) {
         uint8_t* m = SigFindUnique(s.name, s.pattern);
         std::string why;
@@ -467,7 +571,6 @@ bool ProvinceLimitInit() {
             ++missing;
         }
     }
-    bool scratchOk = scratchAt && scratchOld == kScratchGame;
     if (!build || !add || missing || !borders || !scratchOk) {
         if (cave) VirtualFree(cave, 0, MEM_RELEASE);
         Log("province_limit: %d of %d index map reads%s%s%s, %d of %d border changes not found as analysed%s; nothing "
@@ -478,39 +581,15 @@ bool ProvinceLimitInit() {
         return false;
     }
     g_addDefinition = (AddDefinitionFn)add;
-
-    // Make every patched byte writable before writing any of them.
-    size_t made = 0;
-    for (; made < patches.size(); ++made)
-        if (!VirtualProtect(patches[made].at, patches[made].len, PAGE_EXECUTE_READWRITE, &patches[made].oldProtect))
-            break;
-    if (made < patches.size()) {
-        DWORD err = GetLastError(), dummy;
-        for (size_t i = made; i-- > 0;) VirtualProtect(patches[i].at, patches[i].len, patches[i].oldProtect, &dummy);
-        Log("province_limit: cannot make %s writable (error %lu); nothing patched", SigDescribe(patches[made].at).c_str(),
-            err);
+    hooks.push_back({build, (void*)&BuildDetour, (void**)&g_origBuild, "province_index_build"});
+    if (!ApplyAll(&patches, hooks)) {
         VirtualFree(cave, 0, MEM_RELEASE);
         return false;
-    }
-    if (!HookQueue(build, (void*)&BuildDetour, (void**)&g_origBuild, "province_index_build")) {
-        DWORD dummy;
-        for (size_t i = patches.size(); i-- > 0;) VirtualProtect(patches[i].at, patches[i].len, patches[i].oldProtect, &dummy);
-        Log("province_limit: cannot hook the index map builder; nothing patched");
-        VirtualFree(cave, 0, MEM_RELEASE);
-        return false;
-    }
-    for (Patch& p : patches) memcpy(p.at, p.bytes, p.len);
-    for (size_t i = patches.size(); i-- > 0;) {
-        DWORD dummy;
-        VirtualProtect(patches[i].at, patches[i].len, patches[i].oldProtect, &dummy);
-        FlushInstructionCache(GetCurrentProcess(), patches[i].at, patches[i].len);
     }
     Log("province_limit: %d index map reads patched (%zu code changes) and the builder replaced: province ids are 32-bit; "
         "the index map takes 4 bytes per map pixel instead of 2",
-        sites, patches.size() - borderChanges - 1);
-    Log("province_limit: borders: %zu code changes: area labels, chain slots, border record numbers and the records' "
-        "province ids are 32-bit (up to 2,097,151 border records)",
-        borderChanges);
-    Log("province_limit: the scratch buffer is %u MiB per thread instead of %u", scratch >> 20, kScratchGame >> 20);
+        sites, patches.size() - before);
+    LogBorders(borderChanges);
+    LogScratch(scratch);
     return true;
 }
