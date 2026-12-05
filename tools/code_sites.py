@@ -12,9 +12,12 @@ Usage:  python tools/code_sites.py <listing.txt> <hoi4.exe copy> <spec.txt> <out
 
 Each site's pattern starts at its address and grows over the following instructions until it covers the
 span and matches once in .text (then over the preceding ones, with the offset noted); call / jump targets
-and RIP-relative addresses are wildcards. Writes to <out dir>: sites_sig.h (the SIG lines for
-src/signatures.h), sites.inc (the rows: name, signature, offset, span, new bytes or "" for a cave) and
-review.txt (each site in context, old and new bytes). Run on COPIES of the executable.
+and RIP-relative addresses are wildcards, except inside the span (its bytes are checked as they are). A
+site with no unique pattern (a function the game has two copies of) is found from the nearest unique site
+of the same function instead: its pattern (a CODE line) is checked at that site + the distance. Writes to
+<out dir>: sites_sig.h (the SIG and CODE lines for src/signatures.h), sites.inc (the rows: name, pattern,
+offset, span, new bytes or "" for a cave, and for a site found from another one that site's row name and
+the distance) and review.txt (each site in context, old and new bytes). Run on COPIES of the executable.
 """
 import bisect
 import re
@@ -64,8 +67,8 @@ def main():
                         m[j:j + 4] = [False] * 4
         return m
 
-    def pattern(seq):
-        return ['%02X' % x if keep else '??' for a in seq for x, keep in zip(ins[a][0], mask_of(a))]
+    def pattern(seq, lo=0, hi=0):
+        return ['%02X' % x if keep or lo <= a < hi else '??' for a in seq for x, keep in zip(ins[a][0], mask_of(a))]
 
     def matches(toks, limit=2):
         rx = re.compile(b''.join(b'.' if t == '??' else re.escape(bytes([int(t, 16)])) for t in toks), re.S)
@@ -86,7 +89,7 @@ def main():
         p = addrs[i - 1] if i else None
         return p if p is not None and p + len(ins[p][0]) == a else None
 
-    sig_lines, table, review, bad = [], [], [], 0
+    sites, review, bad = [], [], 0
     sig_prefix = name_prefix = None
     for raw in open(spec_path, encoding='utf-8'):
         line, _, note = raw.partition('#')
@@ -96,7 +99,7 @@ def main():
             continue
         if f[0] == 'prefix':
             sig_prefix, name_prefix = f[1], f[2]
-            table.append('// %s' % name_prefix)
+            sites.append({'comment': '// %s' % name_prefix})
             continue
         s = int(f[0], 16)
         cave = f[1] == 'cave'
@@ -118,13 +121,17 @@ def main():
         seq = [s]
         while sum(len(ins[a][0]) for a in seq) < span:
             seq.append(nxt(seq[-1]))
-        toks = pattern(seq)
-        while len(toks) < 12 or len(matches(toks)) != 1:
+        toks = pattern(seq, s, s + span)
+        while len(toks) < 12 and nxt(seq[-1]) is not None:
+            seq.append(nxt(seq[-1]))
+            toks = pattern(seq, s, s + span)
+        local = list(toks)
+        while len(matches(toks)) != 1:
             n = nxt(seq[-1])
             if n is None or len(toks) > 400:
                 break
             seq.append(n)
-            toks = pattern(seq)
+            toks = pattern(seq, s, s + span)
         pre = 0
         while len(matches(toks)) != 1:
             p = prv(seq[0])
@@ -132,21 +139,46 @@ def main():
                 break
             seq.insert(0, p)
             pre += len(ins[p][0])
-            toks = pattern(seq)
+            toks = pattern(seq, s, s + span)
         hits = matches(toks)
-        ok = len(hits) == 1 and text_va + hits[0] + pre == s
-        old = text[s - text_va:s - text_va + span]
-        if any(t == '??' for t in toks[pre:pre + span]):
-            ok = False
-            problems.append('wildcard inside the span')
+        unique = len(hits) == 1 and text_va + hits[0] + pre == s
+        sites.append({'s': s, 'span': span, 'new': new, 'cave': cave, 'note': note, 'fn': ins[s][2], 'toks': toks,
+                      'pre': pre, 'unique': unique, 'local': local, 'name': '%s_%x' % (name_prefix, s),
+                      'sig': 'kSig%s_%x' % (sig_prefix, s), 'code': 'kCode%s_%x' % (sig_prefix, s)})
+
+    sig_lines, table = [], []
+    for st in sites:
+        if 'comment' in st:
+            table.append(st['comment'])
+            continue
+        s, span, new, note = st['s'], st['span'], st['new'], st['note']
+        fn = 'FUN_%s' % st['fn']
+        problems, anchor = [], None
+        if not st['unique']:
+            near = [o for o in sites if 's' in o and o['unique'] and o['fn'] == st['fn']]
+            if near:
+                anchor = min(near, key=lambda o: abs(o['s'] - s))
+                rx = matches(st['local'], limit=1000)
+                if not any(text_va + h == s for h in rx):
+                    problems.append('the local pattern does not match at the site')
+            else:
+                problems.append('no unique pattern and no unique site in the function')
+        ok = not problems
         bad += not ok
-        fn = 'FUN_%s' % ins[s][2]
-        sig = 'kSig%s_%x' % (sig_prefix, s)
-        sig_lines.append('SIG(%s, "%s")  // in %s%s' % (sig, ' '.join(toks), fn, ': ' + note if note else ''))
-        table.append('    {"%s_%x", %s, %d, %d, "%s"},' % (name_prefix, s, sig, pre, span,
-                                                       ' '.join('%02X' % x for x in new)))
-        review.append('== %x in %s unique=%s offset=%d span=%d %s%s' % (
-            s, fn, ok, pre, span, 'cave' if cave else '', ' ' + '; '.join(problems) if problems else ''))
+        if anchor:
+            sig_lines.append('CODE(%s, "%s")  // in %s, at %s + %d%s' % (
+                st['code'], ' '.join(st['local']), fn, anchor['name'], s - anchor['s'], ': ' + note if note else ''))
+            table.append('    {"%s", %s, 0, %d, "%s", "%s", %d},' % (
+                st['name'], st['code'], span, ' '.join('%02X' % x for x in new), anchor['name'], s - anchor['s']))
+        else:
+            sig_lines.append('SIG(%s, "%s")  // in %s%s' % (st['sig'], ' '.join(st['toks']), fn, ': ' + note if note else ''))
+            table.append('    {"%s", %s, %d, %d, "%s"},' % (st['name'], st['sig'], st['pre'], span,
+                                                           ' '.join('%02X' % x for x in new)))
+        old = text[s - text_va:s - text_va + span]
+        review.append('== %x in %s unique=%s offset=%d span=%d %s%s%s' % (
+            s, fn, st['unique'], st['pre'], span, 'cave' if st['cave'] else '',
+            ' found from %s %+d' % (anchor['name'], s - anchor['s']) if anchor else '',
+            ' ' + '; '.join(problems) if problems else ''))
         review.append('   old %s   new %s   %s' % (old.hex(' '), new.hex(' ') if new else '(jump)', note))
         ctx, a = [], s
         for _ in range(4):

@@ -1109,20 +1109,38 @@ def check_province_limit(img, codes, text_va, text):
                 bad.append('%s: a jump needs 5 bytes' % name)
     results.append(('province_limit border changes (%d, %d jumps)' % (len(rows), jumps),
                     not bad and len(rows) == 94 and jumps == 2, '; '.join(bad) or 'all found'))
-    # The supply changes (NOTES.md V10): the same checks, no jumps.
-    rows = re.findall(r'\{"(\w+)", (\w+), (\d+), (\d+), "([0-9A-F ]*)"\}',
+    # The supply changes (NOTES.md V10): the same checks; a row with an anchor (the flow search's two
+    # copies) has a CODE pattern that must match at the anchor row's change + the distance.
+    rows = re.findall(r'\{"(\w+)", (\w+), (\d+), (\d+), "([0-9A-F ]*)"(?:, "(\w+)", (-?\d+))?\}',
                       (root / 'province_limit_supply.inc').read_text())
-    bad = []
-    for name, sig, off, span, new in rows:
-        toks, off, span = sigs[sig].split(), int(off), int(span)
-        if not unique(sigs[sig]):
+    bad, jumps, where = [], 0, {}
+    for name, sig, off, span, new, anchor, delta in rows:
+        if not anchor:
+            at = unique(sigs[sig])
+            where[name] = at + int(off) if at else None
+    for name, sig, off, span, new, anchor, delta in rows:
+        pat = sigs[sig] if sig in sigs else codes[sig]
+        toks, off, span = pat.split(), int(off), int(span)
+        if anchor:
+            base = where.get(anchor)
+            if not base or not img.match_at(base + int(delta) - off, pat):
+                bad.append('%s: not at %s %+d' % (name, anchor, int(delta)))
+                continue
+        elif not where[name]:
             bad.append('%s: no single match' % name)
-        elif off + span > len(toks) or '??' in toks[off:off + span]:
+            continue
+        if off + span > len(toks) or '??' in toks[off:off + span]:
             bad.append('%s: span outside the pattern or on a wildcard' % name)
-        elif len(new.split()) != span:
+        elif span > 32:
+            bad.append('%s: a span of %d (the loader takes 32)' % (name, span))
+        elif new and len(new.split()) != span:
             bad.append('%s: %d new bytes for a span of %d' % (name, len(new.split()), span))
-    results.append(('province_limit supply changes (%d)' % len(rows),
-                    not bad and len(rows) == 185, '; '.join(bad) or 'all found'))
+        elif not new:
+            jumps += 1
+            if span < 5:
+                bad.append('%s: a jump needs 5 bytes' % name)
+    results.append(('province_limit supply changes (%d, %d jumps)' % (len(rows), jumps),
+                    not bad and len(rows) == 277 and jumps == 4, '; '.join(bad) or 'all found'))
     # The scratch buffer (NOTES.md V9): its size's imm32 is the game's 4 MiB; the buildings loader's call
     # leads to the allocator, whose cap compare reads the size variable the startup writes.
     size_at = unique(sigs['kSigScratchBufferSize'])

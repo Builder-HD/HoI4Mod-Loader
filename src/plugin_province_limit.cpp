@@ -18,9 +18,10 @@
 //    70,000 provinces on), and the allocator it uses is watched: the log warns past 90% of the buffer.
 //  - supply (NOTES.md V10): the rail and river connection search from a supply node keeps provinces in
 //    16-bit heap entries and a path table of two uint16 a province, and the connection records (the
-//    connection map's and the flow paths') keep their from / to provinces as uint16: all made ints (185
-//    changes, tools/province_limit_supply.txt). Above 65,535 a node's search marked and read another
-//    province (a crash at the game's start).
+//    connection map's and the flow paths') keep their from / to provinces as uint16, and so does the flow
+//    search's table and heap: all made ints (277 changes, 4 of them jumps to placed code,
+//    tools/province_limit_supply.txt). Above 65,535 a node's search marked and read another province (a
+//    crash at the game's start) and hubs there got no supply.
 // The borders apply on every map (NOTES.md V9: vanilla's counts fit 16 bits, but a map can pass 65,535
 // border records or areas long before 65,535 provinces), the scratch buffer when the buildings need more
 // than 4 MiB, the index map and supply only above 65,535 provinces (rows or ids), together with the other two. Each
@@ -94,7 +95,7 @@ const int kExpectedSites = 92;
 struct Patch {
     uint8_t* at;
     uint8_t len;
-    uint8_t bytes[16];
+    uint8_t bytes[32];  // the longest change (a span the loader rewrites or jumps from)
     DWORD oldProtect;
 };
 
@@ -176,13 +177,17 @@ bool PatchSite(const Site& s, uint8_t* match, std::vector<Patch>* out, std::stri
 // --- The borders ------------------------------------------------------------------------------
 
 // A change of known bytes: the pattern's match + offset, `len` bytes replaced by `bytes` (hex), or by a
-// jump to the loader's code when `bytes` is empty.
+// jump to the loader's code when `bytes` is empty. With an `anchor` (another row of the same table, in the
+// same function: the game has a second copy of the code around this one) the pattern is not unique and is
+// checked at the anchor's change + `delta` instead of searched.
 struct Rewrite {
     const char* name;
     const char* pattern;
-    uint8_t offset;
+    uint16_t offset;
     uint8_t len;
     const char* bytes;
+    const char* anchor;
+    int delta;
 };
 
 #include "province_limit_borders.inc"
@@ -226,6 +231,123 @@ bool Rel32(const uint8_t* from, const uint8_t* to, int32_t* out) {
     return true;
 }
 
+// Code of the loader's that a span of the game's code (at least 5 bytes) jumps to; a jump back to the
+// span's end follows it. `fix` >= 0: the code has a rel32 at that offset to the game's code at the span's
+// start + `target`.
+struct CaveCode {
+    const char* site;
+    const uint8_t* code;
+    size_t len;
+    int fix;
+    int target;
+};
+struct Jump {
+    uint8_t* at;
+    uint8_t len;
+    const CaveCode* cave;
+};
+
+// Finds a table's changes: rewrites into `out`, jumps (rows with no bytes) into `jumps`; nothing written yet.
+void FindRewrites(const Rewrite* rows, size_t n, const CaveCode* caves, size_t ncaves, std::vector<Patch>* out,
+                  std::vector<Jump>* jumps, int* missing) {
+    std::vector<uint8_t*> at(n, nullptr);
+    for (size_t i = 0; i < n; ++i)
+        if (!rows[i].anchor)
+            if (uint8_t* m = SigFindUnique(rows[i].name, rows[i].pattern)) at[i] = m + rows[i].offset;
+    for (size_t i = 0; i < n; ++i) {
+        if (!rows[i].anchor) continue;
+        uint8_t* base = nullptr;
+        for (size_t k = 0; k < n; ++k)
+            if (!rows[k].anchor && strcmp(rows[k].name, rows[i].anchor) == 0) base = at[k];
+        uint8_t* m = base ? base + rows[i].delta - rows[i].offset : nullptr;
+        if (m && SigMatchAt(m, rows[i].pattern))
+            at[i] = m + rows[i].offset;
+        else
+            Log("province_limit: %s: not found at %s %+d", rows[i].name, rows[i].anchor, rows[i].delta);
+    }
+    for (size_t i = 0; i < n; ++i) {
+        const Rewrite& r = rows[i];
+        if (!at[i]) {
+            ++*missing;
+            continue;
+        }
+        Patch p{};
+        p.at = at[i];
+        p.len = r.len;
+        size_t len = 0;
+        if (!*r.bytes) {
+            const CaveCode* cave = nullptr;
+            for (size_t c = 0; c < ncaves; ++c)
+                if (strcmp(caves[c].site, r.name) == 0) cave = &caves[c];
+            if (!cave || r.len < 5 || r.len > sizeof p.bytes) {
+                Log("province_limit: %s: no code for this jump", r.name);
+                ++*missing;
+                continue;
+            }
+            jumps->push_back({p.at, r.len, cave});
+            continue;
+        }
+        if (!ParseHex(r.bytes, p.bytes, sizeof p.bytes, &len) || len != r.len) {
+            Log("province_limit: %s: bad bytes in the table", r.name);
+            ++*missing;
+            continue;
+        }
+        out->push_back(p);
+    }
+}
+
+// Writes the jumps' code into memory within reach of the game's code (`*mem`, freed by the caller if the
+// patch is abandoned) and adds the jumps to `out`.
+bool PlaceJumps(const std::vector<Jump>& jumps, const char* what, std::vector<Patch>* out, uint8_t** mem) {
+    *mem = nullptr;
+    if (jumps.empty()) return true;
+    size_t size = 0;
+    for (const Jump& j : jumps) size += (j.cave->len + 5 + 15) & ~(size_t)15;
+    if (size > 4096) {
+        Log("province_limit: the %s code does not fit a page", what);
+        return false;
+    }
+    uint8_t* base = AllocNear(jumps[0].at, 4096);
+    if (!base) {
+        Log("province_limit: no memory for the %s code within reach of the game's code (error %lu)", what,
+            GetLastError());
+        return false;
+    }
+    uint8_t* w = base;
+    for (const Jump& j : jumps) {
+        int32_t there = 0, back = 0, inner = 0;
+        uint8_t* code = w;
+        memcpy(w, j.cave->code, j.cave->len);
+        w += j.cave->len;
+        bool ok = Rel32(j.at + 5, code, &there) && Rel32(w + 5, j.at + j.len, &back);
+        if (ok && j.cave->fix >= 0) {
+            ok = j.cave->fix + 4 <= (int)j.cave->len && Rel32(code + j.cave->fix + 4, j.at + j.cave->target, &inner);
+            if (ok) memcpy(code + j.cave->fix, &inner, 4);
+        }
+        if (!ok) {
+            VirtualFree(base, 0, MEM_RELEASE);
+            Log("province_limit: the %s code is out of a jump's reach", what);
+            return false;
+        }
+        *w++ = 0xE9;
+        memcpy(w, &back, 4);
+        w += 4;
+        w = (uint8_t*)(((uintptr_t)w + 15) & ~(uintptr_t)15);
+        Patch p{};
+        p.at = j.at;
+        p.len = j.len;
+        p.bytes[0] = 0xE9;
+        memcpy(p.bytes + 1, &there, 4);
+        for (size_t i = 5; i < j.len; ++i) p.bytes[i] = 0x90;
+        out->push_back(p);
+    }
+    DWORD old;
+    VirtualProtect(base, 4096, PAGE_EXECUTE_READ, &old);
+    FlushInstructionCache(GetCurrentProcess(), base, 4096);
+    *mem = base;
+    return true;
+}
+
 // The draw lists' entries (8 bytes: uint16 record, type byte, pass mask byte, float width) keep the
 // record's bits 16-20 in bits 3-7 of the mask byte (the passes use bits 0-2: 1, 2 or 4).
 // Writer, at `mov [rsp+0x53],cl; movss [rsp+0x54],xmm0` (10 bytes), the full record at [rsp+0x64]:
@@ -244,120 +366,93 @@ const uint8_t kCaveDrawRead[] = {
     0x41, 0xC1, 0xE7, 0x10,              // shl r15d, 16
     0x66, 0x44, 0x8B, 0x3C, 0xD8,        // mov r15w, word [rax+rbx*8]
 };
-const char kCaveDrawWriteSite[] = "border_record_141313a74";
-const char kCaveDrawReadSite[] = "border_record_14130cb63";
+const CaveCode kBorderCaves[] = {
+    {"border_record_141313a74", kCaveDrawWrite, sizeof kCaveDrawWrite, -1, 0},
+    {"border_record_14130cb63", kCaveDrawRead, sizeof kCaveDrawRead, -1, 0},
+};
 
-// Finds every border change into `out` (nothing written yet); the caves' code is written to `cave`
+// Finds every border change into `out` (nothing written yet); the jumps' code is written to `cave`
 // (allocated here, freed by the caller if the patch is abandoned).
 bool BorderPatches(std::vector<Patch>* out, uint8_t** cave, int* missing) {
     *cave = nullptr;
-    int sites = (int)(sizeof kBorderSites / sizeof kBorderSites[0]);
-    if (sites != kExpectedBorderSites) {
-        Log("province_limit: the border table has %d entries, expected %d", sites, kExpectedBorderSites);
+    size_t sites = sizeof kBorderSites / sizeof kBorderSites[0];
+    if (sites != (size_t)kExpectedBorderSites) {
+        Log("province_limit: the border table has %zu entries, expected %d", sites, kExpectedBorderSites);
         ++*missing;
         return false;
     }
-    struct Jump { uint8_t* at; uint8_t len; const uint8_t* code; size_t codeLen; };
     std::vector<Jump> jumps;
-    for (const Rewrite& r : kBorderSites) {
-        uint8_t* m = SigFindUnique(r.name, r.pattern);
-        if (!m) {
-            ++*missing;
-            continue;
-        }
-        Patch p{};
-        p.at = m + r.offset;
-        p.len = r.len;
-        size_t n = 0;
-        if (!*r.bytes) {
-            bool write = strcmp(r.name, kCaveDrawWriteSite) == 0, read = strcmp(r.name, kCaveDrawReadSite) == 0;
-            if ((!write && !read) || r.len < 5 || r.len > sizeof p.bytes) {
-                Log("province_limit: %s: no code for this jump", r.name);
-                ++*missing;
-                continue;
-            }
-            jumps.push_back({p.at, r.len, write ? kCaveDrawWrite : kCaveDrawRead,
-                             write ? sizeof kCaveDrawWrite : sizeof kCaveDrawRead});
-            continue;
-        }
-        if (!ParseHex(r.bytes, p.bytes, sizeof p.bytes, &n) || n != r.len) {
-            Log("province_limit: %s: bad bytes in the table", r.name);
-            ++*missing;
-            continue;
-        }
-        out->push_back(p);
-    }
+    FindRewrites(kBorderSites, sites, kBorderCaves, sizeof kBorderCaves / sizeof kBorderCaves[0], out, &jumps,
+                 missing);
     if (*missing) return false;
     if (jumps.size() != 2) {
         Log("province_limit: %zu of the 2 draw list jumps in the border table", jumps.size());
         ++*missing;
         return false;
     }
-    uint8_t* mem = AllocNear(jumps[0].at, 4096);
-    if (!mem) {
-        Log("province_limit: no memory for the border code within reach of the game's code (error %lu)", GetLastError());
-        return false;
-    }
-    uint8_t* w = mem;
-    for (const Jump& j : jumps) {
-        int32_t there, back;
-        uint8_t* code = w;
-        memcpy(w, j.code, j.codeLen);
-        w += j.codeLen;
-        if (!Rel32(j.at + 5, code, &there) || !Rel32(w + 5, j.at + j.len, &back)) {
-            VirtualFree(mem, 0, MEM_RELEASE);
-            Log("province_limit: the border code is out of a jump's reach");
-            return false;
-        }
-        *w++ = 0xE9;
-        memcpy(w, &back, 4);
-        w += 4;
-        w = (uint8_t*)(((uintptr_t)w + 15) & ~(uintptr_t)15);
-        Patch p{};
-        p.at = j.at;
-        p.len = j.len;
-        p.bytes[0] = 0xE9;
-        memcpy(p.bytes + 1, &there, 4);
-        for (size_t i = 5; i < j.len; ++i) p.bytes[i] = 0x90;
-        out->push_back(p);
-    }
-    DWORD old;
-    VirtualProtect(mem, 4096, PAGE_EXECUTE_READ, &old);
-    FlushInstructionCache(GetCurrentProcess(), mem, 4096);
-    *cave = mem;
-    return true;
+    return PlaceJumps(jumps, "border", out, cave);
 }
 
 // --- Supply -----------------------------------------------------------------------------------
 
 #include "province_limit_supply.inc"
 
-const int kExpectedSupplySites = 185;
+const int kExpectedSupplySites = 277;
 
-// Finds every supply change into `out` (nothing written yet); counts the ones not found as analysed.
-bool SupplyPatches(std::vector<Patch>* out, int* missing) {
-    int sites = (int)(sizeof kSupplySites / sizeof kSupplySites[0]);
-    if (sites != kExpectedSupplySites) {
-        Log("province_limit: the supply table has %d entries, expected %d", sites, kExpectedSupplySites);
+// The flow search's pop (22 bytes at `movzx eax,word [rsp+0x72]; mov [rbp+0x170],eax; movzx ecx,word
+// [rsp+0x70]; mov [rbp+0x168],ecx`): the popped province is the int at rsp+0x70, its came-from the int at
+// +0x18 of its table entry (table at [rbp-0x80], 0x20 bytes a province); the start's entry has its own
+// province there, which reads as 0 (no came-from, as the game had it).
+const uint8_t kCaveFlowPop[] = {
+    0x8B, 0x4C, 0x24, 0x70,              // mov ecx, [rsp+0x70]
+    0x89, 0x8D, 0x68, 0x01, 0x00, 0x00,  // mov [rbp+0x168], ecx
+    0x48, 0x8B, 0x45, 0x80,              // mov rax, [rbp-0x80]
+    0x8B, 0xD1,                          // mov edx, ecx
+    0x48, 0xC1, 0xE2, 0x05,              // shl rdx, 5
+    0x8B, 0x44, 0x10, 0x18,              // mov eax, [rax+rdx+0x18]
+    0x3B, 0xC1,                          // cmp eax, ecx
+    0x75, 0x02,                          // jne +2
+    0x33, 0xC0,                          // xor eax, eax
+    0x89, 0x85, 0x70, 0x01, 0x00, 0x00,  // mov [rbp+0x170], eax
+};
+// The push into the heap (8 bytes at `mov [rbp-0x6c],r13d; test edi,edi; jle <sift-up done>`): the entry
+// just copied from the table to heap[edi] (heap at rbx) gets its province, the int at [r14].
+const uint8_t kCaveFlowPush[] = {
+    0x44, 0x89, 0x6D, 0x94,              // mov [rbp-0x6c], r13d
+    0x41, 0x8B, 0x06,                    // mov eax, [r14]
+    0x48, 0x63, 0xCF,                    // movsxd rcx, edi
+    0x48, 0xC1, 0xE1, 0x05,              // shl rcx, 5
+    0x89, 0x44, 0x0B, 0x18,              // mov [rbx+rcx+0x18], eax
+    0x85, 0xFF,                          // test edi, edi
+    0x0F, 0x8E, 0x00, 0x00, 0x00, 0x00,  // jle <the game's jle target>
+};
+const CaveCode kSupplyCaves[] = {
+    {"supply_flow_1412a03f0", kCaveFlowPop, sizeof kCaveFlowPop, -1, 0},
+    {"supply_flow_1412a10a3", kCaveFlowPush, sizeof kCaveFlowPush, 22, 0x65},
+    {"supply_flow_1412a1770", kCaveFlowPop, sizeof kCaveFlowPop, -1, 0},
+    {"supply_flow_1412a2437", kCaveFlowPush, sizeof kCaveFlowPush, 22, 0x64},
+};
+
+// Finds every supply change into `out` (nothing written yet); the jumps' code is written to `cave`
+// (allocated here, freed by the caller if the patch is abandoned).
+bool SupplyPatches(std::vector<Patch>* out, uint8_t** cave, int* missing) {
+    *cave = nullptr;
+    size_t sites = sizeof kSupplySites / sizeof kSupplySites[0];
+    if (sites != (size_t)kExpectedSupplySites) {
+        Log("province_limit: the supply table has %zu entries, expected %d", sites, kExpectedSupplySites);
         ++*missing;
         return false;
     }
-    for (const Rewrite& r : kSupplySites) {
-        uint8_t* m = SigFindUnique(r.name, r.pattern);
-        Patch p{};
-        size_t n = 0;
-        if (!m) {
-            ++*missing;
-        } else if (!ParseHex(r.bytes, p.bytes, sizeof p.bytes, &n) || n != r.len || !n) {
-            Log("province_limit: %s: bad bytes in the table", r.name);
-            ++*missing;
-        } else {
-            p.at = m + r.offset;
-            p.len = r.len;
-            out->push_back(p);
-        }
+    std::vector<Jump> jumps;
+    const size_t caves = sizeof kSupplyCaves / sizeof kSupplyCaves[0];
+    FindRewrites(kSupplySites, sites, kSupplyCaves, caves, out, &jumps, missing);
+    if (*missing) return false;
+    if (jumps.size() != caves) {
+        Log("province_limit: %zu of the %zu jumps in the supply table", jumps.size(), caves);
+        ++*missing;
+        return false;
     }
-    return *missing == 0;
+    return PlaceJumps(jumps, "supply", out, cave);
 }
 
 // --- The builder -------------------------------------------------------------------------------
@@ -728,10 +823,12 @@ bool ProvinceLimitInit() {
     }
     size_t beforeSupply = patches.size();
     int supplyMissing = 0;
-    bool supply = SupplyPatches(&patches, &supplyMissing);
+    uint8_t* supplyCave = nullptr;
+    bool supply = SupplyPatches(&patches, &supplyCave, &supplyMissing);
     size_t supplyChanges = patches.size() - beforeSupply;
     if (!build || !add || missing || !borders || !scratchOk || !supply) {
         if (cave) VirtualFree(cave, 0, MEM_RELEASE);
+        if (supplyCave) VirtualFree(supplyCave, 0, MEM_RELEASE);
         Log("province_limit: %d of %d index map reads%s%s%s, %d of %d border changes%s, %d of %d supply changes not "
             "found as analysed; nothing patched, provinces above 65,535 will be wrong",
             missing, sites, build ? "" : ", the builder", add ? "" : ", the definition append",
@@ -743,13 +840,14 @@ bool ProvinceLimitInit() {
     hooks.push_back({build, (void*)&BuildDetour, (void**)&g_origBuild, "province_index_build"});
     if (!ApplyAll(&patches, hooks)) {
         VirtualFree(cave, 0, MEM_RELEASE);
+        if (supplyCave) VirtualFree(supplyCave, 0, MEM_RELEASE);
         return false;
     }
     Log("province_limit: %d index map reads patched (%zu code changes) and the builder replaced: province ids are 32-bit; "
         "the index map takes 4 bytes per map pixel instead of 2",
         sites, patches.size() - before - supplyChanges);
-    Log("province_limit: supply: %zu code changes: the connection search's heap and path table and the connection "
-        "records keep 32-bit province ids",
+    Log("province_limit: supply: %zu code changes: the connection search, the connection records and the flow "
+        "search keep 32-bit province ids",
         supplyChanges);
     LogBorders(borderChanges);
     LogScratch(scratch);
