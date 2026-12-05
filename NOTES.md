@@ -11064,3 +11064,67 @@ Supply first (the crash above; ~320 sites in four structures: the connection sea
 flow Dijkstra `0x14129fe60` / `0x1412a11e0`, the flow records `0x1412a2570`, the railway gun BFS and the
 distributed supply), then the land pathfinder (11 + the cache's 3) and the AI province BFS (5); for 6
 copies also the naval node index (int16 at map `+0x2c0`, 18 sites, and the matrix size).
+
+## V9: the borders on every map; the scratch buffer sized from the buildings (2026-12-05; 1.20.1 `b6eac19f...`)
+
+Owner (2026-12-05): the 27k preview (27,196 provinces, 88,161 border records, below the index map's limit)
+drew its last copy without sea borders, because the border changes only came with the index map. Apply
+the border patches whenever all their signatures match, on any map, if they are safe on small maps; keep
+the 32-bit index map for maps above 65,535 provinces. Size the scratch buffer from what the buildings
+loader needs, and warn when it gets close to the end.
+
+### V9.1: the parts and when they apply
+
+| Part | Applies | All or nothing over |
+|---|---|---|
+| Borders (V8, 94 changes) | every map | its 94 changes and the two jumps' code |
+| Scratch buffer size | when the estimate (V9.2) is above the game's 4 MiB | the immediate (`kSigScratchBufferSize`, must still be 4 MiB) |
+| Scratch watch | always (when found) | the hook (`kSigBuildingsScratchAlloc` -> the allocator, `kCodeScratchAlloc`) |
+| Index map (V6, 92 reads + the builder) | above 65,535 provinces (rows or ids) | the index map, the borders and the scratch size together: nothing is written if any is missing |
+
+**Safe on small maps:** the border changes only widen storage; on vanilla the label buffer takes 4 bytes
+a pixel while the builder runs (46 MB instead of 23 MB on 5632 x 2048, freed after), the chain slots
+and the cells' record lists twice as much; the records stay 0x14 bytes, their province ids now ints
+(vanilla's fit either way), the draw entries keep their size (record bits 16-20 in the mask byte are 0
+below 65,536 records). No other loader feature reads the border records.
+
+The feature's flag (`hoi4_loader_plugin_province_limit`) is set when the borders apply (and, above 65,535
+provinces, the index map with them); the log names the parts that did not.
+
+### V9.2: the scratch buffer
+
+The buildings loader (`0x141716d60`) takes two arrays at once from the thread's scratch buffer:
+`[gamestate + 0x2d4]` (states) x slots, then `[gamestate + 0x2bc]` (provinces) x slots, slots =
+`[building database (0x1433e36e8) + 0x4c] + 1` = **59** on vanilla. Vanilla's `common/buildings` has 56
+`buildings` entries and 7 `spawn_points` (63); the slot count also indexes spawn points
+(`[db + 0x4c] - 2 + n`), so it is below or at the entry count. The loader can't read the database before
+the game starts (the buffer's size is set at the game's start, before any thread allocates one), so it
+estimates:
+
+- need = (provinces + states) x entries, provinces from definition.csv (rows or max id + 1), states =
+  files in `history/states`, entries = the `buildings` and `spawn_points` blocks' entries of
+  `common/buildings` (the folder as the game reads it, mods included);
+- size = need + need / 4 + 1 MiB (the buffer's other users), rounded up to whole MiB, at least the game's
+  4 MiB, at most 1 GiB (the game keeps it in an int).
+
+Vanilla: (13,414 + 1,081) x 63 = 913,185 bytes: 4 MiB stays. 27k preview: 2.2 MB: 4 MiB stays. 5 copies:
+(68,410 + 5,497) x 64 = 4.73 MB -> **7 MiB** (the test mod adds a building).
+
+**The watch:** the allocator the loader calls (`0x140690e70`; the game has an identical copy at
+`0x1401bd240`, so it is found through the loader's call) bumps `{base +0, used int +8}` and compares
+with `[0x143697c94]` (the buffer's size) only in debug builds. A detour reads used + the aligned request
+before the game's code runs: past 90% of the size `loader.log` gets a WARNING, past the size an ERROR
+(each once). Its 7 other callers are covered too; the 441 inlined copies of the same bump are not.
+Tested with a 50% threshold (a local build): the 5-copy map logged "a scratch allocation of 4,036,190
+bytes takes the thread's scratch buffer to 4,360,576 of 7,340,032 bytes": 68,410 x 59, and 324,386 bytes
+were already in use.
+
+### V9.3: tests
+
+- **Vanilla, no mods:** `loader.log`: 94 border changes, "13414 provinces ... fit the engine's 16-bit index
+  map; it stays as it is", the scratch buffer stays 4 MiB. A 1936 game as Germany: country, state, sea and
+  province borders as before (zoomed out and in); ran to March 1936; after a restart, Continue loaded the
+  autosave (1 March 1936) with the same borders. No errors in `loader.log`.
+- **27k preview** (`gen_b41`, 27,196 provinces): borders patched, index map left 16-bit; Earth F's sea
+  shows its province borders (setup map, zoomed in); a game as Earth F starts.
+- **5 copies:** index map, borders and a 7 MiB scratch buffer; the index map built as before (V8.4).
