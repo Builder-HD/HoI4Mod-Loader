@@ -112,6 +112,13 @@ expect_no_log "no signature report on a listed build" "Signature report"
 run "$SIG" engine "2) same exe again -> hash from cache"
 expect_log "cache hit" "(from hash cache,"
 
+export HOI4_LOADER_TEST_MISSING_SIGNATURE=physfs_platformOpenRead
+run "$SIG" file "2a) HOI4_LOADER_TEST_MISSING_SIGNATURE names a present signature -> it counts as not found"
+expect_log "test switch announced" "TEST: HOI4_LOADER_TEST_MISSING_SIGNATURE is set: signature 'physfs_platformOpenRead'"
+expect_log "signature counted as missing" "TEST: signature 'physfs_platformOpenRead' counts as not found"
+expect_log "feature fails safe" "Feature engine_probe (engine tier): FAILED, left inactive"
+unset HOI4_LOADER_TEST_MISSING_SIGNATURE
+
 printf '[diagnostics]\nsignature_scan = 1\n' >> "$SIG/loader_config.ini"
 run "$SIG" engine "2b) listed build with [diagnostics] signature_scan = 1 -> read-only report, engine tier still on"
 expect_log "report requested" "Signature report ([diagnostics] signature_scan = 1): read-only"

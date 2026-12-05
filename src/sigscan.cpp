@@ -78,7 +78,26 @@ static int CountMatches(const std::vector<uint8_t>& bytes, const std::vector<boo
     return hits;
 }
 
+// Test only: HOI4_LOADER_TEST_MISSING_SIGNATURE=<name> makes the signature (or site row) of that name count as
+// not found, so a feature's "code not as analysed" path can be tried in game on a supported build. Read once.
+static const std::string& TestMissingSignature() {
+    static const std::string name = [] {
+        char buf[256];
+        DWORD n = GetEnvironmentVariableA("HOI4_LOADER_TEST_MISSING_SIGNATURE", buf, sizeof buf);
+        std::string s = n && n < sizeof buf ? std::string(buf, n) : std::string();
+        if (!s.empty())
+            Log("TEST: HOI4_LOADER_TEST_MISSING_SIGNATURE is set: signature '%s' will count as not found", s.c_str());
+        return s;
+    }();
+    return name;
+}
+
 uint8_t* SigFindUnique(const char* name, const char* pattern) {
+    const std::string& missing = TestMissingSignature();
+    if (!missing.empty() && missing == name) {
+        Log("TEST: signature '%s' counts as not found (HOI4_LOADER_TEST_MISSING_SIGNATURE)", name);
+        return nullptr;
+    }
     std::vector<uint8_t> bytes;
     std::vector<bool> mask;
     if (!ParsePattern(pattern, &bytes, &mask)) {
