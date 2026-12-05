@@ -22,6 +22,9 @@
 //    search's table and heap: all made ints (277 changes, 4 of them jumps to placed code,
 //    tools/province_limit_supply.txt). Above 65,535 a node's search marked and read another province (a
 //    crash at the game's start) and hubs there got no supply.
+//  - the game's stale fix-up of definition.csv (NOTES.md V10.4): a run without the loader on such a map
+//    writes map/definition.csv.fixed.csv with the ids wrapped at 65,536, and later runs load it. While
+//    the index map is 32-bit, that copy is hidden from the game (the file stays on disk).
 // The borders apply on every map (NOTES.md V9: vanilla's counts fit 16 bits, but a map can pass 65,535
 // border records or areas long before 65,535 provinces), the scratch buffer when the buildings need more
 // than 4 MiB, the index map and supply only above 65,535 provinces (rows or ids), together with the other two. Each
@@ -47,11 +50,11 @@ namespace {
 struct CsvCount {
     long long rows = 0;    // lines with a numeric id
     long long maxId = -1;
+    long long lastId = -1;     // the last such line's id
+    std::string lastTerrain;   // and its terrain (the 7th field)
 };
 
-bool CountDefinitions(const std::wstring& path, CsvCount* out) {
-    std::string text;
-    if (path.empty() || !ModList::ReadWholeFile(path, &text)) return false;
+void CountDefinitionText(const std::string& text, CsvCount* out) {
     size_t i = 0;
     while (i < text.size()) {
         size_t end = text.find('\n', i);
@@ -64,11 +67,65 @@ bool CountDefinitions(const std::wstring& path, CsvCount* out) {
             if (p < end && text[p] == ';') {
                 ++out->rows;
                 if (id > out->maxId) out->maxId = id;
+                out->lastId = id;
+                // id;r;g;b;type;coastal;terrain;continent
+                size_t f = p;
+                for (int k = 0; k < 5 && f < end; ++k) f = text.find(';', f + 1);
+                out->lastTerrain.clear();
+                if (f < end) {
+                    size_t to = text.find(';', f + 1);
+                    if (to > end) to = end;
+                    out->lastTerrain = text.substr(f + 1, to - f - 1);
+                    while (!out->lastTerrain.empty() && (out->lastTerrain.back() == '\r' || out->lastTerrain.back() == ' '))
+                        out->lastTerrain.pop_back();
+                }
             }
         }
         i = end + 1;
     }
+}
+
+bool CountDefinitions(const std::wstring& path, CsvCount* out) {
+    std::string text;
+    if (path.empty() || !ModList::ReadWholeFile(path, &text)) return false;
+    CountDefinitionText(text, out);
     return true;
+}
+
+// --- The game's fix-up of definition.csv ------------------------------------------------------
+// When definition.csv has errors the game writes <user folder>/map/definition.csv.fixed.csv (its
+// corrected copy: every row, ids as it stored them, unknown colours appended as "unknown" provinces)
+// and .cache (definition.csv's hash); while the hash matches, later runs load the fixed copy instead
+// (FUN_1415e36e0; on a mismatch the game deletes both). A run without province_limit on a map above
+// 65,535 provinces writes one with the ids wrapped at 65,536 and one "unknown" row appended. With the
+// 32-bit index map that copy breaks the map ("prov N has no continent"), so it is hidden from the game.
+long long g_definitionRows = 0;  // definition.csv's rows, set before the check is registered
+
+bool IsStaleFixedDefinitions(const std::wstring& path, const std::string& content) {
+    CsvCount fixed;
+    CountDefinitionText(content, &fixed);
+    bool wrap = fixed.rows == g_definitionRows + 1 && fixed.lastTerrain == "unknown";
+    if (wrap)
+        Log("province_limit: %s is the game's 16-bit fix-up of definition.csv from a run without province_limit (%lld rows "
+            "= definition.csv's %lld + 1, the last one %lld \"unknown\"); hidden from the game, which loads definition.csv "
+            "instead; the file stays on disk",
+            ModList::Narrow(path).c_str(), fixed.rows, g_definitionRows, fixed.lastId);
+    else
+        Log("province_limit: %s is not the 16-bit fix-up (%lld rows, definition.csv has %lld; the last one %lld \"%s\"); "
+            "the game sees it",
+            ModList::Narrow(path).c_str(), fixed.rows, g_definitionRows, fixed.lastId, fixed.lastTerrain.c_str());
+    return wrap;
+}
+
+// Logs that a map above 65,535 provinces got none of the patches, and what the game does next.
+void LogNotPatched(const std::wstring& rel, long long provinces, const char* why) {
+    std::string fixed = ModList::Narrow(UserFolder() + L"\\" + rel + L".fixed.csv");
+    Log("province_limit: NOT ACTIVE: this map has %lld provinces, but %s; nothing was patched", provinces, why);
+    Log("province_limit: WARNING: provinces above 65,535 will be wrong (the game's 16-bit ids wrap at 65,536). "
+        "definition.csv now reports errors, so the game writes %s and its .cache with the wrapped ids, and later runs "
+        "load that copy as long as definition.csv is unchanged. With province_limit active again the loader hides it; "
+        "without the loader, delete both files",
+        fixed.c_str());
 }
 
 // --- The game's code ---------------------------------------------------------------------------
@@ -800,7 +857,9 @@ bool ProvinceLimitInit() {
 
     int sites = (int)(sizeof kSites / sizeof kSites[0]);
     if (sites != kExpectedSites) {
-        Log("province_limit: the site table has %d entries, expected %d; nothing patched", sites, kExpectedSites);
+        char why[96];
+        snprintf(why, sizeof why, "the site table has %d entries, expected %d", sites, kExpectedSites);
+        LogNotPatched(rel, provinces, why);
         if (cave) VirtualFree(cave, 0, MEM_RELEASE);
         return false;
     }
@@ -829,11 +888,14 @@ bool ProvinceLimitInit() {
     if (!build || !add || missing || !borders || !scratchOk || !supply) {
         if (cave) VirtualFree(cave, 0, MEM_RELEASE);
         if (supplyCave) VirtualFree(supplyCave, 0, MEM_RELEASE);
-        Log("province_limit: %d of %d index map reads%s%s%s, %d of %d border changes%s, %d of %d supply changes not "
-            "found as analysed; nothing patched, provinces above 65,535 will be wrong",
-            missing, sites, build ? "" : ", the builder", add ? "" : ", the definition append",
-            scratchOk ? "" : ", the scratch buffer size", borderMissing, kExpectedBorderSites,
-            borders || borderMissing ? "" : " (or their code not placed)", supplyMissing, kExpectedSupplySites);
+        char why[384];
+        snprintf(why, sizeof why,
+                 "the game's code is not as analysed (another game version?): %d of %d index map reads%s%s%s, %d of %d "
+                 "border changes%s, %d of %d supply changes not found",
+                 missing, sites, build ? "" : ", the builder", add ? "" : ", the definition append",
+                 scratchOk ? "" : ", the scratch buffer size", borderMissing, kExpectedBorderSites,
+                 borders || borderMissing ? "" : " (or their code not placed)", supplyMissing, kExpectedSupplySites);
+        LogNotPatched(rel, provinces, why);
         return false;
     }
     g_addDefinition = (AddDefinitionFn)add;
@@ -841,6 +903,7 @@ bool ProvinceLimitInit() {
     if (!ApplyAll(&patches, hooks)) {
         VirtualFree(cave, 0, MEM_RELEASE);
         if (supplyCave) VirtualFree(supplyCave, 0, MEM_RELEASE);
+        LogNotPatched(rel, provinces, "the patches could not be applied (see above)");
         return false;
     }
     Log("province_limit: %d index map reads patched (%zu code changes) and the builder replaced: province ids are 32-bit; "
@@ -851,5 +914,9 @@ bool ProvinceLimitInit() {
         supplyChanges);
     LogBorders(borderChanges);
     LogScratch(scratch);
+    g_definitionRows = csv.rows;
+    if (!register_hidden_file((rel + L".fixed.csv").c_str(), &IsStaleFixedDefinitions))
+        Log("province_limit: WARNING: a stale %s.fixed.csv from a run without province_limit would still be loaded",
+            ModList::Narrow(rel).c_str());
     return true;
 }
