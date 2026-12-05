@@ -10880,7 +10880,7 @@ junctions pass 65,535 only on the 5-copy map (the crash of V6.7 is the area labe
 | Value | Where | 16-bit uses | Above 65,535 |
 |---|---|---|---|
 | Area label (one per pixel, 0 = not visited) | builder `0x141bb61b0`: the label buffer (a `uint16` vector, `0x140ab76b0` + memset of n*2), the flood fill, the neighbour passes, the per-label byte array sized `(uint16)(last + 1)` | about 30 | **crash**: the counter wraps to 0, the fill takes labelled pixels as new ones and overruns its coordinate stack (V6.7) |
-| Junction number (4 `uint16` slots per lattice point, 0 = empty) | builder, the junction pass (`[rsp+0x7c]`, `0x141bb76a0`..`0x141bb7acd`) | about 12 | number 65,536 is 0 = an empty slot: junctions merge or vanish (wrong chains; a crash not excluded) |
+| Junction number (in fact chain slots, V8.1; 4 `uint16` slots per lattice point, 0 = empty) | builder, the junction pass (`[rsp+0x7c]`, `0x141bb76a0`..`0x141bb7acd`) | about 12 | number 65,536 is 0 = an empty slot: junctions merge or vanish (wrong chains; a crash not excluded) |
 | Record number | builder: chain `+0xe` (`0x141bb8163`/`8168`), grid cell lists (`uint16`, `0x141bb82fa`..`83af` with their growth); renderer: cell list read `0x141312e79`, the per-type draw lists (8-byte entries: `uint16` record, type byte, pass mask byte, float width; written `0x141313a5e`, read `0x14130cb63`) | about 12 | only looks wrong (the 27k preview): cells and draw lists name record n - 65,536 |
 | Record province ids (`+0` / `+2`) | written in the builder (`0x141bb8134` / `8138`, from the int keys of the edge tree); read: `0x141312930` 8 (2 of them `cmp word`), `0x1413123e0` 4, `0x141312640` 3, `0x141a70230` 2 (province -> its records) = **17 reads in 4 functions**, plus `0x141312930`'s per-group `uint16` province lists (built from 16-bit copies of province ids, compared with `+0` / `+2`; about 8 instructions) | 2 + 17 + ~8 | looks wrong: id n becomes n - 65,536 (colours, country and special borders of the wrong province); a province 65,536 (id 0) is skipped (`rec+0 != 0 && rec+2 != 0`), its borders are missing |
 | Vertex counts (`+4` / `+6`, x2) and buffer number (`+0x10`) | builder, `0x14130bf10`, `0x14130c900` | - | per chain and per buffer, not per map: fine |
@@ -10954,3 +10954,113 @@ supply entry's reader.
 distances are a separate, node-count limit (32,767 / 46,341 nodes) that the 6-copy map may approach. Supply
 is the largest part: four record layouts, each with its own users, so a per-structure widening, as for the
 borders.
+
+## V8: the borders in 32 bits; the 5-copy map reaches the main menu (2026-12-05; 1.20.1 `b6eac19f...`, addresses for orientation only)
+
+Owner (2026-12-05): the border work in this order: 32-bit area labels and record numbers first (these
+crash), then the records' province ids (a side table or a bigger record, whichever touches fewer sites);
+all under the one `province_limit` flag, all or nothing; test the 5-copy map after each step, and once
+it starts a game, 6 copies.
+
+The changes are in-place rewrites listed in `tools/province_limit_borders.txt` (address, new bytes, what
+the old instruction was); `tools/code_sites.py` grows a unique signature over each and writes the SIG
+lines (`signatures.h`) and the table (`src/province_limit_borders.inc`); `tools/check_code_shapes.py`
+checks the table against an exe copy. The loader finds all 94 border changes, the 92 index map reads and
+the scratch buffer size before it writes anything, and writes none of them if one is missing.
+
+### V8.1: step 1: area labels, chain slots, record numbers (56 changes)
+
+**Correction to V7.2:** the "junction numbers" are the lattice's **chain slots**: 4 `uint16` slots per
+lattice point (`rbp-0x78`, `count * 4` elements), each holding the number of a chain that passes it
+(0 = empty), with a counter shadow at `[rsp+0x7c]`. They grow with the chains (about the record count),
+not with the junctions.
+
+| Part | Changes | What |
+|---|---|---|
+| Label buffer (`rbp+0x148`, data at `rbp-0x38`) | 3 | reserve `2n` `uint16` (= `n` ints; `r8d`, the reserve's growth flag, is no longer set: with or without growth at least `2n`), clear `4n` bytes |
+| Flood fill | 12 | the counter `r15w` -> `r15d`, every label read, compare and write `word [x*2]` -> `dword [x*4]` |
+| Neighbour pass | 5 | the same |
+| Per-label byte array | 2 | sized `last + 1` from the 32-bit counter |
+| Chain walk | 8 | a pixel's label kept at `[rsp+0x3a]` as a dword (`0x3c`..`0x3f` unused there), its compares |
+| Chain slots | 16 | element size 2 -> 4 (`0x141bb6d47`), the counter shadow written as a dword (the slot also holds dwords elsewhere), the two slot scans (`0x141bb76a0`.., `0x141bb7aa3`..) |
+| Record numbers | 8 | the record count at `+0xc` read whole (`0x141bb8163`), the grid cells' record lists 4 bytes an element (compare, growth, both writes), the renderer's cell read (`0x141312e79`) |
+| Draw lists | 2 jumps | below |
+
+The cells' record lists are moved by pointer when the cell array grows (`0x141bb8ae0` -> `0x141bb60c0` ->
+`0x140f9acf0` swaps the buffers when the allocators match, and they do), never copied element-wise. The
+visible list (`0x1433f2118`, `{u32 record, u8 mask}`) and the per-record byte array (`0x1433f2138`) are
+already int-indexed and sized by the record count (`renderer + 0x49c4`).
+
+**The draw lists** (12 per border type at `renderer + 0x4a00`, 8-byte entries: `uint16` record, type byte
+(read: the colour), pass mask byte, float width) have no room for a wider record in place. The pass masks
+are 1, 2 or 4 (the only callers, `0x141311140`, pass 1 or 2 as `param_7`, tested with `test byte [e+3],
+cl`), so bits 3-7 of the mask byte are free and take the record's bits 16-20. Two jumps to loader code
+placed within reach of the game's .text (`VirtualAlloc` in a free region within 2 GB, then `PAGE_EXECUTE_READ`):
+- writer (`0x141313a74`, 10 bytes: `mov [rsp+0x53], cl; movss [rsp+0x54], xmm0`): `mov eax, [rsp+0x64]`
+  (the whole record, from the visible list), `shr eax, 16; shl eax, 3; or cl, al`, then the two
+  replaced instructions;
+- reader (`0x14130cb63`, `movzx r15d, word [rax+rbx*8]`): `movzx r15d, byte [e+3]; shr r15d, 3;
+  shl r15d, 16; mov r15w, word [e]`.
+So **2,097,151 border records** at most (the 6-copy map has about 250,000).
+
+**Tested (the 5-copy map, 68,410 provinces, 73,174 areas, ~208,000 records):** the builder finished
+(V6.7's crash gone); the load went on to the buildings (V8.2), and after that fix to the border types
+(V8.3).
+
+### V8.2: the scratch buffer
+
+The game gives each thread a 4 MiB scratch buffer (`0x14256cdc0`, lazily; the size from
+`0x14256cf30(0x400000)` in the game's start `0x140128470`, `mov ecx, 0x400000` at `0x1401284ae`); release
+builds do not check its end (`0x140690e70`: the check is debug only). The buildings loader
+(`0x141716d60`, map/buildings.txt) takes two arrays from it: (states + provinces) x building types bytes,
+59 building types on vanilla. On the 5-copy map the province array alone is 68,410 x 59 = 4,036,190
+bytes: a write past the buffer (`0x14260b839` in the memset, from `0x140690f1f`). Not a 16-bit limit,
+but a per-province size that `province_limit` has to cover: the loader raises the immediate to 4 MiB per
+32,768 provinces (12 MiB for 65,537 to 98,304 provinces), from DllMain, before the game's start runs.
+A mod with many more building types needs more; nothing checks this.
+
+### V8.3: step 2: the records' province ids (38 changes)
+
+**What it stopped at:** with the records numbered right, a record naming a province above 65,535 named
+province n - 65,536 instead, and the border type of two provinces that are not neighbours crashed
+(`0x14130ea50`: the neighbour entry of A for B, `0x1414a98e0`, is null; from `0x141312640` <- `0x141312930`).
+
+**Chosen: the bigger record** (V7.2), in place: the record stays 0x14 bytes, the provinces become ints at
+`+0` / `+4`, the vertex counts x2 move from `+4` / `+6` to `+0xc` / `+0xe` (the int at `+0xc` was always
+0 and read by no one). The changes:
+- the builder's record (built at `rbp+0x38` from the edge tree's int province ids, which the loop reloads
+  from int slots): the provinces as dwords, the counts at `+0xc` / `+0xe`, and the zeroing of `+0xc`
+  (`0x141bb814c`) made a `nop` (5);
+- the vertex counts' three readers (`0x14130c240`, `0x14130cc60`, `0x14130cc65`): displacement only (3);
+- `0x141312930`: the province-0 tests (`cmp word [r], r12w`, r12 = 0) as dwords, the province pointer and
+  colour-key reads (8); its per-group province lists (10, below);
+- `0x1413123e0` (4 reads and a `movzx edx, ax`), `0x141312640` (3 reads), both a record's border type;
+- `0x141a70230` (each province's records): 2 reads and their `test ax, ax` (4).
+
+**The group lists** in `0x141312930`: for each entry of `gamestate + 0xa10` (0x20 bytes, count at
+`+0xa1c`; only this function reads them, through `0x1401f1640`) a hash set of provinces (Robin Hood,
+8-byte slots `{distance byte, int key at +4}`); the renderer copies the keys' low words into `uint16`
+vectors and gives a record whose province is in group g the border type 10 + g. Now the whole key, 4
+bytes an element (read, growth, the two writes, both scans).
+
+### V8.4: the test (5 copies, `--tags PLA,PLB,PLC,PLD,PLE`)
+
+- `loader.log`: 93 index map changes, 94 border changes, the scratch buffer 12 MiB.
+- **Main menu, Single Player, New Game, the country selection, the game setup map**: all reached. The
+  setup map of Earth E (the last copy; its land provinces 65,536 and up lie in rows 3,072 to 5,096 of the
+  bitmap, the copy's space and seas above) shows its land and sea province borders; on the 27k preview
+  the last copy had no sea province borders (V7.2).
+- **Start**: the game crashes at `0x141aa3a77`, the supply connection search of V7.3 (a 16-bit province id
+  looked up and its `+0x188` read without a check). Expected; the next step.
+- `naval_dist.cache` of the 5-copy map: 818,274,630 bytes = N(N+1), **N = 28,605 naval nodes**, below the
+  int16 node index's 32,767 (V7.3). Six copies would be about 34,300: past it, naval distances read as
+  unreachable.
+- Not tested yet: 6 copies (after a game starts), and everything in game (clicks, borders up close, map
+  modes, movement, supply, save and load, names).
+
+### V8.5: what remains before a game starts (V7.3)
+
+Supply first (the crash above; ~320 sites in four structures: the connection search `0x141aa2eb0`, the
+flow Dijkstra `0x14129fe60` / `0x1412a11e0`, the flow records `0x1412a2570`, the railway gun BFS and the
+distributed supply), then the land pathfinder (11 + the cache's 3) and the AI province BFS (5); for 6
+copies also the naval node index (int16 at map `+0x2c0`, 18 sites, and the matrix size).
