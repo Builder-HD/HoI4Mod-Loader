@@ -55,4 +55,12 @@ struct FolderScan {
 };
 FolderScan ScanFolder(const std::wstring& gameDir, const std::wstring& userDir, const std::string& folder);
 
+// The file the game will read for `rel` (relative to the game folder, backslashes): the last enabled
+// mod that has it, else the game's own; empty if neither has it.
+std::wstring WinningFile(const std::wstring& gameDir, const std::wstring& userDir, const std::wstring& rel);
+// The file name map/default.map gives for `key` (`provinces = "provinces.bmp"`, `definitions = ...`),
+// read from the winning default.map; `fallback` if there is none.
+std::wstring DefaultMapFile(const std::wstring& gameDir, const std::wstring& userDir, const char* key,
+                            const wchar_t* fallback);
+
 }  // namespace ModList

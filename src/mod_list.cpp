@@ -207,4 +207,33 @@ FolderScan ScanFolder(const std::wstring& gameDir, const std::wstring& userDir, 
     return scan;
 }
 
+std::wstring WinningFile(const std::wstring& gameDir, const std::wstring& userDir, const std::wstring& rel) {
+    std::vector<EnabledMod> mods;
+    Enabled(userDir, &mods);
+    for (auto it = mods.rbegin(); it != mods.rend(); ++it) {
+        if (it->status != EnabledMod::Status::Ok) continue;
+        std::wstring p = it->root + L"\\" + rel;
+        if (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES) return p;
+    }
+    std::wstring p = gameDir + L"\\" + rel;
+    return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES ? p : L"";
+}
+
+std::wstring DefaultMapFile(const std::wstring& gameDir, const std::wstring& userDir, const char* key,
+                            const wchar_t* fallback) {
+    std::wstring def = WinningFile(gameDir, userDir, L"map\\default.map");
+    std::string text;
+    if (def.empty() || !ReadWholeFile(def, &text)) return fallback;
+    size_t klen = strlen(key);
+    for (size_t at = text.find(key); at != std::string::npos; at = text.find(key, at + 1)) {
+        if (at && (isalnum((unsigned char)text[at - 1]) || text[at - 1] == '_')) continue;
+        size_t q = text.find_first_not_of(" \t", at + klen);
+        if (q == std::string::npos || text[q] != '=') continue;
+        size_t a = text.find('"', q), b = a == std::string::npos ? a : text.find('"', a + 1);
+        if (b == std::string::npos) break;
+        return Wide(text.substr(a + 1, b - a - 1));
+    }
+    return fallback;
+}
+
 }  // namespace ModList

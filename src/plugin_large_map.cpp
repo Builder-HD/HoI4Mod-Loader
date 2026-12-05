@@ -28,38 +28,11 @@ const uint32_t kVanillaScratch = 0x3200000;  // 50 MB
 const uint32_t kVanillaTextureFile = 0x1000000;  // 16 MB
 
 // The file the game will read for `rel` (backslashes): the last enabled mod that has it, else the game.
-std::wstring Winning(const std::wstring& rel) {
-    std::vector<ModList::EnabledMod> mods;
-    ModList::Enabled(UserFolder(), &mods);
-    for (auto it = mods.rbegin(); it != mods.rend(); ++it) {
-        if (it->status != ModList::EnabledMod::Status::Ok) continue;
-        std::wstring p = it->root + L"\\" + rel;
-        if (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES) return p;
-    }
-    std::wstring p = GameFolder() + L"\\" + rel;
-    return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES ? p : L"";
-}
+std::wstring Winning(const std::wstring& rel) { return ModList::WinningFile(GameFolder(), UserFolder(), rel); }
 
 // map/default.map's `provinces = "x"` (default "provinces.bmp").
 std::wstring ProvincesName() {
-    std::wstring def = Winning(L"map\\default.map");
-    if (def.empty()) return L"provinces.bmp";
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, def.c_str(), L"rb") != 0 || !f) return L"provinces.bmp";
-    std::string text;
-    char buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, n);
-    fclose(f);
-    for (size_t at = text.find("provinces"); at != std::string::npos; at = text.find("provinces", at + 1)) {
-        if (at && (isalnum((unsigned char)text[at - 1]) || text[at - 1] == '_')) continue;
-        size_t q = text.find_first_not_of(" \t", at + 9);
-        if (q == std::string::npos || text[q] != '=') continue;
-        size_t a = text.find('"', q), b = a == std::string::npos ? a : text.find('"', a + 1);
-        if (b == std::string::npos) break;
-        return ModList::Wide(text.substr(a + 1, b - a - 1));
-    }
-    return L"provinces.bmp";
+    return ModList::DefaultMapFile(GameFolder(), UserFolder(), "provinces", L"provinces.bmp");
 }
 
 bool BitmapSize(const std::wstring& path, int* w, int* h) {
