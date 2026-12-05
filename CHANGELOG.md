@@ -6,11 +6,15 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
-- **`province_limit` (engine tier, work in progress)** (NOTES.md V6). A map with more than 65,535
+- **`province_limit` (engine tier, work in progress)** (NOTES.md V6, V8). A map with more than 65,535
   provinces gets a 32-bit province index map: the loader builds it (no extra "unknown" province any
-  more) and rewrites all 92 reads of it, all or nothing; a map within the limit is left alone. Such a
-  map now loads its provinces but still stops at the border meshes, which have 16-bit limits of their
-  own (NOTES.md V6.7). `tools/province_limit_sites.py` and the Ghidra scripts in `tools/decompiler/`
+  more) and rewrites all 92 reads of it; the border builder and renderer keep area labels, chain slots,
+  border record numbers and the records' province ids in 32 bits (94 changes, up to 2,097,151 border
+  records); the per-thread scratch buffer grows with the province count (4 MiB per 32,768). All or
+  nothing; a map within the limit is left alone. Such a map (5 copies of the planets test, 68,410
+  provinces) now reaches the main menu and the game setup map, but starting the game still stops in
+  the supply code, which has 16-bit province ids of its own (NOTES.md V7.3, V8.4).
+  `tools/province_limit_sites.py`, `tools/code_sites.py` and the Ghidra scripts in `tools/decompiler/`
   redo the analysis for a new game build.
 - **The planets test: `--space-map`** (NOTES.md V4). A space map of the mod's own instead of the grid
   (its provinces, zones, terrains, and planets' pockets split into hidden ports, `--space-planets`);

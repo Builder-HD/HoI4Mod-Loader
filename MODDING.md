@@ -57,7 +57,7 @@ Current features:
 | `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
 | `spirit_views` | engine | `hoi4_loader_plugin_spirit_views` | a mod's Officer Corps spirit slots shown in a view of their own (e.g. a section the mod adds) instead of their type's, see below |
 | `large_map` | engine | `hoi4_loader_plugin_large_map` | maps with more pixels than vanilla's (more than about 5632 x 2327): the engine's 50 MB map scratch buffer is sized to the map, see below |
-| `province_limit` | engine | `hoi4_loader_plugin_province_limit` | maps with more than 65,535 provinces: the engine's province index map is 32-bit; **work in progress**, such a map does not start yet, see below |
+| `province_limit` | engine | `hoi4_loader_plugin_province_limit` | maps with more than 65,535 provinces: the engine's province index map and the borders are 32-bit; **work in progress**, such a map reaches the main menu but a game does not start yet, see below |
 
 On an unknown build the file tier stays on, the engine tier is off, and `loader.log` lists the
 disabled features and prints the exact line to add to `loader_config.ini`. A feature whose init
@@ -2738,6 +2738,10 @@ game) before the game starts, and a map within 65,535 provinces is left alone (`
 `province_limit: ... fit the engine's 16-bit index map; left alone`). The index map then takes 4 bytes
 per map pixel instead of 2 (a 5632 x 14336 map: 323 MB instead of 161 MB).
 
-**Not done yet:** the map's border meshes have 16-bit limits of their own, so a map with more than
-65,535 provinces still stops while the game loads its graphics (`LOAD_GFX_PDXMAP_BORDERS`). Province ids
-in definition.csv must still be the row numbers (as vanilla requires).
+The map's borders are 32-bit too (up to 2,097,151 border records), and the game's per-thread scratch
+buffer grows from 4 MiB by 4 MiB per 32,768 provinces (`loader.log`: `province_limit: the scratch buffer
+is ... MiB per thread`).
+
+**Not done yet:** such a map reaches the main menu and the game setup map, but starting the game still
+stops: supply, the land pathfinder and parts of the AI keep province ids in 16 bits. Province ids in
+definition.csv must still be the row numbers (as vanilla requires).
