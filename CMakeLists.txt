@@ -84,6 +84,7 @@ add_library(hoi4_loader SHARED
     src/engine_globe.cpp
     src/plugin_globe.cpp
     src/plugin_large_map.cpp
+    src/plugin_province_limit.cpp
     src/plugin_camera_range.cpp
     src/engine_ship_domains.cpp
     src/plugin_ship_domains.cpp

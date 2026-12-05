@@ -235,6 +235,7 @@ def check(path, codes):
     results += check_map_adjacency(img, codes, text_va, text)
     results += check_globe(img, codes, text_va, text)
     results += check_large_map(img, codes, text_va, text)
+    results += check_province_limit(img, codes, text_va, text)
     results += check_camera_range(img, codes, text_va, text)
     results += check_ship_domains(img, codes, text_va, text)
     return results
@@ -1019,6 +1020,77 @@ def check_large_map(img, codes, text_va, text):
                                  for n, v in [(n, (lambda mm: mm[0] if len(mm) == 1 else None)(
                                      [text_va + x.start() for x in cs.compile_pattern(sigs[n]).finditer(text)]))
                                      for n in ('kSigTerrainBlocksBuild', 'kSigTerrainBlocksCamera')]]]
+
+
+def province_limit_patch(code, at, kind):
+    """The bytes plugin_province_limit.cpp writes at `at` for a site (same rules), or (None, why)."""
+    b = code
+    k = 1 if 0x40 <= b[0] <= 0x4F else 0
+    rex = b[0] if k else 0
+    if b[k:k + 2] != bytes([0x0F, 0xB7]):
+        return None, 'not a movzx r32, word'
+    modrm, sib = b[k + 2], b[k + 3]
+    mod, rm, scale = modrm >> 6, modrm & 7, sib >> 6
+    out = []
+    if kind == 'RowLoad':
+        if mod != 0 or rm != 4 or scale != 0:
+            return None, 'not [x + y]'
+        base, index = (sib & 7) | ((rex & 1) << 3), ((sib >> 3) & 7) | ((rex & 2) << 2)
+        if index == 4 or (index & 7) == 5 or base == 4:
+            return None, 'registers'
+        nrex = 0x40 | (rex & 4) | ((base >> 3) << 1) | (index >> 3)
+        if nrex != 0x40 or rex:
+            out.append(nrex)
+        out += [0x8B, modrm, (1 << 6) | ((base & 7) << 3) | (index & 7)]
+        n = k + 4
+    else:
+        if mod not in (0, 1) or rm != 4 or scale != 1:
+            return None, 'not [base + index*2]'
+        if (mod == 0 and (sib & 7) == 5) or (((sib >> 3) & 7) == 4 and not rex & 2):
+            return None, 'operands'
+        disp = struct.unpack('b', b[k + 4:k + 5])[0] if mod == 1 else 0
+        if not -128 <= disp * 2 <= 127:
+            return None, 'displacement'
+        if rex:
+            out.append(rex & ~8)
+        out += [0x8B, modrm, (2 << 6) | (sib & 0x3F)]
+        if mod == 1:
+            out.append((disp * 2) & 0xFF)
+        n = k + 4 + (mod == 1)
+    out += [0x90] * (n - len(out))
+    if kind == 'LoadTest':
+        t = b[n:n + 3]
+        dst = (modrm >> 3) & 7
+        if rex & 4 or t != bytes([0x66, 0x85, 0xC0 | dst << 3 | dst]):
+            return None, 'no test r16, r16 of the result'
+        out += [0x85, t[2], 0x90]
+    return bytes(out), ''
+
+
+def check_province_limit(img, codes, text_va, text):
+    """province_limit (NOTES.md V6): the builder, its call of the definition append, and every index
+    map read of province_limit_sites.inc found once and rewritable as the plugin rewrites it."""
+    root = pathlib.Path(__file__).parent.parent / 'src'
+    sigs = dict(cs.load_signatures(root / 'signatures.h')[0])
+    k = load_constants(root / 'signatures.h')
+    unique = lambda pat: (lambda m: m[0] if len(m) == 1 else None)(
+        [text_va + x.start() for x in cs.compile_pattern(pat).finditer(text)])
+    build = unique(sigs['kSigProvinceIndexBuild'])
+    call = find_in(img, build, 0x400, codes['kCodeProvinceDefinitionAddCall']) if build else None
+    add = rel32(img, call + k['kCodeProvinceDefinitionAddCallOffset']) if call else None
+    results = [('kSigProvinceIndexBuild / kCodeProvinceDefinitionAdd (append via the call)',
+                bool(add and img.match_at(add, codes['kCodeProvinceDefinitionAdd'])), hex(add) if add else 'missing')]
+    rows = re.findall(r'\{"(\w+)", (\w+), (\d+), Kind::(\w+)\}', (root / 'province_limit_sites.inc').read_text())
+    bad, kinds = [], {}
+    for name, sig, off, kind in rows:
+        at = unique(sigs[sig])
+        new, why = province_limit_patch(img.d[img.va2off(at + int(off)):][:12], at, kind) if at else (None, 'no match')
+        kinds[kind] = kinds.get(kind, 0) + 1
+        if new is None:
+            bad.append('%s: %s' % (name, why))
+    results.append(('province_limit index map reads (%d: %s)' % (len(rows), ', '.join('%d %s' % (v, n) for n, v in sorted(kinds.items()))),
+                    not bad and len(rows) == 92, '; '.join(bad) or 'all rewritable'))
+    return results
 
 
 def check_camera_range(img, codes, text_va, text):

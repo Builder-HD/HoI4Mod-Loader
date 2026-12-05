@@ -44,6 +44,7 @@ static Feature g_features[] = {
     {"attention_area", Tier::Engine, &AttentionAreaInit, "lifecycle", false, 0},
     {"globe", Tier::Engine, &GlobeInit, "lifecycle", false, 0},
     {"large_map", Tier::Engine, &LargeMapInit, nullptr, false, 0},
+    {"province_limit", Tier::Engine, &ProvinceLimitInit, nullptr, false, 0},
     {"camera_range", Tier::Engine, &CameraRangeInit, "lifecycle", false, 0},
     {"ship_domains", Tier::Engine, &ShipDomainsInit, "lifecycle", false, 0},
     {"terrain_speed", Tier::Engine, &TerrainSpeedInit, "lifecycle", false, 0},
