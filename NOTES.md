@@ -10823,3 +10823,134 @@ gets past "Failed to load the map" and stops at the border builder. Ways on, not
 - **Replace the border builder** with the loader's own (it is one function with clear inputs: the index
   map, the province array, the cell size), producing the same structures; the renderer's 16-bit fields
   still need the same treatment.
+
+## V7: the remaining 16-bit limits, surveyed (2026-12-05; 1.20.1 `b6eac19f...`, addresses for orientation only)
+
+Owner (2026-12-05): before the border work, list every remaining 16-bit limit a map above 65,535 provinces
+(or with more than 65,535 border records, areas or other per-province items) can hit, per subsystem: what
+overflows, crash or only wrong, how many sites.
+
+### V7.1: how
+
+- **By subsystem, from its strings.** Each function's string references (`tools/function_strings.py`: every
+  `lea`/`mov` of an .rdata/.data string in the listing, 120,647 of them) locate a subsystem's code (asserts, log lines,
+  defines, file names); its functions were then read in the decompiled C and every 16-bit operation
+  (`word ptr`, `movzx/movsx r32, r16`, 16-bit `inc`/`cmp`/`test`) checked in the listing.
+- **Across the exe, from the province id.** All 1,741 loads of `dword [x + 0xa4]` (CProvince's id),
+  followed 40 instructions: the only 16-bit use is the land pathfinder (`0x140e9ddd2`). All 92 patched
+  index map loads followed 80 instructions: only `0x141bbbca6` (handled). This misses ids that reach
+  16 bits by other ways (a loop counter, a neighbour list, a parameter), which is why the subsystem pass
+  is the main one.
+- **Tried and dropped:** a Ghidra data-flow scan (province lookups -> parameters -> 16-bit cuts, joined
+  across calls). It recognised too few lookups (the game gets provinces through many containers) to be
+  worth keeping.
+- **Counts of areas, records and junctions:** V7.2.
+
+Static analysis, not proof: a finding marked "crash" is the likely outcome, and "clean" means no 16-bit
+province value was found in the code read, not that none exists. The test maps decide.
+
+### V7.2: the borders, counted
+
+**How many.** Areas are 4-connected regions of one province (what the border builder's flood fill labels);
+border records are the builder's chains (one per stretch of border between two provinces); junctions are the
+lattice points where three or four areas meet (the builder numbers them too, see below). Records and areas
+in game: a diagnostic hook after `0x141bb61b0` logging the record count (not committed). Offline:
+`tools/border_counts.cpp`, a counter over provinces.bmp (4-connected areas; pixel edges between two colours joined into chains at
+shared corners; corners with 3+ border edges), which is 1 to 2.5 % below the game's record count (the game
+splits a few chains more; vanilla 40,608 vs 40,959, 27k 86,054 vs 88,161).
+
+| Map | Provinces | Size | Areas | Records | Junctions |
+|---|---|---|---|---|---|
+| Vanilla | 13,413 | 5632 x 2048 | 14,366 | **40,959** (game) | 26,704 |
+| 27k preview (V3: 6 lite copies, space 1792, no Death Star; the generator of `b41eece`) | 27,195 | 5632 x 15,616 | 33,777 | **88,161** (game) | 55,014 |
+| 5 copies (`--tags PLA,PLB,PLC,PLD,PLE`) | 68,409 | 5632 x 14,336 | 73,174 | ~208,000 (206,766 offline) | 135,898 |
+| 6 copies (`--tags PLA,...,PLF`) | 81,836 | 5632 x 16,640 | 87,554 | ~250,000 (247,624 offline) | 162,837 |
+
+(The current generator's `--lite all` makes 15,765 provinces, not 27,195: since `a3b2a1e` lite copies also
+group sea provinces. Its counts: 22,299 areas, 51,437 chains, 44,497 pairs.)
+
+So the record count passes 65,536 already at 27k provinces, and the 27k preview **started** that way
+(main menu and the country selection, 2026-12-05): record numbers wrapping does not crash at load.
+It shows: Earth A (records below 65,536) has its land and sea province borders; Earth F (the last copy,
+records 73k to 88k) has no sea province borders and its land borders drawn in another style. Areas and
+junctions pass 65,535 only on the 5-copy map (the crash of V6.7 is the area labels).
+
+**The 16-bit values in the border code** (1.20.1; instruction counts from the listing):
+
+| Value | Where | 16-bit uses | Above 65,535 |
+|---|---|---|---|
+| Area label (one per pixel, 0 = not visited) | builder `0x141bb61b0`: the label buffer (a `uint16` vector, `0x140ab76b0` + memset of n*2), the flood fill, the neighbour passes, the per-label byte array sized `(uint16)(last + 1)` | about 30 | **crash**: the counter wraps to 0, the fill takes labelled pixels as new ones and overruns its coordinate stack (V6.7) |
+| Junction number (4 `uint16` slots per lattice point, 0 = empty) | builder, the junction pass (`[rsp+0x7c]`, `0x141bb76a0`..`0x141bb7acd`) | about 12 | number 65,536 is 0 = an empty slot: junctions merge or vanish (wrong chains; a crash not excluded) |
+| Record number | builder: chain `+0xe` (`0x141bb8163`/`8168`), grid cell lists (`uint16`, `0x141bb82fa`..`83af` with their growth); renderer: cell list read `0x141312e79`, the per-type draw lists (8-byte entries: `uint16` record, type byte, pass mask byte, float width; written `0x141313a5e`, read `0x14130cb63`) | about 12 | only looks wrong (the 27k preview): cells and draw lists name record n - 65,536 |
+| Record province ids (`+0` / `+2`) | written in the builder (`0x141bb8134` / `8138`, from the int keys of the edge tree); read: `0x141312930` 8 (2 of them `cmp word`), `0x1413123e0` 4, `0x141312640` 3, `0x141a70230` 2 (province -> its records) = **17 reads in 4 functions**, plus `0x141312930`'s per-group `uint16` province lists (built from 16-bit copies of province ids, compared with `+0` / `+2`; about 8 instructions) | 2 + 17 + ~8 | looks wrong: id n becomes n - 65,536 (colours, country and special borders of the wrong province); a province 65,536 (id 0) is skipped (`rec+0 != 0 && rec+2 != 0`), its borders are missing |
+| Vertex counts (`+4` / `+6`, x2) and buffer number (`+0x10`) | builder, `0x14130bf10`, `0x14130c900` | - | per chain and per buffer, not per map: fine |
+
+Record layout (0x14 bytes): `+0` / `+2` provinces (`uint16`), `+4` vertices x 2, `+6` vertices x 2 - 2,
+`+8` first vertex (int), `+0xc` int, always 0 and read by no one, `+0x10` vertex buffer (`uint16`), `+0x12`
+border type (byte), `+0x13` byte.
+
+**Full province ids: side table or bigger record.** A side table (two ints per record, indexed by record
+number) needs a detour at each of the 17 reads and the 2 compares (their base is the record array; a
+second base does not fit in place). A bigger record is cheaper than its name: the 4 unused bytes at
+`+0xc` make room inside the 0x14 bytes, so the stride (every `* 0x14`, `lea r, [r + r*4]`) stays. The ids
+become ints at `+0` and `+4`, the vertex counts move from `+4` / `+6` to `+0xc` / `+0xe`:
+- the 17 reads: `movzx r32, word [..]` -> `mov r32, dword [..]` (+ `nop`), `+2` -> `+4`; the 2 compares
+  `cmp word [..], r16` -> `cmp dword [..], r32`;
+- the 3 reads of the vertex counts (`0x14130c240` `+6`, `0x14130cc60` `+6`, `0x14130cc65` `+4`): displacement only;
+- the builder's record write (the composite on the stack: `0x141bb8134`..`815f`, then two qword stores);
+- `0x141312930`'s 16-bit province lists: element size 2 -> 4.
+All in-place rewrites, the same kind as the 92 index map sites. Chosen: the bigger record.
+
+### V7.3: the limits, by subsystem
+
+Sites = instructions that would change (from the listing; for structures, every access of the 16-bit
+field, so a re-layout costs about that many). "Wrong" = the game goes on with the wrong province, distance
+or line; "crash" = an out-of-range access, a sentinel collision or an endless loop is likely.
+
+| Subsystem | Where (1.20.1) | What is 16-bit | Above the limit | Sites |
+|---|---|---|---|---|
+| **Borders** | builder `0x141bb61b0`, renderer `0x141312930` and 5 more (V7.2) | area labels, junction numbers, record numbers, the records' province ids | labels: **crash** (the 5-copy map, V6.7); junctions: wrong, crash not excluded; records and ids: wrong (the 27k preview) | ~80 |
+| **Unit pathfinding** (armies and fleets) | A* `0x140e9d990`, path rebuilt in `0x140e9b530` | per-province node `+0` own id (0 = unvisited), `+2` parent id; the open set (`0x140e9ad40`, its id parameter a `ushort`) gets the neighbour's id as a word (`0x140e9e621`); the path rebuilt from the 16-bit parents (`0x140e9b599`, `b62c`, `b6c9`). The same A* moves armies and fleets | the search expands province n - 65,536 (another copy): **no path to any province above 65,535** (the goal never matches, the search floods the land mass), paths through such provinces jump between unconnected provinces; a province 65,536 stores own id 0 and stays "unvisited"; a parent cycle (endless loop) is possible in principle | 11 |
+| **Pathfind cache** (on by default) | province cost `0x140e9c9f0`, edge flags `0x140e9d520` | keys `(province << 16) + country` (`0x140e9ca40`) and `(neighbour << 16) + from province` (`0x140e9d597`) in 32-bit hash keys | provinces n and n + 65,536 share a cost, edges collide: costs and passability of another edge (units refused valid moves or let across blocked ones). Two 17-bit ids do not fit one 32-bit key: a wider key, a slot-based key (from << 8 \| neighbour slot; neighbours are < 256), or the cache off | 3 |
+| **Supply: rail and river connections** | per supply node: `0x141aa45e0` -> `0x141aa2eb0` (heap `0x141aa2460`/`26e0`, hash `0x141aa1db0`/`22e0`) | heap node `+0x10` province, `+0x12` parent, `+0x16` steps; path table 4 bytes per province {rail parent, river parent} (walk ends at parent 0); the connection map keyed by a 16-bit province; neighbours pushed as `(short)id`; provinces fetched by the 16-bit id | province n is n - 65,536: the wrong copy's railways and rivers, connections of provinces above 65,535 missing or misrouted; province 65,536 (id 0) is no province: **crash likely** (`0x141aa3a77` reads `+0x188` of the result without a check) | ~92 |
+| **Supply: flow** | Dijkstra `0x14129fe60` and its twin `0x1412a11e0` (heap compares `0x1412ab5b0`, `0x1412ab640`) | heap entry `+0x18` province, `+0x1a` came-from; the naval base hop packed `CONCAT22(.., (short)id)`; result map keyed by the 16-bit id | supply credited to the wrong provinces (scratch arrays are indexed by the cut id, so no out-of-range access) | ~162 |
+| **Supply: flow records** (0x90 bytes) | built in `0x1412a2570`; read by `0x1412b62d0` (calls the pathfinder `0x140d1e510` with them), `0x141aa2780` (railway path drawing), `0x1416d9700` (supply map mode tooltip), `0x1416fb7e0` (supply arrows), `0x1417206d0`; copied by `0x1412a9fb0`, `0x1412aa090`, `0x141aa23c0` | `+0x80` from node, `+0x82` to node, `+0x84` river (`+0x80 == 0` = no connection) | node searches miss ("Could not find FromNode/ToNode" asserts, flow dropped), arrows and tooltips on the wrong provinces; id 0: **crash likely** (`+0x188` of no province) | ~55 |
+| **Supply: railway gun AI** | BFS `0x1415607d0` (from `0x141563560`) | queue entry `CONCAT12(depth, (short)id)`, the start parameter, visited bits by `id & 0xffff` | wrong provinces scored; id 0: assert "Province 0 in railway gun distribution", **crash likely** | 5 |
+| **Supply: distributed supply** | `0x1412ad980` | a supply node's province (int at node `+4`) cut to 16 bits into an entry `+0xc` | unclear (no reader of `+0xc` found); likely only wrong | 9 |
+| **AI province BFS** | `0x141398580` (from `0x1413a1b30`): a 128-entry ring buffer | entries {uint16 province, int16 depth}; read back with `movzx` and passed to the province getter (`0x141398ba2`) | the wrong province (n - 65,536), no crash (the getter takes it; the "_ProvinceId == ProvinceId" check is debug only) | 5 |
+| **Naval distances** (`naval_dist.cache`) | built by `0x140ab0770` (nodes numbered in `0x140ab63a0`); read by `0x140ef1040` (GetNavalDistance), `0x140f1fe80`, `0x14129fe60`, `0x1412a11e0`, `0x140dd3090` | map `+0x2c0`: per province its naval node as **int16** (-1 = none, readers `movsx` + `js`); the matrix `+0x2a8` uint16 distances (cost / 100,000, 0xffff = unreachable); its size `N * (N - 1)` in int32 (`0x140ab07bc`) | not a province limit but a node limit: above **32,767 nodes** distances read "unreachable" (wrong naval and invasion distances); above **46,341** nodes the size overflows: **crash**. The cache is the matrix on disk, N(N+1) bytes: the 27k preview has **23,138 nodes, 535 MB** (`naval_dist.cache` of 2026-12-05). Long routes on a big sea could also pass 0xffff (unchecked) | 18 (+2 size, ~6 distance) |
+| Rivers | rivers.bmp loader `0x140ab6cc0` (map `+0x188`: uint16 per river pixel, 8-connected river components), `0x1414a8040` (crossings) | river component ids | only above 65,534 river components (vanilla 319, 5 copies 1,595): the fill would loop. Not reached | 12 |
+| Land masses | `0x140ab1680` ("Calculated N land masses"), map province `+0xd0` | land mass number, 0 = unvisited | only above 32,767 land masses (signed compares in the pathfinder `0x140e9e7f0`). Not reached | 17 |
+| Naval island groups | `0x1412b82a0` (supply, `IslandIdsForRegions`, this `+0x230`/`+0x248`/`+0x260`) | island ids per province | bounded by strategic regions (1,520 on 5 copies); only above 32,767 regions | 50 |
+
+**Checked clean** (province ids are ints there, or the 16-bit values do not grow with the map):
+- Adjacency: map province neighbours (`+0x70`, 0x30-byte entries, int id at `+8`), game-side neighbour
+  lists (`0x140a24640`, `0x140ef4700`, `0x140e93900`, counts asserted < 255 per province),
+  CalculateAdjacencies `0x140ab8510`, adjacencies.csv and adjacency rules `0x140ab53b0` (int triples),
+  straits `0x1402921a0`, continents (a byte), the neighbour graph `0x140ab5d90` (int ids, int16 degree).
+- Rivers drawing: `GetProvinceRiverPoints` `0x14130eef0` (int id), the river meshes `0x141bba720`,
+  `0x1413095c0` (16-bit grid and vertex indices only).
+- Fronts: front building and loading (`0x140f70790`, `0x140f7e850`, `0x140f7f3d0`, `0x140f7fc50`,
+  `0x140f6d4e0`, `0x140f7ab50`), the AI fronts (`0x1410c8ef0`..`0x141136350`, `0x14154a850`), front drawing
+  (`0x1412e2dd0`, `0x1412e30f0`, `0x1412ea670`, `0x1412ecbd0`: int16 pixel coordinates, so a map up to
+  32,767 pixels a side). `0x140f77ff0`'s int16 arrays hold distances, not ids.
+- Minimap (GUI and camera only), map modes (the dispatcher `0x140ab9e60`, the map mode classes, the
+  gradient borders `0x141636fa0`..`0x14163c610`: per-province entries by int id, edge records with int
+  province ids and 16-bit pixel coordinates), province picking (`0x140ba9050` and its 13 callers keep an
+  int), selection (`0x140248b30`), `renderer + 0x5ca8` (per record, border renderer only),
+  buildings.txt (`0x141716d60`).
+- Network commands and saves (read side): province ids read through the int token reader
+  (`0x142546710`, e.g. CCreateOperationCommand `0x141ac2500`; the save loader `0x1401fbab0`). Saves are
+  text, and the binary format has no 16-bit values. Not traced: the write side of the commands.
+
+**Not settled:** which provinces become naval nodes (a flag byte of the map province decides; the 27k
+preview's 23,138 nodes are more than its 19,712 sea provinces), so N on the 5- and 6-copy maps comes from
+their `naval_dist.cache`; the uint16 indices into the per-country supply arrays at `+0x108` (supply,
+raids `0x1416c33c0`.., AI fronts `0x141b0f420`..: bounded per country as far as read); the distributed
+supply entry's reader.
+
+**The whole cost**, above 65,535 provinces: the borders (~80 sites, under way: V8), the land pathfinder
+(11 sites, plus the pathfind cache's 3), supply (~320 sites in four structures, two with a likely crash), the AI BFS (5). Naval
+distances are a separate, node-count limit (32,767 / 46,341 nodes) that the 6-copy map may approach. Supply
+is the largest part: four record layouts, each with its own users, so a per-structure widening, as for the
+borders.
