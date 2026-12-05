@@ -12,6 +12,8 @@
 //    and border record numbers in 32 bits instead of 16 (56 changes, tools/province_limit_borders.txt):
 //    above 65,535 areas the 16-bit labels wrapped and the flood fill overran (a crash), above 65,535
 //    records the borders of the later records were drawn as those of the earlier ones.
+//  - the per-thread scratch buffer (4 MiB; the buildings loader takes 59 bytes a province from it on
+//    vanilla, more than 4 MiB from about 70,000 provinces on) grows by 4 MiB per 32,768 provinces.
 // All of it or nothing: if any of the code is not found exactly as analysed, nothing is patched and
 // the log says why. A map within 65,536 provinces (rows and ids) leaves the code alone. Runtime only:
 // hoi4.exe on disk is never touched.
@@ -440,6 +442,20 @@ bool ProvinceLimitInit() {
     // The borders first: their patterns overlap some index map reads' (all are matched before any write).
     bool borders = BorderPatches(&patches, &cave, &borderMissing);
     size_t borderChanges = patches.size();
+    // The scratch buffer's size: the imm32 of `mov ecx, 0x400000` at the game's start.
+    long long provinces = csv.rows > csv.maxId + 1 ? csv.rows : csv.maxId + 1;
+    const uint32_t kScratchGame = 0x400000;
+    uint32_t scratch = (uint32_t)(kScratchGame * ((provinces + 0x7FFF) / 0x8000));
+    uint8_t* scratchAt = SigFindUnique("scratch_buffer_size", kSigScratchBufferSize);
+    uint32_t scratchOld = 0;
+    if (scratchAt) memcpy(&scratchOld, scratchAt + 1, 4);
+    if (scratchAt && scratchOld == kScratchGame) {
+        Patch p{};
+        p.at = scratchAt + 1;
+        p.len = 4;
+        memcpy(p.bytes, &scratch, 4);
+        patches.push_back(p);
+    }
     for (const Site& s : kSites) {
         uint8_t* m = SigFindUnique(s.name, s.pattern);
         std::string why;
@@ -450,12 +466,14 @@ bool ProvinceLimitInit() {
             ++missing;
         }
     }
-    if (!build || !add || missing || !borders) {
+    bool scratchOk = scratchAt && scratchOld == kScratchGame;
+    if (!build || !add || missing || !borders || !scratchOk) {
         if (cave) VirtualFree(cave, 0, MEM_RELEASE);
-        Log("province_limit: %d of %d index map reads%s%s, %d of %d border changes not found as analysed%s; nothing "
+        Log("province_limit: %d of %d index map reads%s%s%s, %d of %d border changes not found as analysed%s; nothing "
             "patched, provinces above 65,535 will be wrong",
-            missing, sites, build ? "" : ", the builder", add ? "" : ", the definition append", borderMissing,
-            kExpectedBorderSites, borders || borderMissing ? "" : " (or their code not placed)");
+            missing, sites, build ? "" : ", the builder", add ? "" : ", the definition append",
+            scratchOk ? "" : ", the scratch buffer size", borderMissing, kExpectedBorderSites,
+            borders || borderMissing ? "" : " (or their code not placed)");
         return false;
     }
     g_addDefinition = (AddDefinitionFn)add;
@@ -488,9 +506,10 @@ bool ProvinceLimitInit() {
     }
     Log("province_limit: %d index map reads patched (%zu code changes) and the builder replaced: province ids are 32-bit; "
         "the index map takes 4 bytes per map pixel instead of 2",
-        sites, patches.size() - borderChanges);
+        sites, patches.size() - borderChanges - 1);
     Log("province_limit: borders: %zu code changes: area labels, chain slots and border record numbers are 32-bit "
         "(up to 2,097,151 border records; the record's province ids are still 16-bit)",
         borderChanges);
+    Log("province_limit: the scratch buffer is %u MiB per thread instead of %u", scratch >> 20, kScratchGame >> 20);
     return true;
 }
