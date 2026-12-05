@@ -38,6 +38,17 @@ struct FilePatch {
 static std::vector<FilePatch> g_patches;
 static std::wstring g_tempDir;
 
+// Hidden files: each existing path with the suffix is checked once by the feature's predicate.
+struct HiddenFile {
+    std::wstring suffix;  // folded like VirtualFile::suffix
+    HidePredicate hide;
+    std::vector<std::pair<std::wstring, bool>> decided;  // folded full path -> hidden; under g_genLock
+};
+static std::vector<HiddenFile> g_hidden;
+// Directory listings that may return a hidden file: search handle -> the listed directory.
+static std::vector<std::pair<HANDLE, std::wstring>> g_listings;
+static SRWLOCK g_listLock = SRWLOCK_INIT;
+
 static wchar_t FoldChar(wchar_t c) {
     if (c == L'/') return L'\\';
     if (c >= L'A' && c <= L'Z') return (wchar_t)(c - L'A' + L'a');
@@ -132,6 +143,32 @@ bool register_file_patch(const wchar_t* pathSuffix, FilePatcher patcher) {
     return true;
 }
 
+bool register_hidden_file(const wchar_t* pathSuffix, HidePredicate hide) {
+    std::wstring s;
+    if (g_started || !hide || !FoldSuffix(pathSuffix, &s)) {
+        Log("ERROR: register_hidden_file(%ls): %s", pathSuffix ? pathSuffix : L"(null)",
+            g_started ? "called after start" : "invalid arguments");
+        return false;
+    }
+    for (const VirtualFile& f : g_files)
+        if (f.suffix == s) {
+            Log("ERROR: register_hidden_file: '%ls' is already a virtual file", pathSuffix);
+            return false;
+        }
+    for (const FilePatch& p : g_patches)
+        if (p.suffix == s) {
+            Log("ERROR: register_hidden_file: '%ls' is already patched", pathSuffix);
+            return false;
+        }
+    for (const HiddenFile& h : g_hidden)
+        if (h.suffix == s) {
+            Log("ERROR: register_hidden_file: '%ls' is already registered", pathSuffix);
+            return false;
+        }
+    g_hidden.push_back({s, hide, {}});
+    return true;
+}
+
 static bool WriteWholeFile(const std::wstring& path, const std::string& content) {
     HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return false;
@@ -146,8 +183,20 @@ static bool WriteWholeFile(const std::wstring& path, const std::string& content)
 // ---------------------------------------------------------------------------
 using CreateFileW_t = HANDLE(WINAPI*)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 using CreateFileA_t = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+using GetFileAttributesW_t = DWORD(WINAPI*)(LPCWSTR);
+using GetFileAttributesExW_t = BOOL(WINAPI*)(LPCWSTR, GET_FILEEX_INFO_LEVELS, LPVOID);
+using FindFirstFileW_t = HANDLE(WINAPI*)(LPCWSTR, LPWIN32_FIND_DATAW);
+using FindFirstFileExW_t = HANDLE(WINAPI*)(LPCWSTR, FINDEX_INFO_LEVELS, LPVOID, FINDEX_SEARCH_OPS, LPVOID, DWORD);
+using FindNextFileW_t = BOOL(WINAPI*)(HANDLE, LPWIN32_FIND_DATAW);
+using FindClose_t = BOOL(WINAPI*)(HANDLE);
 static CreateFileW_t g_origCreateFileW = nullptr;
 static CreateFileA_t g_origCreateFileA = nullptr;
+static GetFileAttributesW_t g_origGetFileAttributesW = nullptr;
+static GetFileAttributesExW_t g_origGetFileAttributesExW = nullptr;
+static FindFirstFileW_t g_origFindFirstFileW = nullptr;
+static FindFirstFileExW_t g_origFindFirstFileExW = nullptr;
+static FindNextFileW_t g_origFindNextFileW = nullptr;
+static FindClose_t g_origFindClose = nullptr;
 static volatile LONG g_scriptOpensLogged = 0;
 
 // Runs the generator and writes the file. Returns false (and logs) on failure.
@@ -293,8 +342,87 @@ static const wchar_t* FindPatchedFile(const Ch* name, DWORD access, DWORD dispos
     return nullptr;
 }
 
+static bool IsReadOpen(DWORD access, DWORD disposition) {
+    return disposition == OPEN_EXISTING && !(access & (GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA));
+}
+
+static std::wstring FoldedPath(const std::wstring& path) {
+    std::wstring full;
+    for (wchar_t c : path) full += FoldChar(c);
+    return full;
+}
+
+// True if the game must not see this existing file (register_hidden_file). Reads and stats with the
+// original functions, so it never re-enters the hooks.
+template <typename Ch>
+static bool IsHidden(const Ch* name) {
+    if (!name || g_hidden.empty()) return false;
+    for (HiddenFile& h : g_hidden) {
+        if (!EndsWithPath(name, h.suffix)) continue;
+        const std::wstring path = WidePath(name);
+        if (path.empty() || !g_origGetFileAttributesExW) return false;
+        const std::wstring full = FoldedPath(path);
+        AcquireSRWLockExclusive(&g_genLock);
+        int state = -1;
+        for (const auto& d : h.decided)
+            if (d.first == full) {
+                state = d.second ? 1 : 0;
+                break;
+            }
+        if (state < 0) {
+            WIN32_FILE_ATTRIBUTE_DATA a;
+            state = 0;
+            // Only existing files are decided (and remembered): one created later is checked then.
+            if (g_origGetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a) &&
+                !(a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                std::string content;
+                bool hide = false;
+                if (!ReadWholeFile(path, &content)) {
+                    Log("ERROR: hidden file check: cannot read %ls; the game sees it", path.c_str());
+                } else {
+                    try {
+                        hide = h.hide(path, content);
+                    } catch (...) {
+                        Log("ERROR: the hidden file check for '%ls' threw; the game sees %ls", h.suffix.c_str(), path.c_str());
+                    }
+                }
+                if (hide) Log("Hidden file: %ls is hidden from the game (it stays on disk)", path.c_str());
+                h.decided.push_back({full, hide});
+                state = hide ? 1 : 0;
+            }
+        }
+        ReleaseSRWLockExclusive(&g_genLock);
+        return state == 1;
+    }
+    return false;
+}
+
+// The game opens a hidden file's path for writing: its new content is checked again on the next read.
+template <typename Ch>
+static void ForgetHidden(const Ch* name) {
+    if (!name || g_hidden.empty()) return;
+    for (HiddenFile& h : g_hidden) {
+        if (!EndsWithPath(name, h.suffix)) continue;
+        const std::wstring full = FoldedPath(WidePath(name));
+        AcquireSRWLockExclusive(&g_genLock);
+        for (size_t i = 0; i < h.decided.size(); ++i)
+            if (h.decided[i].first == full) {
+                h.decided.erase(h.decided.begin() + i);
+                break;
+            }
+        ReleaseSRWLockExclusive(&g_genLock);
+        return;
+    }
+}
+
 static HANDLE WINAPI Hook_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa,
                                       DWORD disposition, DWORD flags, HANDLE templ) {
+    if (!IsReadOpen(access, disposition)) {
+        ForgetHidden(name);
+    } else if (IsHidden(name)) {
+        SetLastError(ERROR_FILE_NOT_FOUND);
+        return INVALID_HANDLE_VALUE;
+    }
     if (const VirtualFile* f = FindVirtualFile(name, access, disposition, "CreateFileW"))
         name = f->servedPath.c_str();
     else if (const wchar_t* patched = FindPatchedFile(name, access, disposition))
@@ -305,11 +433,124 @@ static HANDLE WINAPI Hook_CreateFileW(LPCWSTR name, DWORD access, DWORD share, L
 // KernelBase!CreateFileA does not go through CreateFileW, so it needs its own hook.
 static HANDLE WINAPI Hook_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa,
                                       DWORD disposition, DWORD flags, HANDLE templ) {
+    if (!IsReadOpen(access, disposition)) {
+        ForgetHidden(name);
+    } else if (IsHidden(name)) {
+        SetLastError(ERROR_FILE_NOT_FOUND);
+        return INVALID_HANDLE_VALUE;
+    }
     if (const VirtualFile* f = FindVirtualFile(name, access, disposition, "CreateFileA"))
         return g_origCreateFileW(f->servedPath.c_str(), access, share, sa, disposition, flags, templ);
     if (const wchar_t* patched = FindPatchedFile(name, access, disposition))
         return g_origCreateFileW(patched, access, share, sa, disposition, flags, templ);
     return g_origCreateFileA(name, access, share, sa, disposition, flags, templ);
+}
+
+// PhysFS's exists and stat (and std::filesystem) ask GetFileAttributesExW.
+static BOOL WINAPI Hook_GetFileAttributesExW(LPCWSTR name, GET_FILEEX_INFO_LEVELS level, LPVOID info) {
+    if (IsHidden(name)) {
+        SetLastError(ERROR_FILE_NOT_FOUND);
+        return FALSE;
+    }
+    return g_origGetFileAttributesExW(name, level, info);
+}
+
+static DWORD WINAPI Hook_GetFileAttributesW(LPCWSTR name) {
+    if (IsHidden(name)) {
+        SetLastError(ERROR_FILE_NOT_FOUND);
+        return INVALID_FILE_ATTRIBUTES;
+    }
+    return g_origGetFileAttributesW(name);
+}
+
+// Directory listings (PhysFS's enumerate, the game's checksum of every listed file) skip hidden files.
+// Only listings of a directory a hidden suffix's directory part ends with are tracked.
+static bool ListingMayHide(const std::wstring& dir) {
+    const std::wstring folded = FoldedPath(dir);
+    for (const HiddenFile& h : g_hidden) {
+        size_t slash = h.suffix.rfind(L'\\');
+        if (slash == std::wstring::npos) return true;
+        const std::wstring part = h.suffix.substr(0, slash);
+        if (folded.size() >= part.size() && folded.compare(folded.size() - part.size(), part.size(), part) == 0 &&
+            (folded.size() == part.size() || folded[folded.size() - part.size() - 1] == L'\\'))
+            return true;
+    }
+    return false;
+}
+
+static bool EntryHidden(const std::wstring& dir, const WIN32_FIND_DATAW* data) {
+    if (data->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) return false;
+    return IsHidden((dir + L"\\" + data->cFileName).c_str());
+}
+
+static bool ListingDir(HANDLE h, std::wstring* dir) {
+    bool found = false;
+    AcquireSRWLockShared(&g_listLock);
+    for (const auto& l : g_listings)
+        if (l.first == h) {
+            *dir = l.second;
+            found = true;
+            break;
+        }
+    ReleaseSRWLockShared(&g_listLock);
+    return found;
+}
+
+static void ForgetListing(HANDLE h) {
+    AcquireSRWLockExclusive(&g_listLock);
+    for (size_t i = 0; i < g_listings.size(); ++i)
+        if (g_listings[i].first == h) {
+            g_listings.erase(g_listings.begin() + i);
+            break;
+        }
+    ReleaseSRWLockExclusive(&g_listLock);
+}
+
+// A new listing: tracked if it may hold a hidden file, its first entries skipped while hidden.
+static HANDLE FilterFirst(HANDLE h, LPCWSTR pattern, WIN32_FIND_DATAW* data) {
+    if (h == INVALID_HANDLE_VALUE || !pattern || !data) return h;
+    std::wstring dir = pattern;
+    size_t slash = dir.find_last_of(L"\\/");
+    dir = slash == std::wstring::npos ? L"." : dir.substr(0, slash);
+    if (!ListingMayHide(dir)) return h;
+    AcquireSRWLockExclusive(&g_listLock);
+    g_listings.push_back({h, dir});
+    ReleaseSRWLockExclusive(&g_listLock);
+    while (EntryHidden(dir, data)) {
+        if (!g_origFindNextFileW(h, data)) {
+            // Nothing else listed: as FindFirstFile reports an empty match.
+            ForgetListing(h);
+            g_origFindClose(h);
+            SetLastError(ERROR_FILE_NOT_FOUND);
+            return INVALID_HANDLE_VALUE;
+        }
+    }
+    return h;
+}
+
+static HANDLE WINAPI Hook_FindFirstFileW(LPCWSTR pattern, LPWIN32_FIND_DATAW data) {
+    return FilterFirst(g_origFindFirstFileW(pattern, data), pattern, data);
+}
+
+static HANDLE WINAPI Hook_FindFirstFileExW(LPCWSTR pattern, FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS op,
+                                           LPVOID filter, DWORD flags) {
+    HANDLE h = g_origFindFirstFileExW(pattern, level, data, op, filter, flags);
+    // Both info levels fill a WIN32_FIND_DATAW.
+    if (level != FindExInfoStandard && level != FindExInfoBasic) return h;
+    return FilterFirst(h, pattern, (WIN32_FIND_DATAW*)data);
+}
+
+static BOOL WINAPI Hook_FindNextFileW(HANDLE h, LPWIN32_FIND_DATAW data) {
+    BOOL ok = g_origFindNextFileW(h, data);
+    std::wstring dir;
+    if (!ok || !data || !ListingDir(h, &dir)) return ok;
+    while (ok && EntryHidden(dir, data)) ok = g_origFindNextFileW(h, data);
+    return ok;  // at the end, the original's ERROR_NO_MORE_FILES
+}
+
+static BOOL WINAPI Hook_FindClose(HANDLE h) {
+    ForgetListing(h);
+    return g_origFindClose(h);
 }
 
 // Hooks the KernelBase implementation (what kernel32's export forwards to), else kernel32's.
@@ -337,6 +578,7 @@ bool VfsStart() {
     CreateDirectoryW(dir.c_str(), nullptr);
     g_tempDir = dir;
     for (const FilePatch& p : g_patches) Log("File patch '%ls' registered (each copy patched on its first read)", p.suffix.c_str());
+    for (const HiddenFile& h : g_hidden) Log("Hidden file '%ls' registered (each copy checked on its first lookup)", h.suffix.c_str());
 
     // Eager files are generated now, exactly once; lazy ones on their first served read. A file
     // that fails is simply not served.
@@ -368,8 +610,35 @@ bool VfsStart() {
     // Queued only; main.cpp applies all queued hooks in one go (each apply suspends all threads).
     void* w = CreateApiHook("CreateFileW", (void*)&Hook_CreateFileW, (void**)&g_origCreateFileW);
     void* a = w ? CreateApiHook("CreateFileA", (void*)&Hook_CreateFileA, (void**)&g_origCreateFileA) : nullptr;
+    // Only with hidden files: the attribute queries are frequent and need no hook otherwise.
+    if (w && a && !g_hidden.empty()) {
+        struct {
+            const char* name;
+            void* detour;
+            void** orig;
+        } const hide[] = {
+            {"GetFileAttributesExW", (void*)&Hook_GetFileAttributesExW, (void**)&g_origGetFileAttributesExW},
+            {"GetFileAttributesW", (void*)&Hook_GetFileAttributesW, (void**)&g_origGetFileAttributesW},
+            {"FindFirstFileW", (void*)&Hook_FindFirstFileW, (void**)&g_origFindFirstFileW},
+            {"FindFirstFileExW", (void*)&Hook_FindFirstFileExW, (void**)&g_origFindFirstFileExW},
+            {"FindNextFileW", (void*)&Hook_FindNextFileW, (void**)&g_origFindNextFileW},
+            {"FindClose", (void*)&Hook_FindClose, (void**)&g_origFindClose},
+        };
+        void* queued[ARRAYSIZE(hide)] = {};
+        size_t done = 0;
+        while (done < ARRAYSIZE(hide) &&
+               (queued[done] = CreateApiHook(hide[done].name, hide[done].detour, hide[done].orig)) != nullptr)
+            ++done;
+        if (done < ARRAYSIZE(hide)) {
+            // All or none: the files stay visible; everything else works as before.
+            for (size_t i = 0; i < done; ++i) MH_RemoveHook(queued[i]);
+            g_origGetFileAttributesExW = nullptr;
+            Log("ERROR: the hidden file hooks failed; %zu hidden file(s) stay visible", g_hidden.size());
+            g_hidden.clear();
+        }
+    }
     if (w && a) {
-        Log("Virtual file hooks queued (%d file(s))", ready);
+        Log("Virtual file hooks queued (%d file(s), %zu hidden)", ready, g_hidden.size());
         return true;
     }
     if (w) MH_RemoveHook(w);

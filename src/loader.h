@@ -56,6 +56,15 @@ bool register_virtual_file(const wchar_t* pathSuffix, ContentGenerator generator
 // may patch the same file: their patchers run in registration order, each on the previous result.
 using FilePatcher = std::string (*)(const std::string& original);
 bool register_file_patch(const wchar_t* pathSuffix, FilePatcher patcher);
+// Hides existing files from the game without touching them: for a file whose path ends with
+// `pathSuffix` and for which `hide` returns true, read opens (OPEN_EXISTING, no write access) fail
+// with ERROR_FILE_NOT_FOUND, GetFileAttributesW / GetFileAttributesExW report it missing (PhysFS's
+// exists and stat) and directory listings (FindFirstFile(Ex)W / FindNextFileW) skip it. Writes and
+// deletes pass through, so the file stays on disk and the game can still replace it. `hide` gets the full path and the file's bytes; it runs once per
+// existing path (again after the game opened that path for writing), under a lock, and should log its
+// decision. It must not open files itself. Must be called before VfsStart().
+using HidePredicate = bool (*)(const std::wstring& path, const std::string& content);
+bool register_hidden_file(const wchar_t* pathSuffix, HidePredicate hide);
 
 // Generates every registered file once, writes them to %TEMP%\hoi4_loader and queues the
 // CreateFileW/A hooks (applied by main.cpp). Requires MH_Initialize() to have succeeded.
