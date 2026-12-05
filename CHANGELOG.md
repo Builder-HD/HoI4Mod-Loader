@@ -14,10 +14,19 @@ A–F; NOTES.md has the findings and test results behind each.
   margin; the game's 4 MiB when that is enough), and `loader.log` warns when an allocation takes it past
   90%. A map with more than 65,535 provinces also gets a 32-bit province index map: the loader builds
   it (no extra "unknown" province any more) and rewrites all 92 reads of it, and supply's connection
-  search and connection records keep 32-bit province ids (185 changes, NOTES.md V10). Each part all or
-  nothing. Such a map (5 copies of the planets test, 68,410 provinces) now starts a game; supply above
-  65,535 is not connected yet (its flow search is still 16-bit), and the land pathfinder and parts of
-  the AI keep 16-bit ids (NOTES.md V7.3).
+  search, connection records and flow search keep 32-bit province ids (277 changes, NOTES.md V10). Each
+  part all or nothing. Such a map (5 copies of the planets test, 68,410 provinces) starts a game, its
+  supply above 65,535 is connected, and clicking, names, borders, map modes, save / load and ships there
+  are right (NOTES.md V10.6). Not yet: a land move to a province above 65,535 crashes the game (the
+  land pathfinder is still 16-bit), and parts of the AI keep 16-bit ids (NOTES.md V7.3).
+  A stale `map/definition.csv.fixed.csv` in the user folder, written by a run without province_limit
+  (ids wrapped at 65,536, one "unknown" row appended), made the next run's map fail to load; it is now
+  hidden from the game while province_limit is active (the file stays on disk, NOTES.md V10.4).
+  When such a map gets no patches, `loader.log` says so plainly and warns about that file. A change
+  may now be up to 32 bytes (was 16; a longer supply change had left every patch out, V10.5).
+- **Hidden files** (vfs.cpp, `register_hidden_file`): a feature can hide an existing file from the game
+  (read opens, file attributes and directory listings) after checking its content; the file stays on
+  disk. The attribute and listing hooks are only placed when a feature uses it.
   `tools/province_limit_sites.py`, `tools/code_sites.py` and the Ghidra scripts in `tools/decompiler/`
   redo the analysis for a new game build.
 - **The planets test: `--space-map`** (NOTES.md V4). A space map of the mod's own instead of the grid

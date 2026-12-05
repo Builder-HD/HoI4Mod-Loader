@@ -11193,3 +11193,149 @@ access made a dword one: `movzx r32,word [m]` -> `mov r32,[m]`, `movzx r32,r16` 
 `66`-prefixed `mov`/`cmp` without the prefix) or `disp` (only the displacement or SIB scale changes),
 with `disp=` / `scale=`; the result is padded with NOPs and never longer than the original. Writes of
 immediates that span moved fields are given as raw bytes.
+
+### V10.3: step 2: the flow search (92 changes, 4 of them jumps to placed code)
+
+**The flow search** `0x14129fe60` and its near copy `0x1412a11e0` (both from `0x1412b06c0`): the Dijkstra that
+sends supply from the capital's node along the connections. Its entry (0x20 bytes) is a cost and two
+more qwords (+0, +8, +0x10), the province uint16 +0x18, the came-from province uint16 +0x1a, a level byte
++0x1c, flags +0x1d / +0x1e and a carried byte +0x1f: no room for two ints. The entries live in two places:
+
+- the heap (a vector at `rbp-0x78`), sorted by the comparators `0x1412ab5b0` (the first copy; used by its
+  heap functions `0x1412a5500` / `0x1412ae830`) and `0x1412ab640` (the second; `0x1412a5650` /
+  `0x1412ae9f0`), the province the last tie-break;
+- a table of one entry per province (from the scratch buffer, `rbp-0x80`), written only by copying a
+  template built at `rsp+0x38`.
+
+The heap entry keeps the province as an int at +0x18 (over the came-from); the table entry keeps the
+came-from there instead (the table is indexed by the province, so it does not need it). The template's
++0x18 now holds the popped province, which is the came-from of everything pushed from it. Two pieces of
+code of the loader's (placed near the game's code, a `jmp` to them over the old instructions and one
+back, `kSupplyCaves`):
+
+- the pop (`0x1412a03f0`, `0x1412a1770`, 22 bytes each): the popped province from the heap entry
+  (`rsp+0x70`), the came-from from the table entry of that province (the start's own entry reads as
+  0, as the game's had);
+- the push (`0x1412a10a3`, `0x1412a2437`): the new heap entry gets the province from the neighbour list,
+  then the original `jle` (its target fixed up in the placed copy).
+
+The rest are `w2d` / `disp` changes of the province reads (the neighbour loops over the connection map's
+slots, slot +0x10 = record, and the naval connections), and the comparators' tie-break as a dword.
+Behaviour change: ties between table entries of equal cost now break by came-from instead of province
+(the order among equal-cost paths only).
+
+**Sites with no unique pattern.** The two copies are byte-identical in places, so some patterns match
+twice whatever their length. `tools/code_sites.py` anchors such a site to the nearest unique site of the
+same function: the row names that site and the distance, and the loader checks a `CODE` pattern at that
+site + the distance (`kCodeSupplyFlow_*`, 30 of them; `Rewrite.anchor` / `delta`). Bytes inside a
+change's span are never wildcarded (a cave's `jle` was, and pointed elsewhere).
+
+**The connection map's new slot** `0x141aa1bf0` (from `0x141aa1db0`, step 1 had missed it): reads the key
+from the popped entry as a word and writes the default record at the old offsets; both widened
+(`supply_link_slot_*`).
+
+**Test (5 copies):** `loader.log`: "supply: 277 code changes"; a game as Earth E starts, its supply hubs
+are connected (the supply map mode: a railway level-1 connection Memel to Königsberg, 15.0 throughput;
+Hannover's hub connected from the capital), and the game runs to February 1936.
+
+Still 16-bit in supply (V7.3): the railway gun search `0x1415607d0`, the distributed supply
+`0x1412ad980`, and the 16-byte entries of `0x1412b62d0`.
+
+### V10.4: the game's stale fix-up of definition.csv
+
+When `definition.csv` has errors, the game (`0x1415e36e0`, writer `0x1415e5730`) writes two files to the
+**user folder**: `map/definition.csv.fixed.csv` (its corrected copy: every row with the ids as it
+stored them, colours it did not know appended as "unknown" provinces) and `map/definition.csv.cache`
+(`definitions="<hash of definition.csv>"`, `provinces="<hash of provinces.bmp>"`). On later runs, if
+both exist (`PHYSFS_exists`) and the hash matches, it loads the fixed copy instead of definition.csv; on
+a mismatch it deletes both and reads definition.csv.
+
+A run **without** province_limit on a map above 65,535 provinces (the loader not installed, or its
+patches not applied) stores 16-bit ids: rows 65,536 and up wrap to 0, 1, ..., and the colour table's
+wrap leaves one colour unknown, appended as the last row (on the 5-copy map: 68,411 rows, the last
+`2874;133;98;203;land;false;unknown;0`, 2,874 = 68,410 - 65,536). The next run, with province_limit
+active, still loads that copy (definition.csv is unchanged): the extra province has no state and no
+continent, and the map fails ("Failed to load the map", error.log `prov 68410 has no continent`). This
+happened on 2026-12-05 after a run where the supply patches were not applied (V10.5).
+
+**Fix: a hidden file** (`register_hidden_file`, vfs.cpp, a general building block). A feature registers
+a path suffix and a check; for an existing file with that suffix the check gets its path and bytes once
+(again after the game opens that path for writing), and if it says hide, the game does not see it: read
+opens fail with `ERROR_FILE_NOT_FOUND`, `GetFileAttributesW` / `GetFileAttributesExW` report it missing
+(PhysFS's exists and stat use `GetFileAttributesExW`, `0x14259dd60`), and directory listings
+(`FindFirstFileW` / `FindFirstFileExW` / `FindNextFileW`) skip it (the game's checksum lists the user
+folder and logged "Checksum could not open listed file, hashing name only" without that). Writes and
+deletes pass through, so the file stays on disk. The six attribute and listing hooks are only placed
+when some feature registered a hidden file.
+
+province_limit registers `map/<definitions>.fixed.csv` only when its big-map patches are applied, and
+hides a copy that has exactly one row more than the mod's definition.csv with an "unknown" last row
+(the 16-bit wrap); any other copy stays visible. `loader.log`: `province_limit: ...definition.csv.fixed.csv
+is the game's 16-bit fix-up of definition.csv from a run without province_limit (68411 rows = definition.csv's
+68410 + 1, the last one 2874 "unknown"); hidden from the game, which loads definition.csv instead; the
+file stays on disk`. The game then reads definition.csv, finds no errors and writes nothing; the stale
+files stay as they are.
+
+When a map above 65,535 provinces gets **no** patches (any site missing), `loader.log` now says so plainly
+(`province_limit: NOT ACTIVE: this map has N provinces, but ...; nothing was patched`) and warns that the
+game will write that stale copy (`province_limit: WARNING: ...`), with its path.
+
+**Test:** the two stale files put back in the user folder's `map/`: the log shows the hiding, the map
+loads (0 unknown colours), a game as Earth E starts, runs, saves and loads; both files are unchanged on
+disk. Before the listing hooks, error.log had the checksum line above and the main menu showed checksum
+`0521`; with them the line is gone and the menu shows `cdb7`. The "NOT ACTIVE" log is built but not seen
+in game (it needs a game build whose code differs).
+
+### V10.5: the 32-byte patch limit
+
+A `Patch` (plugin_province_limit.cpp) held 16 bytes. The flow search's pop is a 22-byte span (the jump to
+the placed code and NOPs over the instructions it replaces), so the supply table failed with
+"supply_link_slot_...: bad bytes" / "no code for this jump", and the all-or-nothing rule left **every**
+province_limit patch out: the run that wrote the stale fix-up of V10.4. `Patch.bytes` is now 32, a
+jump's span must be 5 to 32 bytes, and `tools/check_code_shapes.py` flags any change longer than 32
+bytes, so a table that does not fit is caught before a game run.
+
+### V10.6: the in-game checklist on the 5-copy map (Earth E, ids above 65,535)
+
+On the 5-copy map only the last 2,874 ids are above 65,535, all in Earth E (the debug tooltip, console
+`debug`, shows them; e.g. Acre 66,932, Akhtubinsk 65,879, the Death Star 68,385 to 68,409).
+
+| Check | Result |
+|---|---|
+| clicking | right: the state view (Acre), the province outlined, the debug tooltip's id, state and owner |
+| names | right: provinces, states and victory points above 65,535 |
+| borders | right (state and province borders around Acre and Kuopio) |
+| map modes | right: states, supply, infrastructure, terrain |
+| supply | hubs connected (V10.3); the tooltips' sources right |
+| save / load | right: a save at 9 February 1936 (43.7 MB, the autosave too) loads; after it Acre's 66,931 has its name, state and owner, and the game runs on to March |
+| moving / fighting | **crash**: hovering or ordering a move to a land province above 65,535 (Akhtubinsk 65,879) with an army selected crashes in the land A* `0x140e9d990` (`+0x689`, `mov r8,[rdx+0xb8]`), as V7.3 expected; the next work item. Fighting not tried (no war, and no land path there) |
+| ships | right: the First Space Fleet (based at 67,245) sails into Space Zone 28 (21 provinces, 67,823 to 67,967) and patrols it; Earth E's convoy routes draw |
+
+The Kuopio ids above 65,535 are lakes (impassable as in vanilla: "Unit cannot enter province"), so they
+test nothing about paths.
+
+### V10.7: redoing every site table on a new game build
+
+The four tables (`src/province_limit_sites.inc`, `province_limit_borders.inc`, `province_limit_supply.inc`,
+and their `SIG` / `CODE` lines in `src/signatures.h`) are found by pattern, so a new hoi4.exe that keeps
+the code needs nothing; `loader.log` says which sites are missing when it does not (all or nothing).
+To redo them:
+
+1. Copy the new hoi4.exe out of the game folder (never work on the game's own file); import the copy
+   into Ghidra with full analysis (V6.1).
+2. Dump the listing (`tools/decompiler/DumpListing.java`) and the decompiled C (`DumpAllC.java`).
+3. Index map reads: run `IndexMapAccess.java`; then `python tools/province_limit_sites.py <listing>
+   <reads> <copy> <out> [extra sites]` (V6.6); check the extra sites (reads through a pointer on the
+   stack) by hand.
+4. Borders and supply: each spec (`tools/province_limit_borders.txt`, `tools/province_limit_supply.txt`)
+   names functions and instructions by address. Find each function in the new build (its strings with
+   `tools/function_strings.py`, its callers, the field offsets in the spec's comments), re-derive the
+   instructions with the widen list (V10.2), and keep the placed code (`kBorderCaves`, `kSupplyCaves`)
+   in step with what the new instructions hold (registers and stack offsets). Then `python
+   tools/code_sites.py <listing> <copy> <spec> <out>` and read `review.txt`.
+5. Paste the generated SIG / CODE lines and rows; update the expected counts (`kExpectedSites`,
+   `kExpectedBorderSites`, `kExpectedSupplySites`) and `tests/run_smoke.sh`'s signature count.
+6. `python tools/check_signatures.py <copy>` (every signature once) and `python tools/check_code_shapes.py
+   <copy>` (every row's old bytes and shape, spans at most 32 bytes, the jumps).
+7. In game: a map within 65,535 provinces (the borders only) and the 5-copy map (everything): the
+   loader.log lines of V8 to V10, then the checklist of V10.6.
