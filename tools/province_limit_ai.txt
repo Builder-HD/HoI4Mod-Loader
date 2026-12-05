@@ -1,0 +1,24 @@
+# province_limit, the AI searches (NOTES.md V12, V13): two breadth-first searches over provinces whose queue
+# entries held a 16-bit province, now its low 24 bits. Input of tools/code_sites.py; addresses 1.20.1.
+
+prefix AiSearch ai_search
+# FUN_141398580 (from FUN_1413a1b30). Its queue is a ring of 128 four-byte entries on the stack at rbp-0x50
+# (the frame has no room for more): {uint16 province +0, int16 depth +2}. New entry: the province's low 24
+# bits at +0..+2 and the depth (0 to 4) as a byte at +3. Province ids fit 24 bits (provinces.bmp colours are
+# 24-bit).
+1413989e4 89 4d b0 44 88 5d b3 90 90   # MOV word ptr [RBP + -0x4e],R11W; MOV word ptr [RBP + -0x50],CX: the start entry: mov [rbp-0x50],ecx; mov [rbp-0x4d],r11b (depth 0)
+1413989ff 8b c1 90                     # MOVZX EAX,CX (debug assert) the province fits the entry
+141398ba2 cave 6                       # MOVZX R14D,word ptr [RBP + RCX*0x4 + -0x50]: the popped province (placed code: the dword and 0xffffff)
+141398d2c 0f b6 4c 85 b3               # MOVZX ECX,word ptr [RBP + RAX*0x4 + -0x4e]: the popped depth, a byte at +3
+141398d45 89 5c 85 b0 88 4c 85 b3 90 90  # MOV word ptr [..-0x4e],CX; MOV word ptr [..-0x50],BX: the new entry: province dword, then the depth byte
+141398d61 8b c3 90                     # MOVZX EAX,BX (debug assert) the province fits the entry
+
+prefix AiRailGun ai_railgun
+# FUN_1415607d0 (from FUN_141563560), the railway gun AI's search from a gun's province out to 3 steps. Its
+# queue (a ring of four-byte entries) gets the entry built at rbp+0x50 (the start) or rbp+0x58 (a neighbour):
+# {uint16 province +0, depth byte +2}. New entry: the province's low 24 bits at +0..+2, the depth byte at +3.
+141560815 89 5d 50 c6 45 53 03 90      # MOV word ptr [RBP + 0x50],BX; MOV byte ptr [RBP + 0x52],0x3: the start entry: province, then depth 3 at +3
+14156092b cave 9                       # MOVZX ECX,AX; MOV EDX,ECX; SHR RDX,0x5: the popped province's visited bit (placed code: and 0xffffff)
+141560953 cave 16                      # SHR R8D,0x10 .. MOVZX R12D,R10W: the popped depth (>> 24) and province (and 0xffffff), placed code
+141560a9c 44 0f b6 6d 53               # MOVZX R13D,byte ptr [RBP + 0x52]: the popped depth at +3
+141560b44 44 89 4d 58 41 8d 45 ff 88 45 5b 90  # MOV word ptr [RBP + 0x58],R9W .. MOV byte ptr [RBP + 0x5a],AL: the neighbour's entry: province, then depth at +3

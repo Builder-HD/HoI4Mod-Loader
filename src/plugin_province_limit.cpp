@@ -30,9 +30,13 @@
 //    or a province and its neighbour, as (a << 16) + b: the ids made ints and the keys one per pair (13
 //    changes, 2 of them jumps to placed code, tools/province_limit_paths.txt). Above 65,535 a path there
 //    popped province 0 (a crash) and the caches answered for another province.
+//  - the AI searches (NOTES.md V12, V13): a breadth-first search of the AI around a province and the railway
+//    gun AI's search keep their queue entries as a uint16 province and a depth: now the province's low 24
+//    bits and a depth byte (11 changes, 3 of them jumps to placed code, tools/province_limit_ai.txt). Above
+//    65,535 they searched from another province.
 // The borders apply on every map (NOTES.md V9: vanilla's counts fit 16 bits, but a map can pass 65,535
 // border records or areas long before 65,535 provinces), the scratch buffer when the buildings need more
-// than 4 MiB, the index map, supply and land paths only above 65,535 provinces (rows or ids), together with the other two. Each
+// than 4 MiB, the index map, supply, land paths and the AI search only above 65,535 provinces (rows or ids), together. Each
 // part is all of it or nothing: if any of its code is not found exactly as analysed, it is not patched
 // and the log says why. Runtime only: hoi4.exe on disk is never touched.
 #include <windows.h>
@@ -495,26 +499,36 @@ const CaveCode kSupplyCaves[] = {
     {"supply_flow_1412a2437", kCaveFlowPush, sizeof kCaveFlowPush, 22, 0x64},
 };
 
-// Finds every supply change into `out` (nothing written yet); the jumps' code is written to `cave`
+// A table of in-place changes and the code its jumps lead to.
+struct RewriteTable {
+    const char* what;    // in messages: "the <what> table", "<n> of <m> <what> changes"
+    const char* title;   // the log line when applied: "<title>: <n> code changes: <applied>"
+    const char* applied;
+    const Rewrite* rows;
+    size_t n;
+    int expected;
+    const CaveCode* caves;
+    size_t ncaves;
+};
+
+// Finds every change of a table into `out` (nothing written yet); the jumps' code is written to `cave`
 // (allocated here, freed by the caller if the patch is abandoned).
-bool SupplyPatches(std::vector<Patch>* out, uint8_t** cave, int* missing) {
+bool TablePatches(const RewriteTable& t, std::vector<Patch>* out, uint8_t** cave, int* missing) {
     *cave = nullptr;
-    size_t sites = sizeof kSupplySites / sizeof kSupplySites[0];
-    if (sites != (size_t)kExpectedSupplySites) {
-        Log("province_limit: the supply table has %zu entries, expected %d", sites, kExpectedSupplySites);
+    if (t.n != (size_t)t.expected) {
+        Log("province_limit: the %s table has %zu entries, expected %d", t.what, t.n, t.expected);
         ++*missing;
         return false;
     }
     std::vector<Jump> jumps;
-    const size_t caves = sizeof kSupplyCaves / sizeof kSupplyCaves[0];
-    FindRewrites(kSupplySites, sites, kSupplyCaves, caves, out, &jumps, missing);
+    FindRewrites(t.rows, t.n, t.caves, t.ncaves, out, &jumps, missing);
     if (*missing) return false;
-    if (jumps.size() != caves) {
-        Log("province_limit: %zu of the %zu jumps in the supply table", jumps.size(), caves);
+    if (jumps.size() != t.ncaves) {
+        Log("province_limit: %zu of the %zu jumps in the %s table", jumps.size(), t.ncaves, t.what);
         ++*missing;
         return false;
     }
-    return PlaceJumps(jumps, "supply", out, cave);
+    return PlaceJumps(jumps, t.what, out, cave);
 }
 
 // --- Land paths -------------------------------------------------------------------------------
@@ -568,26 +582,55 @@ const CaveCode kPathCaves[] = {
     {"land_path_140e9d590", kCavePathMove, sizeof kCavePathMove, 39, 0x91},
 };
 
-// Finds every land path change into `out` (nothing written yet); the jumps' code is written to `cave`.
-bool PathPatches(std::vector<Patch>* out, uint8_t** cave, int* missing) {
-    *cave = nullptr;
-    size_t sites = sizeof kPathSites / sizeof kPathSites[0];
-    if (sites != (size_t)kExpectedPathSites) {
-        Log("province_limit: the land path table has %zu entries, expected %d", sites, kExpectedPathSites);
-        ++*missing;
-        return false;
-    }
-    std::vector<Jump> jumps;
-    const size_t caves = sizeof kPathCaves / sizeof kPathCaves[0];
-    FindRewrites(kPathSites, sites, kPathCaves, caves, out, &jumps, missing);
-    if (*missing) return false;
-    if (jumps.size() != caves) {
-        Log("province_limit: %zu of the %zu jumps in the land path table", jumps.size(), caves);
-        ++*missing;
-        return false;
-    }
-    return PlaceJumps(jumps, "land path", out, cave);
-}
+// --- The AI searches ---------------------------------------------------------------------------
+
+#include "province_limit_ai.inc"
+
+const int kExpectedAiSites = 11;
+
+// The popped entry (6 bytes at `movzx r14d,word [rbp+rcx*4-0x50]`): the province is the entry's low 24 bits
+// (the depth is the byte at +3).
+const uint8_t kCaveAiPop[] = {
+    0x44, 0x8B, 0x74, 0x8D, 0xB0,              // mov r14d, [rbp+rcx*4-0x50]
+    0x41, 0x81, 0xE6, 0xFF, 0xFF, 0xFF, 0x00,  // and r14d, 0xffffff
+};
+// The railway gun search's popped entry (r8d = r10d = the entry): its visited bit (9 bytes at `movzx
+// ecx,ax; mov edx,ecx; shr rdx,5`, eax = the entry) ...
+const uint8_t kCaveRailGunVisited[] = {
+    0x8B, 0xC8,                          // mov ecx, eax
+    0x81, 0xE1, 0xFF, 0xFF, 0xFF, 0x00,  // and ecx, 0xffffff
+    0x8B, 0xD1,                          // mov edx, ecx
+    0x48, 0xC1, 0xEA, 0x05,              // shr rdx, 5
+};
+// ... and its depth and province (16 bytes at `shr r8d,16; movzx r9d,r8b; mov [rbp-0x58],r9d; movzx
+// r12d,r10w`): the depth is the byte at +3, the province the low 24 bits.
+const uint8_t kCaveRailGunPop[] = {
+    0x41, 0xC1, 0xE8, 0x18,              // shr r8d, 24
+    0x45, 0x0F, 0xB6, 0xC8,              // movzx r9d, r8b
+    0x44, 0x89, 0x4D, 0xA8,              // mov [rbp-0x58], r9d
+    0x45, 0x8B, 0xE2,                    // mov r12d, r10d
+    0x41, 0x81, 0xE4, 0xFF, 0xFF, 0xFF, 0x00,  // and r12d, 0xffffff
+};
+const CaveCode kAiCaves[] = {
+    {"ai_search_141398ba2", kCaveAiPop, sizeof kCaveAiPop, -1, 0},
+    {"ai_railgun_14156092b", kCaveRailGunVisited, sizeof kCaveRailGunVisited, -1, 0},
+    {"ai_railgun_141560953", kCaveRailGunPop, sizeof kCaveRailGunPop, -1, 0},
+};
+
+#define PL_COUNT(a) (sizeof a / sizeof a[0])
+// The tables applied above 65,535 provinces, all or nothing with the index map.
+const RewriteTable kTables[] = {
+    {"supply", "supply",
+     "the connection search, the connection records and the flow search keep 32-bit province ids", kSupplySites,
+     PL_COUNT(kSupplySites), kExpectedSupplySites, kSupplyCaves, PL_COUNT(kSupplyCaves)},
+    {"land path", "land paths", "the land A* keeps 32-bit province ids and its caches one key per province",
+     kPathSites, PL_COUNT(kPathSites), kExpectedPathSites, kPathCaves, PL_COUNT(kPathCaves)},
+    {"AI search", "AI searches",
+     "the AI's search around a province and its railway gun search keep 24-bit province ids in their queues",
+     kAiSites, PL_COUNT(kAiSites), kExpectedAiSites, kAiCaves, PL_COUNT(kAiCaves)},
+};
+constexpr size_t kTableCount = PL_COUNT(kTables);
+#undef PL_COUNT
 
 // --- The builder -------------------------------------------------------------------------------
 
@@ -957,28 +1000,37 @@ bool ProvinceLimitInit() {
             ++missing;
         }
     }
-    size_t beforeSupply = patches.size();
-    int supplyMissing = 0;
-    uint8_t* supplyCave = nullptr;
-    bool supply = SupplyPatches(&patches, &supplyCave, &supplyMissing);
-    size_t supplyChanges = patches.size() - beforeSupply;
-    size_t beforePaths = patches.size();
-    int pathMissing = 0;
-    uint8_t* pathCave = nullptr;
-    bool paths = PathPatches(&patches, &pathCave, &pathMissing);
-    size_t pathChanges = patches.size() - beforePaths;
-    if (!build || !add || missing || !borders || !scratchOk || !supply || !paths) {
+    size_t tableChanges[kTableCount] = {};
+    int tableMissing[kTableCount] = {};
+    uint8_t* tableCave[kTableCount] = {};
+    bool tables = true;
+    for (size_t t = 0; t < kTableCount; ++t) {
+        size_t start = patches.size();
+        if (!TablePatches(kTables[t], &patches, &tableCave[t], &tableMissing[t])) tables = false;
+        tableChanges[t] = patches.size() - start;
+    }
+    size_t allTableChanges = 0;
+    for (size_t c : tableChanges) allTableChanges += c;
+    auto freeTableCaves = [&] {
+        for (uint8_t* c : tableCave)
+            if (c) VirtualFree(c, 0, MEM_RELEASE);
+    };
+    if (!build || !add || missing || !borders || !scratchOk || !tables) {
         if (cave) VirtualFree(cave, 0, MEM_RELEASE);
-        if (supplyCave) VirtualFree(supplyCave, 0, MEM_RELEASE);
-        if (pathCave) VirtualFree(pathCave, 0, MEM_RELEASE);
-        char why[448];
+        freeTableCaves();
+        std::string tableWhy;
+        for (size_t t = 0; t < kTableCount; ++t) {
+            char part[96];
+            snprintf(part, sizeof part, ", %d of %d %s changes", tableMissing[t], kTables[t].expected, kTables[t].what);
+            tableWhy += part;
+        }
+        char why[512];
         snprintf(why, sizeof why,
                  "the game's code is not as analysed (another game version?): %d of %d index map reads%s%s%s, %d of %d "
-                 "border changes%s, %d of %d supply changes, %d of %d land path changes not found",
+                 "border changes%s%s not found",
                  missing, sites, build ? "" : ", the builder", add ? "" : ", the definition append",
                  scratchOk ? "" : ", the scratch buffer size", borderMissing, kExpectedBorderSites,
-                 borders || borderMissing ? "" : " (or their code not placed)", supplyMissing, kExpectedSupplySites,
-                 pathMissing, kExpectedPathSites);
+                 borders || borderMissing ? "" : " (or their code not placed)", tableWhy.c_str());
         LogNotPatched(rel, provinces, why);
         return false;
     }
@@ -986,20 +1038,15 @@ bool ProvinceLimitInit() {
     hooks.push_back({build, (void*)&BuildDetour, (void**)&g_origBuild, "province_index_build"});
     if (!ApplyAll(&patches, hooks)) {
         VirtualFree(cave, 0, MEM_RELEASE);
-        if (supplyCave) VirtualFree(supplyCave, 0, MEM_RELEASE);
-        if (pathCave) VirtualFree(pathCave, 0, MEM_RELEASE);
+        freeTableCaves();
         LogNotPatched(rel, provinces, "the patches could not be applied (see above)");
         return false;
     }
     Log("province_limit: %d index map reads patched (%zu code changes) and the builder replaced: province ids are 32-bit; "
         "the index map takes 4 bytes per map pixel instead of 2",
-        sites, patches.size() - before - supplyChanges - pathChanges);
-    Log("province_limit: supply: %zu code changes: the connection search, the connection records and the flow "
-        "search keep 32-bit province ids",
-        supplyChanges);
-    Log("province_limit: land paths: %zu code changes: the land A* keeps 32-bit province ids and its caches one key "
-        "per province",
-        pathChanges);
+        sites, patches.size() - before - allTableChanges);
+    for (size_t t = 0; t < kTableCount; ++t)
+        Log("province_limit: %s: %zu code changes: %s", kTables[t].title, tableChanges[t], kTables[t].applied);
     LogBorders(borderChanges);
     LogScratch(scratch);
     g_definitionRows = csv.rows;

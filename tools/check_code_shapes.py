@@ -1109,11 +1109,12 @@ def check_province_limit(img, codes, text_va, text):
                 bad.append('%s: a jump needs 5 bytes' % name)
     results.append(('province_limit border changes (%d, %d jumps)' % (len(rows), jumps),
                     not bad and len(rows) == 94 and jumps == 2, '; '.join(bad) or 'all found'))
-    # The supply changes (NOTES.md V10) and the land path changes (V11): the same checks; a row with an
+    # The supply changes (NOTES.md V10), the land path changes (V11) and the AI searches (V12, V13): the same checks; a row with an
     # anchor (the flow search's two copies) has a CODE pattern that must match at the anchor row's change +
     # the distance.
     for table, label, want_rows, want_jumps in (('province_limit_supply.inc', 'supply', 277, 4),
-                                                ('province_limit_paths.inc', 'land path', 13, 2)):
+                                                ('province_limit_paths.inc', 'land path', 13, 2),
+                                                ('province_limit_ai.inc', 'AI search', 11, 3)):
         results.append(check_rewrite_table(img, sigs, codes, unique, root / table, label, want_rows, want_jumps))
     # The scratch buffer (NOTES.md V9): its size's imm32 is the game's 4 MiB; the buildings loader's call
     # leads to the allocator, whose cap compare reads the size variable the startup writes.
