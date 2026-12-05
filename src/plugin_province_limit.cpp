@@ -25,9 +25,14 @@
 //  - the game's stale fix-up of definition.csv (NOTES.md V10.4): a run without the loader on such a map
 //    writes map/definition.csv.fixed.csv with the ids wrapped at 65,536, and later runs load it. While
 //    the index map is 32-bit, that copy is hidden from the game (the file stays on disk).
+//  - land paths (NOTES.md V11): the land A* keeps a node a province with its own id and its parent as
+//    uint16, its open set's push takes the id as a ushort, and its two caches key a province and a country,
+//    or a province and its neighbour, as (a << 16) + b: the ids made ints and the keys one per pair (13
+//    changes, 2 of them jumps to placed code, tools/province_limit_paths.txt). Above 65,535 a path there
+//    popped province 0 (a crash) and the caches answered for another province.
 // The borders apply on every map (NOTES.md V9: vanilla's counts fit 16 bits, but a map can pass 65,535
 // border records or areas long before 65,535 provinces), the scratch buffer when the buildings need more
-// than 4 MiB, the index map and supply only above 65,535 provinces (rows or ids), together with the other two. Each
+// than 4 MiB, the index map, supply and land paths only above 65,535 provinces (rows or ids), together with the other two. Each
 // part is all of it or nothing: if any of its code is not found exactly as analysed, it is not patched
 // and the log says why. Runtime only: hoi4.exe on disk is never touched.
 #include <windows.h>
@@ -512,6 +517,78 @@ bool SupplyPatches(std::vector<Patch>* out, uint8_t** cave, int* missing) {
     return PlaceJumps(jumps, "supply", out, cave);
 }
 
+// --- Land paths -------------------------------------------------------------------------------
+
+#include "province_limit_paths.inc"
+
+const int kExpectedPathSites = 13;
+
+// The cost cache's key (16 bytes at `mov edx,[rbp+0xa4]; lea r9,[rsp+0x30]; shl edx,16; add edx,eax`; rbp =
+// the province, eax = the country): province | country << 18 while the province is below 2^18 and the
+// country below 2^14; otherwise the cost is computed without the cache (the game's own path when it is off:
+// FUN_140e9b750(rsi, rbx, rdi, rbp), at +0xb3).
+const uint8_t kCavePathCost[] = {
+    0x8B, 0x95, 0xA4, 0x00, 0x00, 0x00,  // mov edx, [rbp+0xa4]
+    0x8B, 0xCA,                          // mov ecx, edx
+    0xC1, 0xE9, 0x12,                    // shr ecx, 18
+    0x44, 0x8B, 0xC0,                    // mov r8d, eax
+    0x41, 0xC1, 0xE8, 0x0E,              // shr r8d, 14
+    0x41, 0x0B, 0xC8,                    // or ecx, r8d
+    0x74, 0x11,                          // jz +17
+    0x48, 0x8B, 0xCE,                    // mov rcx, rsi
+    0x48, 0x8B, 0xD3,                    // mov rdx, rbx
+    0x4C, 0x8B, 0xC7,                    // mov r8, rdi
+    0x4C, 0x8B, 0xCD,                    // mov r9, rbp
+    0xE9, 0x00, 0x00, 0x00, 0x00,        // jmp <no cache>
+    0xC1, 0xE0, 0x12,                    // shl eax, 18
+    0x03, 0xD0,                          // add edx, eax
+    0x4C, 0x8D, 0x4C, 0x24, 0x30,        // lea r9, [rsp+0x30]
+};
+// The move cache's key (17 bytes at `mov edx,[rsi+8]; lea r9,[rbp+0x48]; shl edx,16; add edx,[r15+0xa4]`;
+// r15 = the province, rsi = one of its neighbour records, 0x30 bytes each in the list at [[r15+0xb8]+0x70]):
+// province * 0x300 + the record's offset / 16 while the record is one of the first 256 and the province
+// below 2^22; otherwise the move is computed without the cache (at +0x91).
+const uint8_t kCavePathMove[] = {
+    0x49, 0x8B, 0x87, 0xB8, 0x00, 0x00, 0x00,  // mov rax, [r15+0xb8]
+    0x48, 0x8B, 0xD6,                          // mov rdx, rsi
+    0x48, 0x2B, 0x50, 0x70,                    // sub rdx, [rax+0x70]
+    0x41, 0x8B, 0x8F, 0xA4, 0x00, 0x00, 0x00,  // mov ecx, [r15+0xa4]
+    0x48, 0x81, 0xFA, 0x00, 0x30, 0x00, 0x00,  // cmp rdx, 0x3000
+    0x73, 0x08,                                // jae +8
+    0x81, 0xF9, 0x00, 0x00, 0x40, 0x00,        // cmp ecx, 0x400000
+    0x72, 0x05,                                // jb +5
+    0xE9, 0x00, 0x00, 0x00, 0x00,              // jmp <no cache>
+    0xC1, 0xEA, 0x04,                          // shr edx, 4
+    0x69, 0xC9, 0x00, 0x03, 0x00, 0x00,        // imul ecx, ecx, 0x300
+    0x03, 0xD1,                                // add edx, ecx
+    0x4C, 0x8D, 0x4D, 0x48,                    // lea r9, [rbp+0x48]
+};
+const CaveCode kPathCaves[] = {
+    {"land_path_140e9ca35", kCavePathCost, sizeof kCavePathCost, 36, 0xb3},
+    {"land_path_140e9d590", kCavePathMove, sizeof kCavePathMove, 39, 0x91},
+};
+
+// Finds every land path change into `out` (nothing written yet); the jumps' code is written to `cave`.
+bool PathPatches(std::vector<Patch>* out, uint8_t** cave, int* missing) {
+    *cave = nullptr;
+    size_t sites = sizeof kPathSites / sizeof kPathSites[0];
+    if (sites != (size_t)kExpectedPathSites) {
+        Log("province_limit: the land path table has %zu entries, expected %d", sites, kExpectedPathSites);
+        ++*missing;
+        return false;
+    }
+    std::vector<Jump> jumps;
+    const size_t caves = sizeof kPathCaves / sizeof kPathCaves[0];
+    FindRewrites(kPathSites, sites, kPathCaves, caves, out, &jumps, missing);
+    if (*missing) return false;
+    if (jumps.size() != caves) {
+        Log("province_limit: %zu of the %zu jumps in the land path table", jumps.size(), caves);
+        ++*missing;
+        return false;
+    }
+    return PlaceJumps(jumps, "land path", out, cave);
+}
+
 // --- The builder -------------------------------------------------------------------------------
 
 using AllocFn = void* (*)(void* self, size_t bytes, size_t align);
@@ -885,16 +962,23 @@ bool ProvinceLimitInit() {
     uint8_t* supplyCave = nullptr;
     bool supply = SupplyPatches(&patches, &supplyCave, &supplyMissing);
     size_t supplyChanges = patches.size() - beforeSupply;
-    if (!build || !add || missing || !borders || !scratchOk || !supply) {
+    size_t beforePaths = patches.size();
+    int pathMissing = 0;
+    uint8_t* pathCave = nullptr;
+    bool paths = PathPatches(&patches, &pathCave, &pathMissing);
+    size_t pathChanges = patches.size() - beforePaths;
+    if (!build || !add || missing || !borders || !scratchOk || !supply || !paths) {
         if (cave) VirtualFree(cave, 0, MEM_RELEASE);
         if (supplyCave) VirtualFree(supplyCave, 0, MEM_RELEASE);
-        char why[384];
+        if (pathCave) VirtualFree(pathCave, 0, MEM_RELEASE);
+        char why[448];
         snprintf(why, sizeof why,
                  "the game's code is not as analysed (another game version?): %d of %d index map reads%s%s%s, %d of %d "
-                 "border changes%s, %d of %d supply changes not found",
+                 "border changes%s, %d of %d supply changes, %d of %d land path changes not found",
                  missing, sites, build ? "" : ", the builder", add ? "" : ", the definition append",
                  scratchOk ? "" : ", the scratch buffer size", borderMissing, kExpectedBorderSites,
-                 borders || borderMissing ? "" : " (or their code not placed)", supplyMissing, kExpectedSupplySites);
+                 borders || borderMissing ? "" : " (or their code not placed)", supplyMissing, kExpectedSupplySites,
+                 pathMissing, kExpectedPathSites);
         LogNotPatched(rel, provinces, why);
         return false;
     }
@@ -903,15 +987,19 @@ bool ProvinceLimitInit() {
     if (!ApplyAll(&patches, hooks)) {
         VirtualFree(cave, 0, MEM_RELEASE);
         if (supplyCave) VirtualFree(supplyCave, 0, MEM_RELEASE);
+        if (pathCave) VirtualFree(pathCave, 0, MEM_RELEASE);
         LogNotPatched(rel, provinces, "the patches could not be applied (see above)");
         return false;
     }
     Log("province_limit: %d index map reads patched (%zu code changes) and the builder replaced: province ids are 32-bit; "
         "the index map takes 4 bytes per map pixel instead of 2",
-        sites, patches.size() - before - supplyChanges);
+        sites, patches.size() - before - supplyChanges - pathChanges);
     Log("province_limit: supply: %zu code changes: the connection search, the connection records and the flow "
         "search keep 32-bit province ids",
         supplyChanges);
+    Log("province_limit: land paths: %zu code changes: the land A* keeps 32-bit province ids and its caches one key "
+        "per province",
+        pathChanges);
     LogBorders(borderChanges);
     LogScratch(scratch);
     g_definitionRows = csv.rows;

@@ -1,0 +1,31 @@
+# province_limit, land paths (NOTES.md V11): the land A* FUN_140e9d990 (its node array), its open set's push
+# FUN_140e9ad40 and its path rebuild FUN_140e9b530 with 32-bit province ids, and the keys of its two caches.
+# Input of tools/code_sites.py; addresses 1.20.1; generated from a widen list (NOTES V10).
+
+prefix LandPath land_path
+# FUN_140e9d990, the land A*. Its node array (one 0x18-byte node a province, at r13, cleared to 0 at the start):
+# own province as an int at +0 (was uint16 +0), parent as an int at +4 (was uint16 +2; +4..+7 were unused),
+# f +8 and g +0x10 as before. The open set's entries ({qword cost, int province}) were already 32-bit.
+140e9dde6 45 89 44 d5 00 90            # MOV word ptr [R13 + RDX*0x8],R8W the start node's own id
+140e9df5e 41 83 39 00 90               # CMP word ptr [R9],0x0 (debug assert) the popped node is set
+140e9e542 45 8b 44 fd 00 90            # MOVZX R8D,word ptr [R13 + RDI*0x8] the neighbour's node: own id (visited test; pushed again when cheaper)
+140e9e548 45 85 c0 90                  # TEST R8W,R8W test r8w,r8w
+140e9e621 44 8b 45 98 90               # MOVZX R8D,word ptr [RBP + -0x68] the neighbour's id (the int at rbp-0x68)
+140e9e626 45 89 44 fd 00 90            # MOV word ptr [R13 + RDI*0x8],R8W the neighbour's node: own id
+140e9e632 41 89 44 fd 04 90            # MOV word ptr [R13 + RDI*0x8 + 0x2],AX the neighbour's node: parent (eax = the popped province)
+# FUN_140e9ad40, the open set's push: its id parameter was a ushort.
+140e9ad5f 45 8b f8 90                  # MOVZX R15D,R8W movzx r15d,r8w
+# FUN_140e9b530, the path from the goal's node back along the parents (stops at parent 0).
+140e9b599 41 8b 2e 90                  # MOVZX EBP,word ptr [R14] the goal's own id
+140e9b62c 45 8b 76 04 90               # MOVZX R14D,word ptr [R14 + 0x2] the goal's parent
+140e9b6c9 45 8b 74 cf 04 90            # MOVZX R14D,word ptr [R15 + RCX*0x8 + 0x2] the next parent
+# The caches (hash maps of the pathfinder object, keyed by a uint32; the map only compares keys, the hash is
+# mixed from the key). FUN_140e9c9f0, the province cost for a country: key (province << 16) + country, which
+# makes province 65,536 + k the same key as k. New key: province | country << 18 (one key per pair while the
+# province is below 2^18 and the country below 2^14; otherwise no cache: the cost is computed, as when the
+# cache is off). FUN_140e9d520, the move from a province over one of its neighbour records: key
+# (neighbour << 16) + province, which collides as soon as an id is above 65,535. New key: province * 0x300 +
+# the record's index in the province's list * 3 (the record's offset / 16; one key per record while the index
+# is below 256 and the province below 2^22; otherwise no cache). Code of the loader's (kPathCaves).
+140e9ca35 cave 16                      # MOV EDX,dword ptr [RBP + 0xa4] .. ADD EDX,EAX: the cost cache's key (eax = the country)
+140e9d590 cave 17                      # MOV EDX,dword ptr [RSI + 0x8] .. ADD EDX,dword ptr [R15 + 0xa4]: the move cache's key
