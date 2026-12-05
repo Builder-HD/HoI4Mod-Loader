@@ -57,7 +57,7 @@ Current features:
 | `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
 | `spirit_views` | engine | `hoi4_loader_plugin_spirit_views` | a mod's Officer Corps spirit slots shown in a view of their own (e.g. a section the mod adds) instead of their type's, see below |
 | `large_map` | engine | `hoi4_loader_plugin_large_map` | maps with more pixels than vanilla's (more than about 5632 x 2327): the engine's 50 MB map scratch buffer is sized to the map, see below |
-| `province_limit` | engine | `hoi4_loader_plugin_province_limit` | maps with more than 65,535 provinces: the engine's province index map and the borders are 32-bit; **work in progress**, such a map reaches the main menu but a game does not start yet, see below |
+| `province_limit` | engine | `hoi4_loader_plugin_province_limit` | big maps: the borders are 32-bit on every map, the scratch buffer is sized for the buildings, and above 65,535 provinces the engine's province index map is 32-bit; **work in progress**, such a map reaches the main menu but a game does not start yet, see below |
 
 On an unknown build the file tier stays on, the engine tier is off, and `loader.log` lists the
 disabled features and prints the exact line to add to `loader_config.ini`. A feature whose init
@@ -2735,12 +2735,17 @@ provinces fails to load ("Failed to load the map"; error.log `prov N has no cont
 loader the province index map is 32-bit: nothing to turn on, the loader counts the rows and ids of the
 map's `definition.csv` (the name in `map/default.map`, from the last enabled mod that has it, else the
 game) before the game starts, and a map within 65,535 provinces is left alone (`loader.log`:
-`province_limit: ... fit the engine's 16-bit index map; left alone`). The index map then takes 4 bytes
+`province_limit: ... fit the engine's 16-bit index map; it stays as it is`). The index map then takes 4 bytes
 per map pixel instead of 2 (a 5632 x 14336 map: 323 MB instead of 161 MB).
 
-The map's borders are 32-bit too (up to 2,097,151 border records), and the game's per-thread scratch
-buffer grows from 4 MiB by 4 MiB per 32,768 provinces (`loader.log`: `province_limit: the scratch buffer
-is ... MiB per thread`).
+The map's borders are 32-bit on every map, also below 65,535 provinces (up to 2,097,151 border
+records; vanilla's 16-bit borders drew a map with more than 65,535 border records wrong, e.g. sea
+borders missing). The game's per-thread scratch buffer is sized for the buildings loader, which takes
+(provinces + states) x building types bytes from it at once: the loader counts the map's provinces,
+`history/states` and the entries of `common/buildings` (buildings and spawn points) and adds a quarter
+and 1 MiB (`loader.log`: `province_limit: the scratch buffer is ... MiB per thread`, or `stays 4 MiB`).
+If an allocation still takes the buffer past 90%, `loader.log` says `province_limit: WARNING: a scratch
+allocation ...`; past its end it is an `ERROR` and the game will likely crash: please report it.
 
 **Not done yet:** such a map reaches the main menu and the game setup map, but starting the game still
 stops: supply, the land pathfinder and parts of the AI keep province ids in 16 bits. Province ids in
