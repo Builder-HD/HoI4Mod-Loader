@@ -11339,3 +11339,123 @@ To redo them:
    <copy>` (every row's old bytes and shape, spans at most 32 bytes, the jumps).
 7. In game: a map within 65,535 provinces (the borders only) and the 5-copy map (everything): the
    loader.log lines of V8 to V10, then the checklist of V10.6.
+
+## V11: the land pathfinder with 32-bit province ids (2026-12-05; 1.20.1 `b6eac19f...`)
+
+Owner (2026-12-05), the new order: the land pathfinder (the one known crash, V10.6, and it blocks the
+moving and fighting checks), then the AI search, the rest of supply, the naval node limit, then 6 copies.
+
+`tools/province_limit_paths.txt` -> `src/province_limit_paths.inc` (13 changes, 2 of them jumps to placed
+code, `kPathCaves`), above 65,535 provinces only, all or nothing together with the index map and supply.
+
+### V11.1: the A* `0x140e9d990`
+
+**The node array** (0x18 bytes a province, cleared at the start): `+0` own id (uint16, 0 = unvisited),
+`+2` parent (uint16), `+4..+7` unused, `+8` f, `+0x10` g. The own id becomes an int at `+0` and the parent
+an int at `+4` (the unused bytes), so the array keeps its size. Changes: the start node's own id
+(`0x140e9dde6`), the visited test (`e542`, `e548`), the neighbour's id (an int already at `rbp-0x68`,
+`e621`), its own id and parent writes (`e626`, `e632`), and a debug assert (`df5e`).
+
+**The open set** `0x140e9ad40` (entries {qword cost, dword id}): its id parameter was cut with `movzx
+r15d,r8w` (`0x140e9ad5f`), now `mov r15d,r8d`. The start push `0x140cc9e80` passes a full int already.
+
+**The path rebuild** `0x140e9b530` (walks the parents until 0): the goal's own id (`b599`), its parent
+(`b62c`) and the next parent (`b6c9`) read as ints at `+0` / `+4`. Only the A* calls `ad40` and `b530`.
+
+### V11.2: the A*'s two caches
+
+Both are robin-hood maps with a uint32 key (the hash is mixed from the key). Console `pathfind_cache`
+toggles them (on by default), `pathfind_stats` prints their counters.
+
+- **Cost cache** `0x140e9c9f0` (find `0x140e9ae80`, slot 0x18): the key was `(province << 16) + country`,
+  the country number from `0x140c0a4e0` (tag -> the `[world+0x340]` table). Now `province | country << 18`
+  (placed code at `0x140e9ca35`): unique up to 262,143 provinces and 16,383 countries; outside that the
+  cost is computed uncached (the function's own uncached path).
+- **Move cache** `0x140e9d520` (find `0x140e9b0e0`, slot 0x14, the key cannot grow): the key was
+  `(neighbour << 16) + from`. Now `from * 0x300 + neighbour slot`, the slot being the neighbour record's
+  offset in the from province's neighbour list (0x30-byte records, `/ 0x10`, so < 0x300 for up to 256
+  neighbours; the game asserts fewer than 255). Unique up to 4,194,303 provinces; outside that uncached.
+  Callers: the A* (its cases 0, 2 and 3) and `0x140e9d7e0`, which passes its arguments on.
+
+Below 65,536 provinces the patches are not applied, so the vanilla keys stay.
+
+### V11.3: the test switch `HOI4_LOADER_TEST_MISSING_SIGNATURE`
+
+A test-only environment variable: the signature of that name (a row name, e.g. `land_path_140e9dde6`, or
+any `SIG` name) counts as not found. `loader.log`: `TEST: HOI4_LOADER_TEST_MISSING_SIGNATURE is set: ...`
+once, then `TEST: signature '...' counts as not found`. With a province_limit row named, the big-map
+patches are left out (all or nothing), so the "province_limit: NOT ACTIVE" log and its stale-file warning
+(V10.4) can be seen in game. `tests/run_smoke.sh` checks it with an engine probe signature.
+
+### V11.4: test (5 copies, Earth E)
+
+On the autosave of 1 March 1936 (Earth E), console `debug` on:
+
+| Check | Result |
+|---|---|
+| hover with an army selected | Berlin to Vorpommern (66,909): the path and its arrival time show; no crash (before: `0x140e9e019`) |
+| move | 12 divisions from Berlin arrive in 66,909 (26 March) |
+| paths from above 65,535 | 66,909 to Champagne (43 days); Earth D's divisions in Omsk's 66,198 to 66,207 (102 days, both above 65,535) |
+| war and fight | console `setowner PLD 4819`, `no_wargoal`, Earth E declares war on Earth D (diplomacy); `tag PLD`, `tp` (teleport tool), Earth D's 3 divisions into 66,198; `tag PLE`, Earth E's 12 divisions attack 66,198: a battle there (2 to 17 April 1936), Earth E takes the province (9 May) |
+| soak | console `observe`, top speed, 19 May 1936 to 9 June 1937 with the AI playing every country (Earth E and Earth D at war): no crash; error.log has only the mod's usual script and asset messages (nothing about provinces, paths or supply) |
+| test switch | `HOI4_LOADER_TEST_MISSING_SIGNATURE=land_path_140e9dde6`: `loader.log` has both TEST lines, `province_limit: NOT ACTIVE: ... 1 of 13 land path changes ... not found; nothing was patched` and the WARNING with the fix-up's path; the game then loads the stale 16-bit fix-up of V10.4 (already on disk) and stops with "Failed to load the map". The next normal run hides it again and builds the map (0 unknown colours) |
+
+Console notes (1.20.1, `debug` on): `tp` is a toggle (right-click teleports the selected units; its argument
+is ignored); `goto_province <id>` deselects first (the camera centering takes the province as an int,
+`0x140278370` -> `0x1402ba7f0`, so its odd jumps are not a 16-bit cut); `war`, `spawn` (developer only)
+and inline `effect` scripts do not work; `pathfind_cache` toggles the caches of V11.2, `pathfind_stats`
+prints their counts.
+
+## V12: the AI search with 24-bit province ids (2026-12-05; 1.20.1 `b6eac19f...`)
+
+`0x141398580` (from `0x1413a1b30`): the AI's breadth-first search from a province out to 4 steps (it looks
+for a province of a given kind near a target, among the country's own and allowed provinces). Its queue
+is a ring of 128 four-byte entries on the stack (`rbp-0x50`, head and tail at `rbp+0x1b0` / `+0x1b4`):
+{uint16 province `+0`, int16 depth `+2`}. Above 65,535 the start and every pushed province were cut to 16
+bits, and the popped id was passed to the province getter (`0x141398ba2`): the search ran around
+province n - 65,536 (on the 5-copy map: Earth A) and answered with provinces there. No crash (the getter
+takes any id below the count; the "fits" checks are debug-only asserts).
+
+The frame has no room for a wider ring (the entries fill `rbp-0x50` to the head index), so the entry is
+re-laid out in place: the province's low 24 bits at `+0..+2` and the depth (0 to 4) as a byte at `+3`.
+Province ids fit 24 bits (provinces.bmp colours are 24-bit, so a map cannot have more than 16,777,215
+provinces). `tools/province_limit_ai.txt` -> `src/province_limit_ai.inc`, 6 changes:
+
+- the start entry (`0x1413989e4`, 9 bytes): `mov [rbp-0x50],ecx; mov [rbp-0x4d],r11b` (province, then
+  depth 0);
+- the push (`0x141398d45`, 10 bytes): `mov [..-0x50],ebx; mov [..-0x4d],cl` (province, then depth: the
+  order matters, the dword write covers `+3`);
+- the depth read (`0x141398d2c`): `movzx ecx, byte [..-0x4d]`;
+- the pop (`0x141398ba2`): a jump to placed code (`kAiCaves`): `mov r14d,[rbp+rcx*4-0x50]; and
+  r14d,0xffffff`;
+- two debug asserts (`movzx eax,cx` / `bx`, "the province fits the entry") read the full register.
+
+The three rewrite tables (supply, land paths, the AI search) now share one routine (`RewriteTable`,
+`TablePatches`), all or nothing together with the index map; `loader.log`: `province_limit: AI searches: 11
+code changes: ...` (with the railway gun search of V13).
+
+**Test (5 copies):** the autosave of 1 June 1937 (the soak of V11.4) loads, console `observe`, top speed:
+the AI plays every country (Earth E and Earth D still at war) to 8 December 1937 without a crash; error.log
+as in V11.4. No direct check of the searches' answers (they only steer the AI).
+
+## V13: the rest of supply, what each part does on the 5-copy map (before fixing)
+
+From V7.3, three parts were left. What each does on the 5-copy map (68,410 provinces, ids above 65,535
+on Earth E only), read from the code:
+
+| Part | Where | What is 16-bit | On the 5-copy map |
+|---|---|---|---|
+| Railway gun AI | BFS `0x1415607d0` (from `0x141563560`) | the start province (a `ushort` parameter), the queue entries `CONCAT12(depth, (short)id)`, the visited bits by `id & 0xffff`; the found provinces go into a distribution map (`+0x2c0`) and are matched against the promising locations (`+0x180`) by the cut id | **wrong result**, only for a country with railway guns in provinces above 65,535 (Earth E, if its AI builds them): the search runs on Earth A (n - 65,536), the gun's range counts Earth A's provinces, and provinces above 65,535 never match a promising location. Province 65,536 becomes 0, no real province: a crash there is possible (the getter's result is used without a check). The "Province 0 in railway gun distribution" checks are debug-only asserts |
+| Distributed supply | `0x1412ad980` | a supply node's province (the int at node `+4`) cut to 16 bits into a local entry `+0x12`, then into the 16-byte output entries `+0xc` | **nothing seen**: no reader of `+0xc` in the supply code (`0x141280000`-`0x1412d0000` has only writes: here and a constructor `0x1412aa2b0` that zeroes it). If a reader exists elsewhere, it gets province n - 65,536 |
+| The 16-byte entries | `0x1412b62d0` (`0x1412b76b0`, `0x1412b77c2`), the same entries `0x1412ad980` reads at `param_3 + 0x30` | `+0` a supply node's index in its country's node array, `+2` a country index (both uint16) | **nothing**: these are node and country indices, not provinces (`[r13]` is the node's index, `[rsp+0x68]` the country's); bounded by the nodes of one country and the number of countries, far below 65,535 |
+
+So only the railway gun AI needs a change; the other two stay as they are.
+
+**The fix** (with the AI search of V12, the same table `tools/province_limit_ai.txt`, prefix `ai_railgun`, 5
+changes): the queue entry gets the province's low 24 bits at `+0..+2` and the depth byte at `+3`. The start
+entry (`0x141560815`: `mov [rbp+0x50],ebx; mov byte [rbp+0x53],3`; the caller passes a full int) and the
+neighbour's entry (`0x141560b44`: `mov [rbp+0x58],r9d; ...; mov [rbp+0x5b],al`) write the province first,
+then the depth; the popped depth is read at `+3` (`0x141560a9c`); two jumps to placed code (`kAiCaves`)
+mask the popped entry: its visited bit (`0x14156092b`) and the province and depth kept for the rest of the
+loop (`0x141560953`: `shr r8d,24`, `r12d = r10d & 0xffffff`). The visited bits were already sized by the
+province count and tested with the full id for neighbours.

@@ -17,13 +17,21 @@ A–F; NOTES.md has the findings and test results behind each.
   search, connection records and flow search keep 32-bit province ids (277 changes, NOTES.md V10). Each
   part all or nothing. Such a map (5 copies of the planets test, 68,410 provinces) starts a game, its
   supply above 65,535 is connected, and clicking, names, borders, map modes, save / load and ships there
-  are right (NOTES.md V10.6). Not yet: a land move to a province above 65,535 crashes the game (the
-  land pathfinder is still 16-bit), and parts of the AI keep 16-bit ids (NOTES.md V7.3).
+  are right (NOTES.md V10.6). Land paths and the AI searches are 32-bit too (NOTES.md V11 to V13): the
+  land A* keeps 32-bit province ids in its nodes, open set and path rebuild, and its two caches one key
+  per province (13 changes; a move or an attack into a province above 65,535 used to crash the game);
+  the AI's search around a province and the railway gun AI's search keep 24-bit province ids in their
+  queues (11 changes; above 65,535 they searched another copy's provinces). On 5 copies armies move and
+  fight above 65,535 and a year of AI play runs without a crash (NOTES.md V11.4). Not yet: the naval
+  distances' 16-bit node numbers (NOTES.md V7.3) and 6 copies.
   A stale `map/definition.csv.fixed.csv` in the user folder, written by a run without province_limit
   (ids wrapped at 65,536, one "unknown" row appended), made the next run's map fail to load; it is now
   hidden from the game while province_limit is active (the file stays on disk, NOTES.md V10.4).
   When such a map gets no patches, `loader.log` says so plainly and warns about that file. A change
   may now be up to 32 bytes (was 16; a longer supply change had left every patch out, V10.5).
+- **Test switch `HOI4_LOADER_TEST_MISSING_SIGNATURE`** (sigscan.cpp): the signature or site row of that
+  name counts as not found, so a feature's "code not as analysed" path (e.g. province_limit's `NOT ACTIVE`
+  log and its stale-file warning) can be tried in game on a supported build.
 - **Hidden files** (vfs.cpp, `register_hidden_file`): a feature can hide an existing file from the game
   (read opens, file attributes and directory listings) after checking its content; the file stays on
   disk. The attribute and listing hooks are only placed when a feature uses it.

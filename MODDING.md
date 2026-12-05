@@ -57,7 +57,7 @@ Current features:
 | `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
 | `spirit_views` | engine | `hoi4_loader_plugin_spirit_views` | a mod's Officer Corps spirit slots shown in a view of their own (e.g. a section the mod adds) instead of their type's, see below |
 | `large_map` | engine | `hoi4_loader_plugin_large_map` | maps with more pixels than vanilla's (more than about 5632 x 2327): the engine's 50 MB map scratch buffer is sized to the map, see below |
-| `province_limit` | engine | `hoi4_loader_plugin_province_limit` | big maps: the borders are 32-bit on every map, the scratch buffer is sized for the buildings, and above 65,535 provinces the engine's province index map and supply are 32-bit; **work in progress**, such a map starts a game, but land unit paths and parts of the AI are not right above 65,535 yet, see below |
+| `province_limit` | engine | `hoi4_loader_plugin_province_limit` | big maps: the borders are 32-bit on every map, the scratch buffer is sized for the buildings, and above 65,535 provinces the engine's province index map, supply, land unit paths and the AI's province searches are 32-bit; **work in progress**, such a map starts a game and plays (moves, fights, a year of AI play), but the naval distances' node limit and maps past 5 copies of the test map are not done yet, see below |
 
 On an unknown build the file tier stays on, the engine tier is off, and `loader.log` lists the
 disabled features and prints the exact line to add to `loader_config.ini`. A feature whose init
@@ -2750,6 +2750,11 @@ allocation ...`; past its end it is an `ERROR` and the game will likely crash: p
 Supply is 32-bit too: the connection search, the connection records and the flow search keep province
 ids as ints, so hubs above 65,535 are connected.
 
+Land unit paths are 32-bit too: the land pathfinder and its caches keep province ids as ints, so armies
+move to, from and through provinces above 65,535 and fight there. The AI's search around a province and
+the railway gun AI's search keep 24-bit province ids (a map cannot have more provinces: provinces.bmp
+colours are 24-bit).
+
 **A stale fix-up file.** When definition.csv has errors, the game writes
 `map/definition.csv.fixed.csv` and `map/definition.csv.cache` to the user folder (Documents\Paradox
 Interactive\Hearts of Iron IV) and loads the fixed copy on later runs while definition.csv is
@@ -2761,7 +2766,13 @@ one "unknown") from the game; the file stays on disk (`loader.log`: `province_li
 the patches cannot be applied (another game version), `loader.log` says `province_limit: NOT ACTIVE`
 and warns that the game will now write that file; without the loader, delete both files.
 
-**Not done yet:** such a map starts a game, but a land move to a province above 65,535 crashes the game
-(the land pathfinder keeps province ids in 16 bits; even hovering such a province with an army
-selected), and parts of the AI keep 16-bit ids. Province ids in definition.csv must still be the row
-numbers (as vanilla requires).
+**Testing the NOT ACTIVE path.** Set the environment variable `HOI4_LOADER_TEST_MISSING_SIGNATURE`
+to a signature or site name from `src/signatures.h` / the site tables (e.g. `land_path_140e9dde6`) before
+starting hoi4.exe: that one signature counts as not found (`loader.log`: `TEST: ...` lines), so
+province_limit leaves everything out and logs `NOT ACTIVE` and its warning, as it would on another game
+version. For tests only: the map above 65,535 provinces then fails to load, and the game may write the
+stale fix-up above (hidden again on the next normal run).
+
+**Not done yet:** the naval distance table numbers sea nodes in 16 bits (a limit of 32,767 nodes, not
+provinces), and maps beyond 5 copies of the planets test (68,410 provinces) are not tested. Province ids
+in definition.csv must still be the row numbers (as vanilla requires).
