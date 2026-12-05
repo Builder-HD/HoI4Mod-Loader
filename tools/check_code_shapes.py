@@ -1109,6 +1109,17 @@ def check_province_limit(img, codes, text_va, text):
                 bad.append('%s: a jump needs 5 bytes' % name)
     results.append(('province_limit border changes (%d, %d jumps)' % (len(rows), jumps),
                     not bad and len(rows) == 94 and jumps == 2, '; '.join(bad) or 'all found'))
+    # The scratch buffer (NOTES.md V9): its size's imm32 is the game's 4 MiB; the buildings loader's call
+    # leads to the allocator, whose cap compare reads the size variable the startup writes.
+    size_at = unique(sigs['kSigScratchBufferSize'])
+    results.append(('kSigScratchBufferSize (imm32 at +1 = 4 MiB)',
+                    bool(size_at and i32(img, size_at + 1) == 0x400000), hex(size_at) if size_at else 'missing'))
+    call = unique(sigs['kSigBuildingsScratchAlloc'])
+    alloc = rel32(img, call + k['kSigBuildingsScratchAllocCall']) if call else None
+    ok = bool(alloc and img.match_at(alloc, codes['kCodeScratchAlloc']))
+    cap = alloc + k['kCodeScratchAllocCap'] + 6 + i32(img, alloc + k['kCodeScratchAllocCap'] + 2) if ok else None
+    results.append(('kSigBuildingsScratchAlloc / kCodeScratchAlloc (allocator via the call, its cap)', ok,
+                    '%s, cap %s' % (hex(alloc), hex(cap)) if ok else 'missing'))
     return results
 
 

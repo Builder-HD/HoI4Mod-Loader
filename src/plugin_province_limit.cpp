@@ -13,12 +13,14 @@
 //    changes, tools/province_limit_borders.txt): above 65,535 areas the 16-bit labels wrapped and the
 //    flood fill overran (a crash), above 65,535 records the later records drew as the earlier ones, and a
 //    province id above 65,535 named another province (a crash in the border types of non-neighbours).
-//  - the per-thread scratch buffer (4 MiB; the buildings loader takes 59 bytes a province from it on
-//    vanilla, more than 4 MiB from about 70,000 provinces on) grows by 4 MiB per 32,768 provinces.
+//  - the per-thread scratch buffer (4 MiB) is sized for the buildings loader, which takes (provinces +
+//    states) x building slots bytes from it at once (59 slots on vanilla: more than 4 MiB from about
+//    70,000 provinces on), and the allocator it uses is watched: the log warns past 90% of the buffer.
 // The borders apply on every map (NOTES.md V9: vanilla's counts fit 16 bits, but a map can pass 65,535
-// border records or areas long before 65,535 provinces); the index map and the scratch buffer only above
-// 65,535 provinces (rows or ids), together with the borders. Each part is all of it or nothing: if any
-// of its code is not found exactly as analysed, it is not patched and the log says why. Runtime only: hoi4.exe on disk is never touched.
+// border records or areas long before 65,535 provinces), the scratch buffer when the buildings need more
+// than 4 MiB, the index map only above 65,535 provinces (rows or ids), together with the other two. Each
+// part is all of it or nothing: if any of its code is not found exactly as analysed, it is not patched
+// and the log says why. Runtime only: hoi4.exe on disk is never touched.
 #include <windows.h>
 
 #include <cstdint>
@@ -411,10 +413,58 @@ uint64_t BuildDetour(uint8_t* obj, uint8_t* bitmap, char addUnknown) {
 
 // --- The scratch buffer ------------------------------------------------------------------------
 
+// Entries of the top-level `buildings` and `spawn_points` blocks of common/buildings, as the game reads
+// the folder (mods included). The buildings loader's bytes per province are the game's building slot
+// count ([building database + 0x4c] + 1: 59 on vanilla 1.20.1, which has 56 buildings and 7 spawn
+// points), so this count (63 on vanilla) is an upper estimate of it.
+int CountBuildingTypes(int* files) {
+    ModList::FolderScan scan = ModList::ScanFolder(GameFolder(), UserFolder(), "common/buildings");
+    *files = (int)scan.files.size();
+    int count = 0;
+    for (const ModList::FolderFile& f : scan.files) {
+        std::string t;
+        if (!ModList::ReadWholeFile(f.path, &t)) continue;
+        std::vector<std::string> tok;
+        for (size_t i = 0; i < t.size();) {
+            char c = t[i];
+            if (c == '#') {
+                while (i < t.size() && t[i] != '\n') ++i;
+            } else if (c == '"') {
+                size_t e = t.find('"', i + 1);
+                tok.push_back("\"");
+                i = e == std::string::npos ? t.size() : e + 1;
+            } else if (c == '{' || c == '}' || c == '=') {
+                tok.push_back(std::string(1, c));
+                ++i;
+            } else if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                ++i;
+            } else {
+                size_t b = i;
+                while (i < t.size() && t[i] && !strchr(" \t\r\n{}=#\"", t[i])) ++i;
+                if (i == b) ++i;  // a NUL byte
+                else tok.push_back(t.substr(b, i - b));
+            }
+        }
+        int depth = 0;
+        std::string top;
+        for (size_t k = 0; k < tok.size(); ++k) {
+            if (tok[k] == "{") {
+                bool keyed = k >= 2 && tok[k - 1] == "=";
+                if (depth == 0) top = keyed ? tok[k - 2] : "";
+                if (depth == 1 && keyed && (top == "buildings" || top == "spawn_points")) ++count;
+                ++depth;
+            } else if (tok[k] == "}" && depth > 0) {
+                --depth;
+            }
+        }
+    }
+    return count;
+}
+
 const uint32_t kScratchGame = 0x400000;  // the game's 4 MiB per thread
 
 struct ScratchPlan {
-    long long provinces = 0;
+    long long provinces = 0, states = 0, types = 0, need = 0;
     uint32_t size = kScratchGame;  // what the loader sets (the game's when that is enough)
     bool needed = false;           // more than the game's 4 MiB
     bool found = false;            // the size's immediate, as analysed
@@ -422,13 +472,21 @@ struct ScratchPlan {
 };
 
 // The buildings loader takes (states + provinces) x building slots bytes from the scratch buffer at
-// once (59 slots on vanilla): 4 MiB more per 32,768 provinces above 65,536.
+// once; the buffer is sized for that plus a quarter and 1 MiB for the other users of the same buffer
+// (rounded up to whole MiB), never below the game's 4 MiB.
 ScratchPlan PlanScratch(long long provinces) {
     ScratchPlan s;
     s.provinces = provinces;
-    if (provinces > 0x10000) {
+    int buildingFiles = 0;
+    s.types = CountBuildingTypes(&buildingFiles);
+    s.states = (long long)ModList::ScanFolder(GameFolder(), UserFolder(), "history/states").files.size();
+    s.need = (s.provinces + s.states) * s.types;
+    long long want = s.need + s.need / 4 + (1 << 20);
+    want = (want + 0xFFFFF) & ~0xFFFFFll;
+    if (want > 0x40000000) want = 0x40000000;  // the game keeps the size in an int; 1 GiB per thread at most
+    if (want > kScratchGame) {
         s.needed = true;
-        s.size = (uint32_t)(kScratchGame * ((provinces + 0x7FFF) / 0x8000));
+        s.size = (uint32_t)want;
     }
     uint8_t* at = SigFindUnique("scratch_buffer_size", kSigScratchBufferSize);
     uint32_t old = 0;
@@ -440,6 +498,51 @@ ScratchPlan PlanScratch(long long provinces) {
         memcpy(s.patch.bytes, &s.size, 4);
     }
     return s;
+}
+
+// The watch on the scratch allocator the buildings loader uses (FUN_140690e70 on 1.20.1; release builds
+// do not check the buffer's end): a warning when an allocation takes the thread's buffer past 90% of its
+// size, an error when past the end. Each is logged once.
+using ScratchAllocFn = void* (*)(void** scope, void* out, int bytes);
+ScratchAllocFn g_origScratchAlloc = nullptr;
+const int* g_scratchCap = nullptr;
+volatile LONG g_scratchLogged = 0;  // 1: the warning, 2: the error
+
+void* ScratchAllocDetour(void** scope, void* out, int bytes) {
+    const uint8_t* arena = (const uint8_t*)*scope;
+    long long used = arena ? *(const int*)(arena + 8) : 0;
+    long long after = used + ((bytes + 7) & ~7);
+    long long cap = *g_scratchCap;
+    if (arena && cap > 0 && after * 10 > cap * 9) {
+        LONG level = after > cap ? 2 : 1;
+        LONG was = g_scratchLogged;
+        while (was < level) {
+            LONG seen = InterlockedCompareExchange(&g_scratchLogged, level, was);
+            if (seen == was) {
+                if (level == 2)
+                    Log("province_limit: ERROR: a scratch allocation of %d bytes takes the thread's scratch buffer to %lld "
+                        "of %lld bytes, past its end: the game writes past the buffer and will likely crash. More "
+                        "building slots than common/buildings shows? Please report this with loader.log",
+                        bytes, after, cap);
+                else
+                    Log("province_limit: WARNING: a scratch allocation of %d bytes takes the thread's scratch buffer to "
+                        "%lld of %lld bytes (over 90%%)",
+                        bytes, after, cap);
+                break;
+            }
+            was = seen;
+        }
+    }
+    return g_origScratchAlloc(scope, out, bytes);
+}
+
+// The scratch allocator, through the buildings loader's call, and its size variable; null if not as analysed.
+uint8_t* FindScratchAlloc() {
+    uint8_t* call = SigFindUnique("buildings_scratch_alloc", kSigBuildingsScratchAlloc);
+    uint8_t* alloc = call ? SigFollowRel32(call + kSigBuildingsScratchAllocCall) : nullptr;
+    if (alloc && !SigMatchAt(alloc, kCodeScratchAlloc)) alloc = nullptr;
+    if (alloc) g_scratchCap = (const int*)SigRipTarget(alloc + kCodeScratchAllocCap, 2, 6);
+    return g_scratchCap ? alloc : nullptr;
 }
 
 // --- Writing -----------------------------------------------------------------------------------
@@ -494,14 +597,21 @@ void LogBorders(size_t changes) {
 }
 
 void LogScratch(const ScratchPlan& s) {
-    if (s.needed) Log("province_limit: the scratch buffer is %u MiB per thread instead of %u", s.size >> 20, kScratchGame >> 20);
+    if (s.needed)
+        Log("province_limit: the scratch buffer is %u MiB per thread instead of %u: the buildings loader needs about "
+            "(%lld provinces + %lld states) x %lld building types = %lld bytes",
+            s.size >> 20, kScratchGame >> 20, s.provinces, s.states, s.types, s.need);
+    else
+        Log("province_limit: the scratch buffer stays %u MiB per thread: the buildings loader needs about (%lld provinces "
+            "+ %lld states) x %lld building types = %lld bytes",
+            kScratchGame >> 20, s.provinces, s.states, s.types, s.need);
 }
 
 }  // namespace
 
 // Any map: the borders (32-bit labels, records and their province ids; vanilla's counts fit 16 bits,
-// but a map with more than 65,535 border records or areas needs them). Above 65,535 provinces also the
-// 32-bit index map and the scratch buffer, which need the borders.
+// but a map with more than 65,535 border records or areas needs them) and, if the buildings need more
+// than 4 MiB, the scratch buffer. Above 65,535 provinces also the 32-bit index map, which needs both.
 bool ProvinceLimitInit() {
     std::wstring rel = L"map\\" + ModList::DefaultMapFile(GameFolder(), UserFolder(), "definitions", L"definition.csv");
     std::wstring path = ModList::WinningFile(GameFolder(), UserFolder(), rel);
@@ -527,6 +637,10 @@ bool ProvinceLimitInit() {
     bool scratchOk = !scratch.needed || scratch.found;
     if (scratch.needed && scratch.found) patches.push_back(scratch.patch);
     std::vector<Hook> hooks;
+    if (uint8_t* alloc = FindScratchAlloc())
+        hooks.push_back({alloc, (void*)&ScratchAllocDetour, (void**)&g_origScratchAlloc, "scratch_alloc"});
+    else
+        Log("province_limit: the scratch allocator is not as analysed; the scratch buffer is not watched");
 
     if (!big) {
         if (haveCsv)
@@ -536,6 +650,10 @@ bool ProvinceLimitInit() {
             Log("province_limit: %d of %d border changes not found as analysed%s; the borders stay 16-bit (a map with more "
                 "than 65,535 border records or areas draws or loads wrong)",
                 borderMissing, kExpectedBorderSites, borderMissing ? "" : " (or their code not placed)");
+        if (!scratchOk)
+            Log("province_limit: ERROR: the scratch buffer size is not as analysed; it stays 4 MiB and the buildings "
+                "(%lld bytes) will overrun it",
+                scratch.need);
         if (patches.empty() && hooks.empty()) return false;
         if (!ApplyAll(&patches, hooks)) {
             if (cave) VirtualFree(cave, 0, MEM_RELEASE);
