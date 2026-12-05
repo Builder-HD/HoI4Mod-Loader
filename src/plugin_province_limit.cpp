@@ -8,6 +8,10 @@
 //    position in definition.csv where the 16-bit id the game stored agrees with it);
 //  - every read of the index map (92 instructions in 47 functions, one signature each) loads a
 //    dword at index * 4 instead of a word at index * 2.
+//  - the border builder and renderer (NOTES.md V7.2 / V8) keep area labels, the lattice's chain slots
+//    and border record numbers in 32 bits instead of 16 (56 changes, tools/province_limit_borders.txt):
+//    above 65,535 areas the 16-bit labels wrapped and the flood fill overran (a crash), above 65,535
+//    records the borders of the later records were drawn as those of the earlier ones.
 // All of it or nothing: if any of the code is not found exactly as analysed, nothing is patched and
 // the log says why. A map within 65,536 provinces (rows and ids) leaves the code alone. Runtime only:
 // hoi4.exe on disk is never touched.
@@ -79,7 +83,7 @@ const int kExpectedSites = 92;
 struct Patch {
     uint8_t* at;
     uint8_t len;
-    uint8_t bytes[8];
+    uint8_t bytes[16];
     DWORD oldProtect;
 };
 
@@ -155,6 +159,161 @@ bool PatchSite(const Site& s, uint8_t* match, std::vector<Patch>* out, std::stri
         q.bytes[0] = 0x85, q.bytes[1] = t[2], q.bytes[2] = 0x90;
         out->push_back(q);
     }
+    return true;
+}
+
+// --- The borders ------------------------------------------------------------------------------
+
+// A change of known bytes: the pattern's match + offset, `len` bytes replaced by `bytes` (hex), or by a
+// jump to the loader's code when `bytes` is empty.
+struct Rewrite {
+    const char* name;
+    const char* pattern;
+    uint8_t offset;
+    uint8_t len;
+    const char* bytes;
+};
+
+#include "province_limit_borders.inc"
+
+const int kExpectedBorderSites = 56;
+
+bool ParseHex(const char* s, uint8_t* out, size_t cap, size_t* n) {
+    *n = 0;
+    while (*s) {
+        if (*s == ' ') { ++s; continue; }
+        unsigned v;
+        if (*n >= cap || sscanf_s(s, "%2x", &v) != 1) return false;
+        out[(*n)++] = (uint8_t)v;
+        s += 2;
+    }
+    return true;
+}
+
+// Memory for the loader's code within a rel32 jump of `target` (the game's .text), or null.
+uint8_t* AllocNear(uint8_t* target, size_t size) {
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    const uintptr_t gran = si.dwAllocationGranularity, reach = 0x7FF00000;
+    const uintptr_t at = (uintptr_t)target & ~(gran - 1);
+    const uintptr_t lo = at > reach ? at - reach : gran, hi = at + reach;
+    for (int dir = -1; dir <= 1; dir += 2) {
+        for (uintptr_t a = dir < 0 ? at - gran : at + gran; a > lo && a < hi; a += dir * (intptr_t)gran) {
+            MEMORY_BASIC_INFORMATION mbi;
+            if (!VirtualQuery((void*)a, &mbi, sizeof mbi)) break;
+            if (mbi.State != MEM_FREE) continue;
+            if (void* p = VirtualAlloc((void*)a, size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE)) return (uint8_t*)p;
+        }
+    }
+    return nullptr;
+}
+
+bool Rel32(const uint8_t* from, const uint8_t* to, int32_t* out) {
+    long long d = (long long)(to - from);
+    if (d < INT32_MIN || d > INT32_MAX) return false;
+    *out = (int32_t)d;
+    return true;
+}
+
+// The draw lists' entries (8 bytes: uint16 record, type byte, pass mask byte, float width) keep the
+// record's bits 16-20 in bits 3-7 of the mask byte (the passes use bits 0-2: 1, 2 or 4).
+// Writer, at `mov [rsp+0x53],cl; movss [rsp+0x54],xmm0` (10 bytes), the full record at [rsp+0x64]:
+const uint8_t kCaveDrawWrite[] = {
+    0x8B, 0x44, 0x24, 0x64,              // mov eax, [rsp+0x64]
+    0xC1, 0xE8, 0x10,                    // shr eax, 16
+    0xC1, 0xE0, 0x03,                    // shl eax, 3
+    0x0A, 0xC8,                          // or cl, al
+    0x88, 0x4C, 0x24, 0x53,              // mov [rsp+0x53], cl
+    0xF3, 0x0F, 0x11, 0x44, 0x24, 0x54,  // movss [rsp+0x54], xmm0
+};
+// Reader, at `movzx r15d, word [rax+rbx*8]` (5 bytes):
+const uint8_t kCaveDrawRead[] = {
+    0x44, 0x0F, 0xB6, 0x7C, 0xD8, 0x03,  // movzx r15d, byte [rax+rbx*8+3]
+    0x41, 0xC1, 0xEF, 0x03,              // shr r15d, 3
+    0x41, 0xC1, 0xE7, 0x10,              // shl r15d, 16
+    0x66, 0x44, 0x8B, 0x3C, 0xD8,        // mov r15w, word [rax+rbx*8]
+};
+const char kCaveDrawWriteSite[] = "border_record_141313a74";
+const char kCaveDrawReadSite[] = "border_record_14130cb63";
+
+// Finds every border change into `out` (nothing written yet); the caves' code is written to `cave`
+// (allocated here, freed by the caller if the patch is abandoned).
+bool BorderPatches(std::vector<Patch>* out, uint8_t** cave, int* missing) {
+    *cave = nullptr;
+    int sites = (int)(sizeof kBorderSites / sizeof kBorderSites[0]);
+    if (sites != kExpectedBorderSites) {
+        Log("province_limit: the border table has %d entries, expected %d", sites, kExpectedBorderSites);
+        ++*missing;
+        return false;
+    }
+    struct Jump { uint8_t* at; uint8_t len; const uint8_t* code; size_t codeLen; };
+    std::vector<Jump> jumps;
+    for (const Rewrite& r : kBorderSites) {
+        uint8_t* m = SigFindUnique(r.name, r.pattern);
+        if (!m) {
+            ++*missing;
+            continue;
+        }
+        Patch p{};
+        p.at = m + r.offset;
+        p.len = r.len;
+        size_t n = 0;
+        if (!*r.bytes) {
+            bool write = strcmp(r.name, kCaveDrawWriteSite) == 0, read = strcmp(r.name, kCaveDrawReadSite) == 0;
+            if ((!write && !read) || r.len < 5 || r.len > sizeof p.bytes) {
+                Log("province_limit: %s: no code for this jump", r.name);
+                ++*missing;
+                continue;
+            }
+            jumps.push_back({p.at, r.len, write ? kCaveDrawWrite : kCaveDrawRead,
+                             write ? sizeof kCaveDrawWrite : sizeof kCaveDrawRead});
+            continue;
+        }
+        if (!ParseHex(r.bytes, p.bytes, sizeof p.bytes, &n) || n != r.len) {
+            Log("province_limit: %s: bad bytes in the table", r.name);
+            ++*missing;
+            continue;
+        }
+        out->push_back(p);
+    }
+    if (*missing) return false;
+    if (jumps.size() != 2) {
+        Log("province_limit: %zu of the 2 draw list jumps in the border table", jumps.size());
+        ++*missing;
+        return false;
+    }
+    uint8_t* mem = AllocNear(jumps[0].at, 4096);
+    if (!mem) {
+        Log("province_limit: no memory for the border code within reach of the game's code (error %lu)", GetLastError());
+        return false;
+    }
+    uint8_t* w = mem;
+    for (const Jump& j : jumps) {
+        int32_t there, back;
+        uint8_t* code = w;
+        memcpy(w, j.code, j.codeLen);
+        w += j.codeLen;
+        if (!Rel32(j.at + 5, code, &there) || !Rel32(w + 5, j.at + j.len, &back)) {
+            VirtualFree(mem, 0, MEM_RELEASE);
+            Log("province_limit: the border code is out of a jump's reach");
+            return false;
+        }
+        *w++ = 0xE9;
+        memcpy(w, &back, 4);
+        w += 4;
+        w = (uint8_t*)(((uintptr_t)w + 15) & ~(uintptr_t)15);
+        Patch p{};
+        p.at = j.at;
+        p.len = j.len;
+        p.bytes[0] = 0xE9;
+        memcpy(p.bytes + 1, &there, 4);
+        for (size_t i = 5; i < j.len; ++i) p.bytes[i] = 0x90;
+        out->push_back(p);
+    }
+    DWORD old;
+    VirtualProtect(mem, 4096, PAGE_EXECUTE_READ, &old);
+    FlushInstructionCache(GetCurrentProcess(), mem, 4096);
+    *cave = mem;
     return true;
 }
 
@@ -276,7 +435,11 @@ bool ProvinceLimitInit() {
     uint8_t* add = call ? SigFollowRel32(call + kCodeProvinceDefinitionAddCallOffset) : nullptr;
     if (add && !SigMatchAt(add, kCodeProvinceDefinitionAdd)) add = nullptr;
     std::vector<Patch> patches;
-    int missing = 0;
+    int missing = 0, borderMissing = 0;
+    uint8_t* cave = nullptr;
+    // The borders first: their patterns overlap some index map reads' (all are matched before any write).
+    bool borders = BorderPatches(&patches, &cave, &borderMissing);
+    size_t borderChanges = patches.size();
     for (const Site& s : kSites) {
         uint8_t* m = SigFindUnique(s.name, s.pattern);
         std::string why;
@@ -287,10 +450,12 @@ bool ProvinceLimitInit() {
             ++missing;
         }
     }
-    if (!build || !add || missing) {
-        Log("province_limit: %d of %d index map reads%s%s not found as analysed; nothing patched, provinces above "
-            "65,535 will be wrong",
-            missing, sites, build ? "" : ", the builder", add ? "" : ", the definition append");
+    if (!build || !add || missing || !borders) {
+        if (cave) VirtualFree(cave, 0, MEM_RELEASE);
+        Log("province_limit: %d of %d index map reads%s%s, %d of %d border changes not found as analysed%s; nothing "
+            "patched, provinces above 65,535 will be wrong",
+            missing, sites, build ? "" : ", the builder", add ? "" : ", the definition append", borderMissing,
+            kExpectedBorderSites, borders || borderMissing ? "" : " (or their code not placed)");
         return false;
     }
     g_addDefinition = (AddDefinitionFn)add;
@@ -305,12 +470,14 @@ bool ProvinceLimitInit() {
         for (size_t i = made; i-- > 0;) VirtualProtect(patches[i].at, patches[i].len, patches[i].oldProtect, &dummy);
         Log("province_limit: cannot make %s writable (error %lu); nothing patched", SigDescribe(patches[made].at).c_str(),
             err);
+        VirtualFree(cave, 0, MEM_RELEASE);
         return false;
     }
     if (!HookQueue(build, (void*)&BuildDetour, (void**)&g_origBuild, "province_index_build")) {
         DWORD dummy;
         for (size_t i = patches.size(); i-- > 0;) VirtualProtect(patches[i].at, patches[i].len, patches[i].oldProtect, &dummy);
         Log("province_limit: cannot hook the index map builder; nothing patched");
+        VirtualFree(cave, 0, MEM_RELEASE);
         return false;
     }
     for (Patch& p : patches) memcpy(p.at, p.bytes, p.len);
@@ -321,6 +488,9 @@ bool ProvinceLimitInit() {
     }
     Log("province_limit: %d index map reads patched (%zu code changes) and the builder replaced: province ids are 32-bit; "
         "the index map takes 4 bytes per map pixel instead of 2",
-        sites, patches.size());
+        sites, patches.size() - borderChanges);
+    Log("province_limit: borders: %zu code changes: area labels, chain slots and border record numbers are 32-bit "
+        "(up to 2,097,151 border records; the record's province ids are still 16-bit)",
+        borderChanges);
     return true;
 }

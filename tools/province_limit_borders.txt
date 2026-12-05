@@ -1,0 +1,75 @@
+# province_limit, the borders, step 1 (NOTES.md V8): 32-bit area labels, chain slots and record numbers.
+# Input of tools/code_sites.py; addresses 1.20.1. The builder is FUN_141bb61b0, the renderer FUN_141312930
+# and FUN_14130c900.
+
+prefix BorderLabel border_label
+# The label buffer (uint16 vector at rbp+0x148, data kept at rbp-0x38): reserve and clear 4 bytes a pixel.
+141bb6292 43 8d 14 24 90 90           # mov r8d,eax; mov edx,r12d -> lea edx,[r12+r12] (2n uint16; growth flag left as is, either way >= 2n)
+141bb62bb 48 8d 3c 81                 # lea rdi,[rcx+rax*2] -> *4 (the clear's start)
+141bb62c3 44 6b c2 04 90 90           # movsxd r8,edx; add r8,r8 -> imul r8d,edx,4 (the clear's size)
+# The flood fill: the label counter r15 and the label reads and writes.
+141bb62f4 45 8b fd 90                 # movzx r15d,r13w -> mov r15d,r13d
+141bb637a 41 83 3c ba 00 90           # cmp word [r10+rdi*2],0
+141bb63e9 41 ff c7 90                 # inc r15w -> inc r15d
+141bb63f0 45 89 3c ba 90              # mov word [r10+rdi*2],r15w
+141bb642f 42 83 3c 98 00 90           # cmp word [rax+r11*2],0
+141bb6491 47 89 3c 9e 90              # mov word [r14+r11*2],r15w
+141bb64c3 43 83 3c 9e 00 90           # cmp word [r14+r11*2],0
+141bb651e 47 89 3c 9e 90              # mov word [r14+r11*2],r15w
+141bb653a 43 83 7c 96 fc 00 90        # cmp word [r14+r10*2-2],0
+141bb659b 47 89 7c 96 fc 90           # mov word [r14+r10*2-2],r15w
+141bb65b4 43 83 7c 9e 04 00 90        # cmp word [r14+r11*2+2],0
+141bb6617 47 89 7c 9e 04 90           # mov word [r14+r11*2+2],r15w
+# The neighbour pass.
+141bb68f7 45 8b 04 bc 90              # movzx r8d,word [r12+rdi*2]
+141bb690b 45 39 04 84 90              # cmp word [r12+rax*2],r8w
+141bb6923 45 39 04 8c 90              # cmp word [r12+rcx*2],r8w
+141bb693d 45 39 44 8c fc 90           # cmp word [r12+rcx*2-2],r8w
+141bb6957 45 39 44 8c 04 90           # cmp word [r12+rcx*2+2],r8w
+# The per-label byte array, (last label + 1) bytes.
+141bb69c0 41 ff c7 90                 # inc r15w -> inc r15d
+141bb69c4 41 8b cf 90                 # movzx ecx,r15w -> mov ecx,r15d
+# The chain walk: a pixel's label kept at [rsp+0x3a] (0x3c..0x3f unused there), compared with neighbours.
+141bb6dea 45 8b 1c 8a 90              # movzx r11d,word [r10+rcx*2]
+141bb6def 44 89 5c 24 3a 90           # mov word [rsp+0x3a],r11w
+141bb6f4c 8b 54 24 3a 90              # movzx edx,word [rsp+0x3a]
+141bb6f51 41 3b 14 82 90              # cmp dx,word [r10+rax*2]
+141bb6fb9 8b 44 24 3a 90              # movzx eax,word [rsp+0x3a]
+141bb6fbe 41 3b 04 8a 90              # cmp ax,word [r10+rcx*2] (then jc: unsigned either way)
+141bb75e4 41 8b 0c 87 90              # movzx ecx,word [r15+rax*2]
+141bb75e9 43 39 0c 8f 90              # cmp word [r15+r9*2],cx
+
+prefix BorderSlot border_slot
+# The lattice slots (4 per lattice point at rbp-0x78, chain numbers; 0 = empty) and their counter shadow
+# [rsp+0x7c] (the same slot also holds dwords elsewhere in the function).
+141bb6d47 ba 04 00 00 00              # mov edx,2 -> 4: element size of the slot array
+141bb6d91 89 74 24 7c 90              # mov word [rsp+0x7c],si
+141bb71f8 89 74 24 7c 90              # mov word [rsp+0x7c],si
+141bb7a82 89 74 24 7c 90              # mov word [rsp+0x7c],si
+141bb76a0 8b 7c 24 7c 90              # movzx edi,word [rsp+0x7c]
+141bb76a5 ff cf 90                    # dec di -> dec edi
+141bb76ac 48 8d 0c 81                 # lea rcx,[rcx+rax*2] -> *4
+141bb76b0 8b 01 90                    # movzx eax,word [rcx]
+141bb76b3 3b c7 90                    # cmp ax,di
+141bb76b8 85 c0 90                    # test ax,ax
+141bb76c0 48 83 c1 04                 # add rcx,2 -> 4
+141bb76cc 89 39 90                    # mov word [rcx],di
+141bb7aa3 48 8d 0c 87                 # lea rcx,[rdi+rax*2] -> *4
+141bb7aa7 8b 01 90                    # movzx eax,word [rcx]
+141bb7ab1 48 83 c1 04                 # add rcx,2 -> 4
+141bb7acd 44 89 21 90                 # mov word [rcx],r12w
+
+prefix BorderRecord border_record
+# Record numbers: the chain's record, the grid cells' record lists (uint16 vectors, grown here), the
+# renderer's read of them and its per-type draw lists (8-byte entries: uint16 record, type byte, pass mask
+# byte (1, 2 or 4), float width; the record's bits 16-20 go to the mask byte's bits 3-7).
+141bb8163 41 8b 7e 0c 90              # movzx edi,word [r14+0xc] (the record count, an int)
+141bb82fa 39 7c 88 fc 90              # cmp word [rax+rcx*2-2],di (the cell's last record)
+141bb833f c1 e2 02                    # add rdx,rdx -> shl edx,2 (the grown list's bytes)
+141bb8342 41 b8 04 00 00 00           # mov r8d,2 -> 4 (its alignment)
+141bb8353 89 3c 88 90                 # mov word [rax+rcx*2],di
+141bb8357 45 6b 44 24 0c 04 90 90     # movsxd r8,[r12+0xc]; add r8,r8 -> imul r8d,[r12+0xc],4 (bytes copied)
+141bb83af 89 3c 88 90                 # mov word [rax+rcx*2],di
+141312e79 46 8b 0c 80 90              # movzx r9d,word [rax+r8*2] (the renderer's cell read)
+141313a74 cave 10                     # mov [rsp+0x53],cl; movss [rsp+0x54],xmm0: the draw entry's mask byte
+14130cb63 cave 5                      # movzx r15d,word [rax+rbx*8]: the draw entry's record
