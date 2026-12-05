@@ -1688,6 +1688,44 @@ SIG(kSigBorderRecord_141bb83af, "66 89 3C 48 41 FF 44 24 0C 48 8B 54 24 50")  //
 SIG(kSigBorderRecord_141312e79, "46 0F B7 0C 40 48 8B 05 ?? ?? ?? ??")  // in FUN_141312930: movzx r9d,word [rax+r8*2] (the renderer's cell read)
 SIG(kSigBorderRecord_141313a74, "88 4C 24 53 F3 0F 11 44 24 54 0F B6 C3")  // in FUN_141312930: mov [rsp+0x53],cl; movss [rsp+0x54],xmm0: the draw entry's mask byte
 SIG(kSigBorderRecord_14130cb63, "44 0F B7 3C D8 4B 8D 3C BF 48 8B B5 B8 49 00 00")  // in FUN_14130c900: movzx r15d,word [rax+rbx*8]: the draw entry's record
+SIG(kSigBorderProvince_141bb8134, "66 89 4D 38 66 89 55 3A 44 89 45 40")  // in FUN_141bb61b0: mov word [rbp+0x38],cx -> dword: province A at +0
+SIG(kSigBorderProvince_141bb8138, "66 89 55 3A 44 89 45 40 41 0F B7 4F 04")  // in FUN_141bb61b0: mov word [rbp+0x3a],dx -> dword: province B at +4
+SIG(kSigBorderProvince_141bb8148, "66 89 4D 3C C7 45 44 00 00 00 00 41 0F B6 47 0D")  // in FUN_141bb61b0: vertices x2: +4 -> +0xc
+SIG(kSigBorderProvince_141bb814c, "C7 45 44 00 00 00 00 41 0F B6 47 0D")  // in FUN_141bb61b0: mov dword [rbp+0x44],0 -> nop (+0xc holds the counts now)
+SIG(kSigBorderProvince_141bb815f, "66 89 4D 3E 41 0F B7 7E 0C 66 41 89 7F 0E")  // in FUN_141bb61b0: vertices x2 - 2: +6 -> +0xe
+SIG(kSigBorderProvince_14130c240, "0F B7 4C 03 06 66 D1 E9 66 44 3B E9")  // in FUN_14130bf10: movzx ecx,word [rbx+rax+6]
+SIG(kSigBorderProvince_14130cc60, "0F B7 44 BE 06 44 0F B7 44 BE 04 8D 14 40")  // in FUN_14130c900: movzx eax,word [rsi+rdi*4+6]
+SIG(kSigBorderProvince_14130cc65, "44 0F B7 44 BE 04 8D 14 40 49 8B CE")  // in FUN_14130c900: movzx r8d,word [rsi+rdi*4+4]
+SIG(kSigBorderProvince_141312e96, "66 44 39 24 81 74 ?? 66 44 39 64 81 02")  // in FUN_141312930: cmp word [rcx+rax*4],r12w (r12 = 0)
+SIG(kSigBorderProvince_141312e9d, "66 44 39 64 81 02 74 ?? 48 8B 05 ?? ?? ?? ??")  // in FUN_141312930: cmp word [rcx+rax*4+2],r12w
+SIG(kSigBorderProvince_14131350f, "42 0F B7 04 A7 4C 8B 34 C1 4C 89 75 90")  // in FUN_141312930: movzx eax,word [rdi+r12*4]
+SIG(kSigBorderProvince_14131351c, "42 0F B7 44 A7 02 48 8B 34 C1 48 89 75 88")  // in FUN_141312930: movzx eax,word [rdi+r12*4+2]
+SIG(kSigBorderProvince_1413135e2, "46 0F B7 5C A7 02 42 0F B7 34 A7 48 8B 85 90 00 00 00")  // in FUN_141312930: movzx r11d,word [rdi+r12*4+2]
+SIG(kSigBorderProvince_1413135e8, "42 0F B7 34 A7 48 8B 85 90 00 00 00")  // in FUN_141312930: movzx esi,word [rdi+r12*4]
+SIG(kSigBorderProvince_141313847, "43 0F B7 7C A3 02 47 0F B7 1C A3 33 F6")  // in FUN_141312930: movzx edi,word [r11+r12*4+2]
+SIG(kSigBorderProvince_14131384d, "47 0F B7 1C A3 33 F6 44 8B D6 44 8B 65 A0")  // in FUN_141312930: movzx r11d,word [r11+r12*4]
+SIG(kSigBorderProvince_141313360, "0F B7 73 04 4B 63 44 2C 0C 43 8B 4C 2C 08")  // in FUN_141312930: movzx esi,word [rbx+4] (the set's int key)
+SIG(kSigBorderProvince_14131339b, "48 03 D2 41 B8 02 00 00 00 FF 50 08 4C 8B F0 4B 63 4C 2C 0C")  // in FUN_141312930: add rdx,rdx -> shl edx,2 (the grown list's bytes)
+SIG(kSigBorderProvince_14131339e, "41 B8 02 00 00 00 FF 50 08 4C 8B F0 4B 63 4C 2C 0C")  // in FUN_141312930: mov r8d,2 -> 4 (its alignment)
+SIG(kSigBorderProvince_1413133af, "66 89 34 48 4F 63 44 2C 0C 4D 03 C0")  // in FUN_141312930: mov word [rax+rcx*2],si
+SIG(kSigBorderProvince_1413133b3, "4F 63 44 2C 0C 4D 03 C0 4B 8B 14 2C")  // in FUN_141312930: movsxd r8,[r12+r13+0xc]; add r8,r8 -> imul r8d,[r12+r13+0xc],4 (bytes copied)
+SIG(kSigBorderProvince_141313402, "66 89 34 48 43 FF 44 2C 0C 80 3D ?? ?? ?? ?? 00")  // in FUN_141312930: mov word [rax+rcx*2],si
+SIG(kSigBorderProvince_141313930, "66 39 38 74 ?? FF C2 48 FF C1 48 83 C0 02")  // in FUN_141312930: cmp word [rax],di
+SIG(kSigBorderProvince_14131393a, "48 83 C0 02 49 3B C9 7C ?? 8B D6 48 8B C6")  // in FUN_141312930: add rax,2 -> 4
+SIG(kSigBorderProvince_141313960, "66 44 39 19 74 ?? FF C2 48 FF C0 48 83 C1 02")  // in FUN_141312930: cmp word [rcx],r11w
+SIG(kSigBorderProvince_14131396b, "48 83 C1 02 49 3B C1 7C ?? BA FF FF FF FF")  // in FUN_141312930: add rcx,2 -> 4
+SIG(kSigBorderProvince_1413125e5, "43 0F B7 04 81 3B C5 7C ?? 43 0F B7 44 81 02")  // in FUN_1413123e0: movzx eax,word [r9+r8*4]
+SIG(kSigBorderProvince_1413125ee, "43 0F B7 44 81 02 3B C5 7D ?? 43 0F B7 44 81 02")  // in FUN_1413123e0: movzx eax,word [r9+r8*4+2]
+SIG(kSigBorderProvince_1413125f8, "43 0F B7 44 81 02 33 D2 8B CA EB ??")  // in FUN_1413123e0: movzx eax,word [r9+r8*4+2]
+SIG(kSigBorderProvince_141312610, "43 0F B7 44 81 02 3B C5 7D ?? 0F B7 D0")  // in FUN_1413123e0: movzx eax,word [r9+r8*4+2]
+SIG(kSigBorderProvince_14131261a, "0F B7 D0 49 8B 06 48 8B 14 D0 47 0F B6 44 81 12")  // in FUN_1413123e0: movzx edx,ax -> mov edx,eax
+SIG(kSigBorderProvince_14131288e, "43 0F B7 04 07 4B 8D 14 07 3B C5 7C ??")  // in FUN_141312640: movzx eax,word [r15+r8]
+SIG(kSigBorderProvince_14131289b, "0F B7 42 02 3B C5 7D ?? 33 C9 EB ??")  // in FUN_141312640: movzx eax,word [rdx+2]
+SIG(kSigBorderProvince_1413128b2, "44 0F B7 4A 02 33 C0 44 3B CD 7D ??")  // in FUN_141312640: movzx r9d,word [rdx+2]
+SIG(kSigBorderProvince_141a7037b, "42 0F B7 04 2A 66 85 C0 0F 84 ?? ?? ?? ??")  // in FUN_141a70230: movzx eax,word [rdx+r13]
+SIG(kSigBorderProvince_141a70380, "66 85 C0 0F 84 ?? ?? ?? ?? 48 8D 2C 40 4D 8B 34 24 49 63 44 EE 0C 41 8B 4C EE 08 3B C1 0F 85 ?? ?? ?? ??")  // in FUN_141a70230: test ax,ax
+SIG(kSigBorderProvince_141a70440, "42 0F B7 44 2A 02 66 85 C0 0F 84 ?? ?? ?? ??")  // in FUN_141a70230: movzx eax,word [rdx+r13+2]
+SIG(kSigBorderProvince_141a70446, "66 85 C0 0F 84 ?? ?? ?? ?? 48 8D 2C 40 4D 8B 34 24 49 63 44 EE 0C 41 8B 4C EE 08 3B C1 75 ??")  // in FUN_141a70230: test ax,ax
 SIG(kSigProvinceIndexRead_141c0362f, "0F B7 0C 48 3B CD 74 ?? F7 DA 45 85 DB")  // in FUN_141c032c0
 
 // --- Ship domains (ship_domains; engine_ship_domains.cpp, NOTES.md U14) ----------------------------

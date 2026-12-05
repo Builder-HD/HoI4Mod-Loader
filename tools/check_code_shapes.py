@@ -1108,7 +1108,7 @@ def check_province_limit(img, codes, text_va, text):
             if span < 5:
                 bad.append('%s: a jump needs 5 bytes' % name)
     results.append(('province_limit border changes (%d, %d jumps)' % (len(rows), jumps),
-                    not bad and len(rows) == 56 and jumps == 2, '; '.join(bad) or 'all found'))
+                    not bad and len(rows) == 94 and jumps == 2, '; '.join(bad) or 'all found'))
     return results
 
 

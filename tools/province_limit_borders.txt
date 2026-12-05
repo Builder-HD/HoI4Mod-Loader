@@ -1,6 +1,6 @@
-# province_limit, the borders, step 1 (NOTES.md V8): 32-bit area labels, chain slots and record numbers.
-# Input of tools/code_sites.py; addresses 1.20.1. The builder is FUN_141bb61b0, the renderer FUN_141312930
-# and FUN_14130c900.
+# province_limit, the borders (NOTES.md V8): 32-bit area labels, chain slots, record numbers (step 1) and the
+# records' province ids (step 2). Input of tools/code_sites.py; addresses 1.20.1. The builder is FUN_141bb61b0, the
+# renderer FUN_141312930, FUN_1413123e0, FUN_141312640, FUN_14130bf10 and FUN_14130c900, FUN_141a70230 (province -> records).
 
 prefix BorderLabel border_label
 # The label buffer (uint16 vector at rbp+0x148, data kept at rbp-0x38): reserve and clear 4 bytes a pixel.
@@ -73,3 +73,51 @@ prefix BorderRecord border_record
 141312e79 46 8b 0c 80 90              # movzx r9d,word [rax+r8*2] (the renderer's cell read)
 141313a74 cave 10                     # mov [rsp+0x53],cl; movss [rsp+0x54],xmm0: the draw entry's mask byte
 14130cb63 cave 5                      # movzx r15d,word [rax+rbx*8]: the draw entry's record
+
+prefix BorderProvince border_province
+# The record (0x14 bytes) re-laid out: provinces as ints at +0 / +4 (were uint16 at +0 / +2), the vertex
+# counts x2 at +0xc / +0xe (were +4 / +6; +0xc was an int always 0, read by no one). The builder's record,
+# built at rbp+0x38 from the edge tree's int province ids:
+141bb8134 89 4d 38 90                 # mov word [rbp+0x38],cx -> dword: province A at +0
+141bb8138 89 55 3c 90                 # mov word [rbp+0x3a],dx -> dword: province B at +4
+141bb8148 66 89 4d 44                 # vertices x2: +4 -> +0xc
+141bb814c 0f 1f 80 00 00 00 00        # mov dword [rbp+0x44],0 -> nop (+0xc holds the counts now)
+141bb815f 66 89 4d 46                 # vertices x2 - 2: +6 -> +0xe
+# The vertex counts' readers:
+14130c240 0f b7 4c 03 0e              # movzx ecx,word [rbx+rax+6]
+14130cc60 0f b7 44 be 0e              # movzx eax,word [rsi+rdi*4+6]
+14130cc65 44 0f b7 44 be 0c           # movzx r8d,word [rsi+rdi*4+4]
+# The renderer's record pass (FUN_141312930): province 0 = none, the province pointers, the colour key.
+141312e96 44 39 24 81 90              # cmp word [rcx+rax*4],r12w (r12 = 0)
+141312e9d 44 39 64 81 04 90           # cmp word [rcx+rax*4+2],r12w
+14131350f 42 8b 04 a7 90              # movzx eax,word [rdi+r12*4]
+14131351c 42 8b 44 a7 04 90           # movzx eax,word [rdi+r12*4+2]
+1413135e2 46 8b 5c a7 04 90           # movzx r11d,word [rdi+r12*4+2]
+1413135e8 42 8b 34 a7 90              # movzx esi,word [rdi+r12*4]
+141313847 43 8b 7c a3 04 90           # movzx edi,word [r11+r12*4+2]
+14131384d 47 8b 1c a3 90              # movzx r11d,word [r11+r12*4]
+# Its per-group province lists (uint16 vectors filled from the groups' int sets, slots {byte, int}):
+141313360 8b 73 04 90                 # movzx esi,word [rbx+4] (the set's int key)
+14131339b c1 e2 02                    # add rdx,rdx -> shl edx,2 (the grown list's bytes)
+14131339e 41 b8 04 00 00 00           # mov r8d,2 -> 4 (its alignment)
+1413133af 89 34 88 90                 # mov word [rax+rcx*2],si
+1413133b3 47 6b 44 2c 0c 04 90 90     # movsxd r8,[r12+r13+0xc]; add r8,r8 -> imul r8d,[r12+r13+0xc],4 (bytes copied)
+141313402 89 34 88 90                 # mov word [rax+rcx*2],si
+141313930 39 38 90                    # cmp word [rax],di
+14131393a 48 83 c0 04                 # add rax,2 -> 4
+141313960 44 39 19 90                 # cmp word [rcx],r11w
+14131396b 48 83 c1 04                 # add rcx,2 -> 4
+# FUN_1413123e0 and FUN_141312640 (a record's border type from its two provinces):
+1413125e5 43 8b 04 81 90              # movzx eax,word [r9+r8*4]
+1413125ee 43 8b 44 81 04 90           # movzx eax,word [r9+r8*4+2]
+1413125f8 43 8b 44 81 04 90           # movzx eax,word [r9+r8*4+2]
+141312610 43 8b 44 81 04 90           # movzx eax,word [r9+r8*4+2]
+14131261a 8b d0 90                    # movzx edx,ax -> mov edx,eax
+14131288e 43 8b 04 07 90              # movzx eax,word [r15+r8]
+14131289b 8b 42 04 90                 # movzx eax,word [rdx+2]
+1413128b2 44 8b 4a 04 90              # movzx r9d,word [rdx+2]
+# FUN_141a70230: each province's records.
+141a7037b 42 8b 04 2a 90              # movzx eax,word [rdx+r13]
+141a70380 85 c0 90                    # test ax,ax
+141a70440 42 8b 44 2a 04 90           # movzx eax,word [rdx+r13+2]
+141a70446 85 c0 90                    # test ax,ax

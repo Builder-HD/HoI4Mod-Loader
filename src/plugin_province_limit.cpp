@@ -9,9 +9,10 @@
 //  - every read of the index map (92 instructions in 47 functions, one signature each) loads a
 //    dword at index * 4 instead of a word at index * 2.
 //  - the border builder and renderer (NOTES.md V7.2 / V8) keep area labels, the lattice's chain slots
-//    and border record numbers in 32 bits instead of 16 (56 changes, tools/province_limit_borders.txt):
-//    above 65,535 areas the 16-bit labels wrapped and the flood fill overran (a crash), above 65,535
-//    records the borders of the later records were drawn as those of the earlier ones.
+//    and border record numbers in 32 bits instead of 16, and the records' two province ids as ints (94
+//    changes, tools/province_limit_borders.txt): above 65,535 areas the 16-bit labels wrapped and the
+//    flood fill overran (a crash), above 65,535 records the later records drew as the earlier ones, and a
+//    province id above 65,535 named another province (a crash in the border types of non-neighbours).
 //  - the per-thread scratch buffer (4 MiB; the buildings loader takes 59 bytes a province from it on
 //    vanilla, more than 4 MiB from about 70,000 provinces on) grows by 4 MiB per 32,768 provinces.
 // All of it or nothing: if any of the code is not found exactly as analysed, nothing is patched and
@@ -178,7 +179,7 @@ struct Rewrite {
 
 #include "province_limit_borders.inc"
 
-const int kExpectedBorderSites = 56;
+const int kExpectedBorderSites = 94;
 
 bool ParseHex(const char* s, uint8_t* out, size_t cap, size_t* n) {
     *n = 0;
@@ -507,8 +508,8 @@ bool ProvinceLimitInit() {
     Log("province_limit: %d index map reads patched (%zu code changes) and the builder replaced: province ids are 32-bit; "
         "the index map takes 4 bytes per map pixel instead of 2",
         sites, patches.size() - borderChanges - 1);
-    Log("province_limit: borders: %zu code changes: area labels, chain slots and border record numbers are 32-bit "
-        "(up to 2,097,151 border records; the record's province ids are still 16-bit)",
+    Log("province_limit: borders: %zu code changes: area labels, chain slots, border record numbers and the records' "
+        "province ids are 32-bit (up to 2,097,151 border records)",
         borderChanges);
     Log("province_limit: the scratch buffer is %u MiB per thread instead of %u", scratch >> 20, kScratchGame >> 20);
     return true;
