@@ -10655,6 +10655,10 @@ Owner (2026-12-05): note what raising the limit needs, for the branch after the 
     after it), `FuncGrep` (matching instructions of a function), `DumpListing`.
 - Even a project without auto-analysis has every `.pdata` function, so the decompiler scripts work on a
   fresh import in minutes; the full analysis adds names, xrefs and function bodies.
+- The scripts are also in the repo (`tools/decompiler/`, Ghidra scripts). `IndexMapAccess` reports accesses of every size and
+  the object or data pointer passed to a call or stored (`PASS_*` / `STORE_*`). From its output and a
+  `DumpListing` of the whole program, `tools/province_limit_sites.py` writes the signatures and the site
+  table of `province_limit` (V6.6).
 
 ### V6.2: the object at `map+0x830` (the provinces bitmap; 0x78 bytes, built by `0x1415e2750`)
 
@@ -10735,7 +10739,87 @@ pixel-component labels in 16 bits (a counter, not a province id).
 - **A (32-bit index map)**: replace the builder (`0x1415e4180`) with the loader's own (4 bytes a pixel,
   the id = the row position, unknown colours as the game does), and rewrite the 89 reads in place:
   `movzx r32, word [b + i*2 + d]` -> `mov r32, dword [b + i*4 + 2d]` + `nop` (one byte shorter), the 3
-  row walks' `add r, 2` -> `add r, 4` and their start offset, and `0x141bbbca6`'s `test dx, dx`.
+  row walks' loads (V6.6: their doubled offset and step stay) and `0x141bbbca6`'s `test dx, dx`.
 - **B (a high plane)**: the same 89 sites need the full id (every one indexes provinces with it),
   so each needs a detour with its own registers instead of a byte rewrite, plus the builder.
   Nothing is saved: the readers share no helper.
+
+### V6.6: checked before the patch (the four points)
+
+The full analysis changes the count: **92 reads in 47 functions**, not 89 in 50. `IndexMapAccess` finds 89
+(one more than the quick project: `0x14163818a` in `0x141638070`); 3 more go through a pointer to
+`&obj->data` that the function keeps on the stack (`add rax, 0x18`, the only two FIELD lines that are not a
+plain load): `0x140ab2bda` (the bitmap loader's row walk) and `0x141bb6e42`, `0x141bb6fb5` (the border
+builder). Function counts differ from V6.3 because the quick project splits some functions at `.pdata`
+chunks.
+
+1. **Where the `* 2` comes from.** 89 of the 92 take it from their own SIB byte (`[b + i*2 (+-2)]`), with the
+   index made just before by `movsxd`/`cdqe` of `y * w + x` (one by `lea eax, [rsi + rdx]`, a sum, then
+   `cdqe`, at `0x1416ebe6f`); none is doubled earlier. Rewriting the load in place (`mov r32, dword
+   [b + i*4 (+-4)]`) is enough there. The 3 row walks double the offset before the loop and step it by 2:
+
+   | Load | Doubled by | Step |
+   |---|---|---|
+   | `0x140ab2bda` `movzx esi, word [r12 + rax]` | `0x140ab2bc4` `lea r12, [rax + rax]` | `0x140ab2da6` `add r12, 2` |
+   | `0x1416b591d` `movzx eax, word [r10 + rax]` | `0x1416b590d` `add r10, r10` | `0x1416b597c` `add r10, 2` |
+   | `0x1416b5dbd` `movzx eax, word [r11 + rax]` | `0x1416b5dad` `add r11, r11` | `0x1416b5e1b` `add r11, 2` |
+
+   `rax` is the data pointer there, the other register 2 x (pixel index). The doubling and the step stay;
+   only the load changes, to `mov r32, dword [rax + reg*2]` (offset x 2 = pixel x 4). So no instruction
+   before a load needs a patch. What the loads feed: at every site but one the value goes on as a 32-bit
+   index; `0x141bbbca6` tests `dx, dx` right after (patched to `test edx, edx`). Checked by script: the
+   eight instructions after each load until its register is written again use no 16-bit form of it.
+2. **Nothing handles the index map as a block.** Per function, fetches of `obj->data` = reads (89 = 89),
+   and the widened scan (accesses of every size, plus the object or the data pointer passed to a call or
+   stored) reports only 2-byte reads (no wider or narrower access: no SIMD, no byte copies) and never the data pointer passed on or stored; the object is passed only by the map's teardown (`0x140aae840`: destructor, delete), the map loader (`0x140ab2460` -> `0x1415e36e0`) and the map editor below (one more hit, `0x142444ec0`, is another type's `+0x830`: a string destructor). Code that gets the object itself: its constructor (`0x1415e2750`), destructor
+   (`0x1415e28a0`, frees), `0x1415e36e0` (sets the size to 0 before the build), the builder, and the map
+   editor (`0x141be73b0` passes it to `0x140adc630`, `0x141be67f0`, `0x1415e5600` -> `0x1415e2a10`,
+   `0x1415e5730`), which use only the definitions and the file paths. The `size * 2` copy in
+   `0x141bb61b0` looks like it (data `+0x18`, capacity `+0x20`, size `+0x24`, allocator `+0x28`) but is a
+   0x30-byte grid cell's own list. No `memcpy`/`memset` of `2 * w * h` outside the builder.
+3. **All or nothing.** The plugin carries the 92 sites (`src/province_limit_sites.inc`, one SIG each in
+   `signatures.h`, made by `tools/province_limit_sites.py`); every one must match exactly once and have
+   the analysed shape, and the builder and the definition append must be found, or nothing is patched and
+   the log names what was missing. `tools/check_code_shapes.py` applies the same rules to an exe copy.
+4. **Memory.** The index map takes 4 bytes a pixel instead of 2: 5 copies (5632 x 14336, 80.7 M pixels)
+   161 -> 323 MB, 6 copies (5632 x 16384) 185 -> 369 MB, vanilla's 5632 x 2048 would be 23 -> 46 MB. The
+   colour table is 64 MB instead of 32 MB, only while the builder runs (allocated and freed by it).
+
+### V6.7: the first test (5 copies), and the borders
+
+`province_limit` on, 5 copies (`make_planets_map.py` now writes 68,409 rows; V1's 68,449 came from an older
+generator): all 92 sites and the builder found, `index map 5632 x 14336 built with 32-bit ids: 68410
+definitions (2874 above 65,535), 0 unknown colour(s)`, game.log `Loaded 68410 provinces.` (no extra
+"unknown" province, no "no continent" error), history executed. Then an access violation at
+`0x141bb658f`, while loading LOAD_GFX_PDXMAP_BORDERS.
+
+`0x141bb61b0` (called from `0x14130fdc0`, the map's graphics load) builds the **border meshes**, and it has
+its own 16-bit limits, independent of the index map:
+
+- **Component labels**: it flood-fills every connected area of one province and labels it with a 16-bit
+  counter (`inc r15w`) in a 16-bit per-pixel buffer, where 0 means "not visited". The planets map has more
+  than 65,535 areas, the counter wraps to 0, the fill takes labelled pixels for new ones and runs off its
+  coordinate stack (the crash). Later passes compare labels as words and size a per-label byte array
+  from `(uint16)(last label + 1)`.
+- **Border records** (`renderer + 0x49b8`, 0x14 bytes each, one per pair of provinces along a border
+  chain): `+0` / `+2` the two provinces **as int16** (truncated from the int keys of the edge tree at
+  `+0x1c` / `+0x20`), `+4` / `+6` vertex counts in 16 bits; the record's index is kept as a word at `+0xe`
+  of the chain, and the grid cells (`renderer + 0x49e8`, 256 x 256 pixels, 0x30 bytes each) list the
+  records they hold as `uint16`. More than 65,536 records wrap.
+- The border renderer reads them that way: `0x141312930` (`ushort` record index from the cells; compares
+  `+0` / `+2` with lists of 16-bit province ids), `0x14130bf10`, `0x1413123e0`.
+- Vertex buffers hold up to 0x10000 vertices each (the caller passes the limit); that one is handled
+  already (a new buffer starts), not a province limit.
+
+So option A as counted in V6.5 covers the index map but not the borders: a map above 65,535 provinces now
+gets past "Failed to load the map" and stops at the border builder. Ways on, not started:
+
+- **Widen the border data**: 32-bit labels in `0x141bb61b0` (label buffer, counter, compares, the count
+  array), 32-bit record indices in the cell lists and at `+0xe`, the province fields of the records, and
+  the renderer functions above. Same method as the index map (per-site signatures, all or nothing), but
+  the records are a fixed 0x14-byte layout with no room for two 32-bit ids, so the record (or a side
+  table of full ids, indexed like the records) has to change too; about 110 word-sized operations in
+  `0x141bb61b0` alone to classify.
+- **Replace the border builder** with the loader's own (it is one function with clear inputs: the index
+  map, the province array, the cell size), producing the same structures; the renderer's 16-bit fields
+  still need the same treatment.
