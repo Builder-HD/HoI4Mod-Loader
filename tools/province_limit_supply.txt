@@ -1,0 +1,205 @@
+# province_limit, supply (NOTES.md V10): the rail/river connection search FUN_141aa2eb0 (its heap entries, the path
+# table), the connection map FUN_141aa1db0 / FUN_141aa22e0, and the connection records and their readers, with
+# 32-bit province ids. Input of tools/code_sites.py; addresses 1.20.1; generated from a widen list (NOTES V10).
+
+prefix SupplyLink supply_link
+# FUN_141aa2eb0, the rail and river connection search from a supply node. Heap entry (0x20) re-laid out:
+# province and parent as ints at +0x10 / +0x14 (were uint16 at +0x10 / +0x12), level +0x18 and flags +0x19
+# as before, river int16 +0x1a (was +0x14), steps uint16 +0x1c (was +0x16). The popped entry is kept at
+# rsp+0x60, a new one built at rbp-0x80. The path table: 8 bytes a province {int rail parent, int river
+# parent} (was 4: two uint16).
+141aa3092 8d 3c f5 07 00 00 00         # LEA EDI,[0x7 + RSI*0x4] the path table's bytes: provinces x 8
+141aa3120 49 c1 e0 03                  # SHL R8,0x2 shl r8,2 -> 3 (the path table's clear)
+141aa34f3 8b 44 24 70 90               # MOVZX EAX,word ptr [RSP + 0x70] the popped province (visited test)
+141aa3526 41 83 7c c5 00 00 90         # CMP word ptr [R13 + RAX*0x4],0x0 (debug assert) rail parent set
+141aa357a 8b 4c 24 70 90               # MOVZX ECX,word ptr [RSP + 0x70] popped province
+141aa357f 8b 44 24 74 90               # MOVZX EAX,word ptr [RSP + 0x72] popped parent
+141aa3584 41 89 44 cd 00 90            # MOV word ptr [R13 + RCX*0x4],AX rail parent of the province
+141aa35a3 41 83 7c c5 04 00 90         # CMP word ptr [R13 + RAX*0x4 + 0x2],0x0 (debug assert) river parent set
+141aa35f7 8b 4c 24 70 90               # MOVZX ECX,word ptr [RSP + 0x70] popped province
+141aa35fc 8b 44 24 74 90               # MOVZX EAX,word ptr [RSP + 0x72] popped parent
+141aa3601 41 89 44 cd 04 90            # MOV word ptr [R13 + RCX*0x4 + 0x2],AX river parent of the province
+141aa3607 8b 44 24 70 90               # MOVZX EAX,word ptr [RSP + 0x70] popped province (visited)
+141aa360f 44 8b 44 24 70 90            # MOVZX R8D,word ptr [RSP + 0x70] popped province (the record's key)
+141aa37a7 41 89 9f 90 00 00 00 90      # MOV word ptr [R15 + 0x90],BX record from (slot +0x90 = record +0x80)
+141aa37af 8b 44 24 70 90               # MOVZX EAX,word ptr [RSP + 0x70] popped province
+141aa37b4 41 89 87 94 00 00 00 90      # MOV word ptr [R15 + 0x92],AX record to: +0x82 -> +0x84
+141aa37cd 41 88 87 9a 00 00 00         # MOV byte ptr [R15 + 0x96],AL record level: +0x86 -> +0x8a
+141aa37ea 41 88 87 9c 00 00 00         # MOV byte ptr [R15 + 0x98],AL record +0x88 -> +0x8c
+141aa37fb 41 88 87 9d 00 00 00         # MOV byte ptr [R15 + 0x99],AL record +0x89 -> +0x8d
+141aa380b 41 88 87 9b 00 00 00         # MOV byte ptr [R15 + 0x97],AL record +0x87 -> +0x8b
+141aa3812 0f b7 44 24 7a               # MOVZX EAX,word ptr [RSP + 0x74] popped river
+141aa3817 66 41 89 87 98 00 00 00      # MOV word ptr [R15 + 0x94],AX record river: +0x84 -> +0x88
+141aa3830 44 8b 64 24 70 90            # MOVZX R12D,word ptr [RSP + 0x70] popped province (path walk start)
+141aa39c2 43 8b 44 e5 04 90            # MOVZX EAX,word ptr [R13 + R12*0x4 + 0x2] river parent (path walk)
+141aa39ca 43 8b 44 e5 00 90            # MOVZX EAX,word ptr [R13 + R12*0x4] rail parent (path walk)
+141aa39d0 44 8b e0 90                  # MOVZX R12D,AX movzx r12d,ax
+141aa3a94 44 8b 44 24 70 90            # MOVZX R8D,word ptr [RSP + 0x70] popped province (node lookup)
+141aa3cc3 8b 4c 24 70 90               # MOVZX ECX,word ptr [RSP + 0x70] popped province (its railways)
+141aa3d53 41 8b c7 90                  # MOVZX EAX,R15W neighbour (visited test)
+141aa3e69 66 89 45 9a                  # MOV word ptr [RBP + -0x6c],AX new entry river = -1
+141aa3e6d 44 89 7d 90 90               # MOV word ptr [RBP + -0x70],R15W new entry province
+141aa3e72 8b 44 24 70 90               # MOVZX EAX,word ptr [RSP + 0x70] popped province
+141aa3e77 89 45 94 90                  # MOV word ptr [RBP + -0x6e],AX new entry parent
+141aa3e95 0f b7 44 24 7c               # MOVZX EAX,word ptr [RSP + 0x76] popped steps
+141aa3e9d 66 89 45 9c                  # MOV word ptr [RBP + -0x6a],AX new entry steps
+141aa404d 8b 4c 24 70 90               # MOVZX ECX,word ptr [RSP + 0x70] popped province (its rivers)
+141aa409c 41 8b c4 90                  # MOVZX EAX,R12W river neighbour (visited test)
+141aa4197 89 45 90 90                  # MOV word ptr [RBP + -0x70],AX new entry province
+141aa419b 8b 44 24 70 90               # MOVZX EAX,word ptr [RSP + 0x70] popped province
+141aa41a0 89 45 94 90                  # MOV word ptr [RBP + -0x6e],AX new entry parent
+141aa41cf 66 44 89 4d 9a               # MOV word ptr [RBP + -0x6c],R9W new entry river
+141aa41e2 0f b7 44 24 7c               # MOVZX EAX,word ptr [RSP + 0x76] popped steps
+141aa41ea 66 89 45 9c                  # MOV word ptr [RBP + -0x6a],AX new entry steps
+141aa4398 66 83 7c 24 7a 00            # CMP word ptr [RSP + 0x74],0x0 (debug assert) popped river
+141aa4403 44 0f bf 4c 24 7a            # MOVSX R9D,word ptr [RSP + 0x74] popped river
+141aa4435 44 89 65 90 90               # MOV word ptr [RBP + -0x70],R12W new entry province
+141aa443a 8b 44 24 70 90               # MOVZX EAX,word ptr [RSP + 0x70] popped province
+141aa443f 89 45 94 90                  # MOV word ptr [RBP + -0x6e],AX new entry parent
+141aa446c 0f b7 44 24 7a               # MOVZX EAX,word ptr [RSP + 0x74] popped river
+141aa4471 66 89 45 9a                  # MOV word ptr [RBP + -0x6c],AX new entry river
+141aa4475 0f b7 44 24 7c               # MOVZX EAX,word ptr [RSP + 0x76] popped steps
+141aa447d 66 89 45 9c                  # MOV word ptr [RBP + -0x6a],AX new entry steps
+# The heap's sift-up, three copies in the search: steps compared first, then the province.
+141aa330c 42 0f b7 44 31 1c            # MOVZX EAX,word ptr [RCX + R14*0x1 + 0x16]
+141aa3312 66 42 39 44 32 1c            # CMP word ptr [RDX + R14*0x1 + 0x16],AX
+141aa331a 42 8b 44 31 10 90            # MOVZX EAX,word ptr [RCX + R14*0x1 + 0x10]
+141aa3320 42 39 44 32 10 90            # CMP word ptr [RDX + R14*0x1 + 0x10],AX
+141aa3fbc 42 0f b7 44 31 1c            # MOVZX EAX,word ptr [RCX + R14*0x1 + 0x16]
+141aa3fc2 66 42 39 44 32 1c            # CMP word ptr [RDX + R14*0x1 + 0x16],AX
+141aa3fca 42 8b 44 31 10 90            # MOVZX EAX,word ptr [RCX + R14*0x1 + 0x10]
+141aa3fd0 42 39 44 32 10 90            # CMP word ptr [RDX + R14*0x1 + 0x10],AX
+141aa430e 42 0f b7 44 31 1c            # MOVZX EAX,word ptr [RCX + R14*0x1 + 0x16]
+141aa4314 66 42 39 44 32 1c            # CMP word ptr [RDX + R14*0x1 + 0x16],AX
+141aa431c 42 8b 44 31 10 90            # MOVZX EAX,word ptr [RCX + R14*0x1 + 0x10]
+141aa4322 42 39 44 32 10 90            # CMP word ptr [RDX + R14*0x1 + 0x10],AX
+# FUN_141aa2460 and FUN_141aa26e0, the heap's sift-down and sift-up.
+141aa24f3 0f b7 41 1c                  # MOVZX EAX,word ptr [RCX + 0x16]
+141aa24f7 66 41 3b 42 1c               # CMP AX,word ptr [R10 + 0x16]
+141aa24fe 41 8b 42 10 90               # MOVZX EAX,word ptr [R10 + 0x10]
+141aa2503 39 41 10 90                  # CMP word ptr [RCX + 0x10],AX
+141aa254c 0f b7 41 1c                  # MOVZX EAX,word ptr [RCX + 0x16]
+141aa2550 66 41 3b 40 1c               # CMP AX,word ptr [R8 + 0x16]
+141aa2557 41 8b 40 10 90               # MOVZX EAX,word ptr [R8 + 0x10]
+141aa255c 39 41 10 90                  # CMP word ptr [RCX + 0x10],AX
+141aa25aa 0f b7 42 1c                  # MOVZX EAX,word ptr [RDX + 0x16]
+141aa25ae 66 41 3b 40 1c               # CMP AX,word ptr [R8 + 0x16]
+141aa25b5 41 8b 40 10 90               # MOVZX EAX,word ptr [R8 + 0x10]
+141aa25ba 39 42 10 90                  # CMP word ptr [RDX + 0x10],AX
+141aa2688 41 0f b7 40 1c               # MOVZX EAX,word ptr [R8 + 0x16]
+141aa268d 66 3b 41 1c                  # CMP AX,word ptr [RCX + 0x16]
+141aa2693 8b 41 10 90                  # MOVZX EAX,word ptr [RCX + 0x10]
+141aa2697 41 39 40 10 90               # CMP word ptr [R8 + 0x10],AX
+141aa2738 0f b7 42 1c                  # MOVZX EAX,word ptr [RDX + 0x16]
+141aa273c 66 41 3b 41 1c               # CMP AX,word ptr [R9 + 0x16]
+141aa2743 41 8b 41 10 90               # MOVZX EAX,word ptr [R9 + 0x10]
+141aa2748 39 42 10 90                  # CMP word ptr [RDX + 0x10],AX
+# FUN_141aa45e0 seeds the search with the node's province; FUN_141aa1c70 (the seed's default entry).
+141aa46a7 89 70 10 90                  # MOV word ptr [RAX + 0x10],SI seed province
+# The connection map (key int at slot +8): FUN_141aa1db0 and FUN_141aa22e0 read the key from the popped entry.
+141aa1df9 41 8b 01 90                  # MOVZX EAX,word ptr [R9]
+141aa2300 41 8b 01 90                  # MOVZX EAX,word ptr [R9]
+141aa1cfe c7 44 01 18 ff 00 ff ff      # MOV dword ptr [RCX + RAX*0x1 + 0x14],0xffff default entry: [+0x18] = level 0xff, flags 0, river -1 (was [+0x14] = river -1, steps 0)
+141aa1d06 89 6c 01 14 90               # MOV byte ptr [RCX + RAX*0x1 + 0x18],0xff default entry: parent 0 at +0x14 (was level 0xff at +0x18; ebp = 0)
+141aa1d7c c7 44 01 18 ff 00 ff ff      # MOV dword ptr [RCX + RAX*0x1 + 0x14],0xffff the same, second path
+141aa1d84 89 6c 01 14 90               # MOV byte ptr [RCX + RAX*0x1 + 0x18],0xff
+141aa234d c7 45 47 ff ff ff 00         # MOV dword ptr [RBP + 0x43],0xffffff new slot's default record: +0x88 river -1, +0x8a level 0xff (was +0x84..)
+141aa2354 66 89 7d 4b                  # MOV word ptr [RBP + 0x47],DI +0x8c / +0x8d = 0 (was +0x88 / +0x89)
+prefix SupplyRecord supply_record
+# The connection records (0x90 bytes, in the connection map and the flow paths' vectors) re-laid out: from and
+# to provinces as ints at +0x80 / +0x84 (were uint16 at +0x80 / +0x82), river int16 +0x88 (was +0x84), the
+# level and flag bytes +0x8a..+0x8d (were +0x86..+0x89). FUN_141aa23c0, FUN_1412a9fb0, FUN_1412aa090 copy one.
+141aa23f2 8b 83 80 00 00 00 90         # MOVZX EAX,word ptr [RBX + 0x80]
+141aa23f9 89 87 80 00 00 00 90         # MOV word ptr [RDI + 0x80],AX
+141aa2400 8b 83 84 00 00 00 90         # MOVZX EAX,word ptr [RBX + 0x82]
+141aa2407 89 87 84 00 00 00 90         # MOV word ptr [RDI + 0x82],AX
+141aa240e 0f b7 83 88 00 00 00         # MOVZX EAX,word ptr [RBX + 0x84]
+141aa2415 66 89 87 88 00 00 00         # MOV word ptr [RDI + 0x84],AX
+141aa241c 0f b6 83 8a 00 00 00         # MOVZX EAX,byte ptr [RBX + 0x86]
+141aa2423 88 87 8a 00 00 00            # MOV byte ptr [RDI + 0x86],AL
+141aa2429 0f b6 83 8b 00 00 00         # MOVZX EAX,byte ptr [RBX + 0x87]
+141aa2430 88 87 8b 00 00 00            # MOV byte ptr [RDI + 0x87],AL
+141aa2436 0f b6 83 8c 00 00 00         # MOVZX EAX,byte ptr [RBX + 0x88]
+141aa243d 88 87 8c 00 00 00            # MOV byte ptr [RDI + 0x88],AL
+141aa2443 0f b6 83 8d 00 00 00         # MOVZX EAX,byte ptr [RBX + 0x89]
+141aa244f 88 87 8d 00 00 00            # MOV byte ptr [RDI + 0x89],AL
+1412aa010 8b 87 80 00 00 00 90         # MOVZX EAX,word ptr [RDI + 0x80]
+1412aa017 89 86 80 00 00 00 90         # MOV word ptr [RSI + 0x80],AX
+1412aa01e 8b 87 84 00 00 00 90         # MOVZX EAX,word ptr [RDI + 0x82]
+1412aa025 89 86 84 00 00 00 90         # MOV word ptr [RSI + 0x82],AX
+1412aa02c 0f b7 87 88 00 00 00         # MOVZX EAX,word ptr [RDI + 0x84]
+1412aa033 66 89 86 88 00 00 00         # MOV word ptr [RSI + 0x84],AX
+1412aa03a 0f b6 87 8a 00 00 00         # MOVZX EAX,byte ptr [RDI + 0x86]
+1412aa041 88 86 8a 00 00 00            # MOV byte ptr [RSI + 0x86],AL
+1412aa047 0f b6 87 8b 00 00 00         # MOVZX EAX,byte ptr [RDI + 0x87]
+1412aa04e 88 86 8b 00 00 00            # MOV byte ptr [RSI + 0x87],AL
+1412aa054 0f b6 87 8c 00 00 00         # MOVZX EAX,byte ptr [RDI + 0x88]
+1412aa05b 88 86 8c 00 00 00            # MOV byte ptr [RSI + 0x88],AL
+1412aa061 0f b6 87 8d 00 00 00         # MOVZX EAX,byte ptr [RDI + 0x89]
+1412aa068 88 86 8d 00 00 00            # MOV byte ptr [RSI + 0x89],AL
+1412aa10e 41 8b 86 80 00 00 00 90      # MOVZX EAX,word ptr [R14 + 0x80]
+1412aa116 89 85 80 00 00 00 90         # MOV word ptr [RBP + 0x80],AX
+1412aa11d 41 8b 86 84 00 00 00 90      # MOVZX EAX,word ptr [R14 + 0x82]
+1412aa125 89 85 84 00 00 00 90         # MOV word ptr [RBP + 0x82],AX
+1412aa12c 41 0f b7 86 88 00 00 00      # MOVZX EAX,word ptr [R14 + 0x84]
+1412aa134 66 89 85 88 00 00 00         # MOV word ptr [RBP + 0x84],AX
+1412aa13b 41 0f b6 86 8a 00 00 00      # MOVZX EAX,byte ptr [R14 + 0x86]
+1412aa143 88 85 8a 00 00 00            # MOV byte ptr [RBP + 0x86],AL
+1412aa149 41 0f b6 86 8b 00 00 00      # MOVZX EAX,byte ptr [R14 + 0x87]
+1412aa151 88 85 8b 00 00 00            # MOV byte ptr [RBP + 0x87],AL
+1412aa157 41 0f b6 86 8c 00 00 00      # MOVZX EAX,byte ptr [R14 + 0x88]
+1412aa15f 88 85 8c 00 00 00            # MOV byte ptr [RBP + 0x88],AL
+1412aa165 41 0f b6 86 8d 00 00 00      # MOVZX EAX,byte ptr [R14 + 0x89]
+1412aa16d 88 85 8d 00 00 00            # MOV byte ptr [RBP + 0x89],AL
+# FUN_1412a2570, a flow path's records (built at rbp-0x79, +0x80 = rbp+7): no connection = from 0.
+1412a2723 83 b8 80 00 00 00 00 90      # CMP word ptr [RAX + 0x80],0x0 cmp word [rax+0x80],0 (the connection map's record)
+1412a2819 c7 45 0f ff ff ff 01         # MOV dword ptr [RBP + 0xb],0x1ffffff +0x88 river -1, +0x8a level 0xff, +0x8b 1 (was the dword at +0x84)
+1412a2820 66 c7 45 13 00 00            # MOV word ptr [RBP + 0xf],0x0 +0x8c / +0x8d = 0 (was +0x88)
+1412a2826 41 8b d7 90                  # MOVZX EDX,R15W movzx edx,r15w
+1412a282a 89 55 07 90                  # MOV word ptr [RBP + 0x7],DX from
+1412a282e 89 7d 0b 90                  # MOV word ptr [RBP + 0x9],DI to
+1412a2847 8b 55 0b 90                  # MOVZX EDX,word ptr [RBP + 0x9]
+1412a2894 44 8b 55 07 90               # MOVZX R10D,word ptr [RBP + 0x7]
+1412a28f2 44 8b 55 0b 90               # MOVZX R10D,word ptr [RBP + 0x9]
+# Readers.
+141299b37 83 b8 80 00 00 00 00 90      # CMP word ptr [RAX + 0x80],0x0 FUN_141299a00: no connection
+1412b02d9 45 8b 11 90                  # MOVZX R10D,word ptr [R9] FUN_1412b0200 (r9 = record + 0x80)
+1412b0304 41 8b 01 90                  # MOVZX EAX,word ptr [R9]
+1412b6810 80 79 09 00                  # CMP byte ptr [RCX + 0x5],0x0 FUN_1412b62d0 walks records with p = record + 0x82: +0x87 -> +0x8b
+1412b683f 44 8b 49 02                  # MOVZX R9D,word ptr [RCX] to: [p] -> [p+2]
+1412b687a 8b 41 02                     # MOVZX EAX,word ptr [RCX]
+1412b6dc0 41 80 7d 09 00               # CMP byte ptr [R13 + 0x5],0x0
+1412b6df7 45 8b 4d 02 90               # MOVZX R9D,word ptr [R13]
+1412b6e24 41 8b 45 02 90               # MOVZX EAX,word ptr [R13]
+1412b6e5a 45 8b 45 02 90               # MOVZX R8D,word ptr [R13]
+1412b6e5f 41 8b 55 fe 90               # MOVZX EDX,word ptr [R13 + -0x2] from: [p-2]
+1412b7244 45 8b 45 02 90               # MOVZX R8D,word ptr [R13]
+1412b7249 41 8b 55 fe 90               # MOVZX EDX,word ptr [R13 + -0x2]
+1417208c5 44 8b 06 90                  # MOVZX R8D,word ptr [RSI] FUN_1417206d0 (rsi = record + 0x80)
+141720911 44 8b 5e 04 90               # MOVZX R11D,word ptr [RSI + 0x2]
+141720944 8b 46 04 90                  # MOVZX EAX,word ptr [RSI + 0x2]
+14172096a 44 8b 06 90                  # MOVZX R8D,word ptr [RSI]
+141720994 8b 06 90                     # MOVZX EAX,word ptr [RSI]
+141aa2b15 43 80 bc 2c 8b 00 00 00 00   # CMP byte ptr [R12 + R13*0x1 + 0x87],0x0 FUN_141aa2780 (railway path drawing)
+141aa2b39 43 8b 94 2c 84 00 00 00 90   # MOVZX EDX,word ptr [R12 + R13*0x1 + 0x82]
+141aa2bf8 43 8b 94 2c 80 00 00 00 90   # MOVZX EDX,word ptr [R12 + R13*0x1 + 0x80]
+141aa2cb8 43 80 bc 2c 8c 00 00 00 00   # CMP byte ptr [R12 + R13*0x1 + 0x88],0x0
+1416da71d 80 bf 8c 00 00 00 00         # CMP byte ptr [RDI + 0x88],0x0 FUN_1416d9700 (supply map mode tooltip)
+1416da737 80 bf 8d 00 00 00 00         # CMP byte ptr [RDI + 0x89],0x0
+1416da751 80 bf 8b 00 00 00 00         # CMP byte ptr [RDI + 0x87],0x0
+1416da862 0f b6 87 8a 00 00 00         # MOVZX EAX,byte ptr [RDI + 0x86]
+1416da881 8b 97 80 00 00 00 90         # MOVZX EDX,word ptr [RDI + 0x80]
+1416da895 8b 97 84 00 00 00 90         # MOVZX EDX,word ptr [RDI + 0x82]
+1416daf92 41 8b 97 80 00 00 00 90      # MOVZX EDX,word ptr [R15 + 0x80]
+1416dafa7 41 8b 97 84 00 00 00 90      # MOVZX EDX,word ptr [R15 + 0x82]
+1416db883 8b 97 80 00 00 00 90         # MOVZX EDX,word ptr [RDI + 0x80]
+1416db897 8b 97 84 00 00 00 90         # MOVZX EDX,word ptr [RDI + 0x82]
+1416dbd46 45 8b 91 80 00 00 00 90      # MOVZX R10D,word ptr [R9 + 0x80]
+1416dbd7a 41 8b 81 80 00 00 00 90      # MOVZX EAX,word ptr [R9 + 0x80]
+1416dbdb5 45 8b 91 84 00 00 00 90      # MOVZX R10D,word ptr [R9 + 0x82]
+1416dbdea 41 8b 81 84 00 00 00 90      # MOVZX EAX,word ptr [R9 + 0x82]
+1416fba80 80 b8 8d 00 00 00 00         # CMP byte ptr [RAX + 0x89],0x0 FUN_1416fb7e0 (supply arrows)
+1416fbaaf 66 83 bb 88 00 00 00 00      # CMP word ptr [RBX + 0x84],0x0
+1416fbb07 0f bf 83 88 00 00 00         # MOVSX EAX,word ptr [RBX + 0x84]
+1416fbb11 8b 83 80 00 00 00 90         # MOVZX EAX,word ptr [RBX + 0x80]
+1416fbb1b 8b 83 84 00 00 00 90         # MOVZX EAX,word ptr [RBX + 0x82]

@@ -13,9 +13,11 @@ A–F; NOTES.md has the findings and test results behind each.
   buffer is sized from what the buildings loader needs ((provinces + states) x building types, plus a
   margin; the game's 4 MiB when that is enough), and `loader.log` warns when an allocation takes it past
   90%. A map with more than 65,535 provinces also gets a 32-bit province index map: the loader builds
-  it (no extra "unknown" province any more) and rewrites all 92 reads of it. Each part all or nothing. Such a map (5 copies of the planets test, 68,410
-  provinces) now reaches the main menu and the game setup map, but starting the game still stops in
-  the supply code, which has 16-bit province ids of its own (NOTES.md V7.3, V8.4).
+  it (no extra "unknown" province any more) and rewrites all 92 reads of it, and supply's connection
+  search and connection records keep 32-bit province ids (185 changes, NOTES.md V10). Each part all or
+  nothing. Such a map (5 copies of the planets test, 68,410 provinces) now starts a game; supply above
+  65,535 is not connected yet (its flow search is still 16-bit), and the land pathfinder and parts of
+  the AI keep 16-bit ids (NOTES.md V7.3).
   `tools/province_limit_sites.py`, `tools/code_sites.py` and the Ghidra scripts in `tools/decompiler/`
   redo the analysis for a new game build.
 - **The planets test: `--space-map`** (NOTES.md V4). A space map of the mod's own instead of the grid

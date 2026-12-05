@@ -16,9 +16,14 @@
 //  - the per-thread scratch buffer (4 MiB) is sized for the buildings loader, which takes (provinces +
 //    states) x building slots bytes from it at once (59 slots on vanilla: more than 4 MiB from about
 //    70,000 provinces on), and the allocator it uses is watched: the log warns past 90% of the buffer.
+//  - supply (NOTES.md V10): the rail and river connection search from a supply node keeps provinces in
+//    16-bit heap entries and a path table of two uint16 a province, and the connection records (the
+//    connection map's and the flow paths') keep their from / to provinces as uint16: all made ints (185
+//    changes, tools/province_limit_supply.txt). Above 65,535 a node's search marked and read another
+//    province (a crash at the game's start).
 // The borders apply on every map (NOTES.md V9: vanilla's counts fit 16 bits, but a map can pass 65,535
 // border records or areas long before 65,535 provinces), the scratch buffer when the buildings need more
-// than 4 MiB, the index map only above 65,535 provinces (rows or ids), together with the other two. Each
+// than 4 MiB, the index map and supply only above 65,535 provinces (rows or ids), together with the other two. Each
 // part is all of it or nothing: if any of its code is not found exactly as analysed, it is not patched
 // and the log says why. Runtime only: hoi4.exe on disk is never touched.
 #include <windows.h>
@@ -321,6 +326,38 @@ bool BorderPatches(std::vector<Patch>* out, uint8_t** cave, int* missing) {
     FlushInstructionCache(GetCurrentProcess(), mem, 4096);
     *cave = mem;
     return true;
+}
+
+// --- Supply -----------------------------------------------------------------------------------
+
+#include "province_limit_supply.inc"
+
+const int kExpectedSupplySites = 185;
+
+// Finds every supply change into `out` (nothing written yet); counts the ones not found as analysed.
+bool SupplyPatches(std::vector<Patch>* out, int* missing) {
+    int sites = (int)(sizeof kSupplySites / sizeof kSupplySites[0]);
+    if (sites != kExpectedSupplySites) {
+        Log("province_limit: the supply table has %d entries, expected %d", sites, kExpectedSupplySites);
+        ++*missing;
+        return false;
+    }
+    for (const Rewrite& r : kSupplySites) {
+        uint8_t* m = SigFindUnique(r.name, r.pattern);
+        Patch p{};
+        size_t n = 0;
+        if (!m) {
+            ++*missing;
+        } else if (!ParseHex(r.bytes, p.bytes, sizeof p.bytes, &n) || n != r.len || !n) {
+            Log("province_limit: %s: bad bytes in the table", r.name);
+            ++*missing;
+        } else {
+            p.at = m + r.offset;
+            p.len = r.len;
+            out->push_back(p);
+        }
+    }
+    return *missing == 0;
 }
 
 // --- The builder -------------------------------------------------------------------------------
@@ -689,13 +726,17 @@ bool ProvinceLimitInit() {
             ++missing;
         }
     }
-    if (!build || !add || missing || !borders || !scratchOk) {
+    size_t beforeSupply = patches.size();
+    int supplyMissing = 0;
+    bool supply = SupplyPatches(&patches, &supplyMissing);
+    size_t supplyChanges = patches.size() - beforeSupply;
+    if (!build || !add || missing || !borders || !scratchOk || !supply) {
         if (cave) VirtualFree(cave, 0, MEM_RELEASE);
-        Log("province_limit: %d of %d index map reads%s%s%s, %d of %d border changes not found as analysed%s; nothing "
-            "patched, provinces above 65,535 will be wrong",
+        Log("province_limit: %d of %d index map reads%s%s%s, %d of %d border changes%s, %d of %d supply changes not "
+            "found as analysed; nothing patched, provinces above 65,535 will be wrong",
             missing, sites, build ? "" : ", the builder", add ? "" : ", the definition append",
             scratchOk ? "" : ", the scratch buffer size", borderMissing, kExpectedBorderSites,
-            borders || borderMissing ? "" : " (or their code not placed)");
+            borders || borderMissing ? "" : " (or their code not placed)", supplyMissing, kExpectedSupplySites);
         return false;
     }
     g_addDefinition = (AddDefinitionFn)add;
@@ -706,7 +747,10 @@ bool ProvinceLimitInit() {
     }
     Log("province_limit: %d index map reads patched (%zu code changes) and the builder replaced: province ids are 32-bit; "
         "the index map takes 4 bytes per map pixel instead of 2",
-        sites, patches.size() - before);
+        sites, patches.size() - before - supplyChanges);
+    Log("province_limit: supply: %zu code changes: the connection search's heap and path table and the connection "
+        "records keep 32-bit province ids",
+        supplyChanges);
     LogBorders(borderChanges);
     LogScratch(scratch);
     return true;

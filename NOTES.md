@@ -11128,3 +11128,68 @@ were already in use.
 - **27k preview** (`gen_b41`, 27,196 provinces): borders patched, index map left 16-bit; Earth F's sea
   shows its province borders (setup map, zoomed in); a game as Earth F starts.
 - **5 copies:** index map, borders and a 7 MiB scratch buffer; the index map built as before (V8.4).
+## V10: supply with 32-bit province ids (2026-12-05; 1.20.1 `b6eac19f...`)
+
+Owner (2026-12-05): start on supply; after it the land pathfinder, the AI search, then the naval node
+limit (32,767); 6 copies need all of these. Once 5 copies start a game, run the in-game checklist on them
+before trying 6.
+
+The changes widen the game's own structures in place (no code of the loader's), above 65,535 provinces
+only, all or nothing together with the index map (V9.1): `tools/province_limit_supply.txt`, generated
+with a widen list (V10.2) and `tools/code_sites.py` into `src/province_limit_supply.inc`.
+
+### V10.1: step 1: the connection search and the connection records (185 changes)
+
+**The connection search** `0x141aa2eb0` (per supply node, from `0x141aa45e0`): a Dijkstra over railways
+and rivers. Its heap entry (0x20 bytes) is re-laid out; the fields were packed, the entry's last 6 bytes
+unused:
+
+| Field | Was | Now |
+|---|---|---|
+| cost, ? | qword +0, qword +8 | the same |
+| province | uint16 +0x10 | int +0x10 |
+| parent | uint16 +0x12 | int +0x14 |
+| river | int16 +0x14 | int16 +0x1a |
+| steps | uint16 +0x16 | uint16 +0x1c |
+| level, flags | bytes +0x18, +0x19 | the same |
+
+The popped entry is kept at `rsp+0x60`, a new one built at `rbp-0x80`; the heap's sift-up is inlined
+three times in the search, sift-down and sift-up in `0x141aa2460` / `0x141aa26e0` (steps compared
+first, then the province). The seed `0x141aa45e0` writes the node's province into a default entry from
+`0x141aa1c70` (both of its paths: the default's river -1 / level 0xff moved with the fields). The path
+table (from the scratch buffer) was 4 bytes a province {uint16 rail parent, uint16 river parent}, now 8
+{int, int}: its size `lea edi,[rsi*8+7]` and clear `shl r8,3`, the parent writes and the path walk.
+
+**The connection map** (slots of 0xa0 bytes, int key at +8, a 0x90-byte record at +0x10): the key was
+read as a word from the popped entry (`0x141aa1db0`, `0x141aa22e0`); `0x141aa22e0` writes a new slot's
+default record.
+
+**The connection records** (0x90 bytes; in the connection map and in the flow paths' vectors):
+
+| Field | Was | Now |
+|---|---|---|
+| from province (0 = no connection) | uint16 +0x80 | int +0x80 |
+| to province | uint16 +0x82 | int +0x84 |
+| river | int16 +0x84 | int16 +0x88 |
+| level, flag bytes | +0x86, +0x87, +0x88, +0x89 | +0x8a, +0x8b, +0x8c, +0x8d |
+
++0x8e..+0x8f stay padding. Writers: the search (slot +0x90..), `0x1412a2570` (a flow path's records, built
+at `rbp-0x79`). Copies: `0x141aa23c0`, `0x1412a9fb0`, `0x1412aa090` (field by field). Readers:
+`0x141299a00` (no connection), `0x1412b0200`, `0x1412b62d0` (walks a pointer at record +0x82: to `[p+2]`,
+from `[p-2]`, the flag `[p+9]`), `0x1417206d0`, `0x141aa2780` (railway path drawing), `0x1416d9700` (the
+supply map mode's tooltip), `0x1416fb7e0` (supply arrows). The debug-only asserts (gated by byte
+`0x143695aa1`, 0 in release) are widened too where they read a moved field.
+
+**Test (5 copies, 68,410 provinces):** `loader.log`: "supply: 185 code changes"; a game as Earth E (the
+copy above 65,535) **starts** (the crash at `0x141aa3a77` is gone) and runs to 20 January 1936. The
+supply map mode shows Earth E's supply hubs red (not connected) around its capital: the flow Dijkstra
+(V7.3) is still 16-bit. Next: the flow Dijkstra `0x14129fe60` / `0x1412a11e0` (heap +0x18 / +0x1a, the
+16-byte entries in `0x1412b62d0`), the railway gun BFS `0x1415607d0`, the distributed supply `0x1412ad980`.
+
+### V10.2: the widen list
+
+`widen.py`-style derivation (the spec's new bytes from the listing): per instruction an op, `w2d` (a word
+access made a dword one: `movzx r32,word [m]` -> `mov r32,[m]`, `movzx r32,r16` -> `mov r32,r32`, a
+`66`-prefixed `mov`/`cmp` without the prefix) or `disp` (only the displacement or SIB scale changes),
+with `disp=` / `scale=`; the result is padded with NOPs and never longer than the original. Writes of
+immediates that span moved fields are given as raw bytes.

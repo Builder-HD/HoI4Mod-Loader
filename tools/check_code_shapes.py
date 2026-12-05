@@ -1109,6 +1109,20 @@ def check_province_limit(img, codes, text_va, text):
                 bad.append('%s: a jump needs 5 bytes' % name)
     results.append(('province_limit border changes (%d, %d jumps)' % (len(rows), jumps),
                     not bad and len(rows) == 94 and jumps == 2, '; '.join(bad) or 'all found'))
+    # The supply changes (NOTES.md V10): the same checks, no jumps.
+    rows = re.findall(r'\{"(\w+)", (\w+), (\d+), (\d+), "([0-9A-F ]*)"\}',
+                      (root / 'province_limit_supply.inc').read_text())
+    bad = []
+    for name, sig, off, span, new in rows:
+        toks, off, span = sigs[sig].split(), int(off), int(span)
+        if not unique(sigs[sig]):
+            bad.append('%s: no single match' % name)
+        elif off + span > len(toks) or '??' in toks[off:off + span]:
+            bad.append('%s: span outside the pattern or on a wildcard' % name)
+        elif len(new.split()) != span:
+            bad.append('%s: %d new bytes for a span of %d' % (name, len(new.split()), span))
+    results.append(('province_limit supply changes (%d)' % len(rows),
+                    not bad and len(rows) == 185, '; '.join(bad) or 'all found'))
     # The scratch buffer (NOTES.md V9): its size's imm32 is the game's 4 MiB; the buildings loader's call
     # leads to the allocator, whose cap compare reads the size variable the startup writes.
     size_at = unique(sigs['kSigScratchBufferSize'])
