@@ -57,7 +57,7 @@ Current features:
 | `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
 | `spirit_views` | engine | `hoi4_loader_plugin_spirit_views` | a mod's Officer Corps spirit slots shown in a view of their own (e.g. a section the mod adds) instead of their type's, see below |
 | `large_map` | engine | `hoi4_loader_plugin_large_map` | maps with more pixels than vanilla's (more than about 5632 x 2327): the engine's 50 MB map scratch buffer is sized to the map, see below |
-| `province_limit` | engine | `hoi4_loader_plugin_province_limit` | big maps: the borders are 32-bit on every map, the scratch buffer is sized for the buildings, and above 65,535 provinces the engine's province index map, supply, land unit paths and the AI's province searches are 32-bit; **work in progress**, such a map starts a game and plays (moves, fights, a year of AI play), but the naval distances' node limit and maps past 5 copies of the test map are not done yet, see below |
+| `province_limit` | engine | `hoi4_loader_plugin_province_limit` | big maps: the borders are 32-bit on every map, the scratch buffer is sized for the buildings, and above 65,535 provinces the engine's province index map, supply, land unit paths and the AI's province searches are 32-bit; naval distances take up to 65,534 sea nodes on every map; tested up to 6 copies of the test map (83,210 provinces: moves, fights, fleets, half a year of AI play), see below |
 
 On an unknown build the file tier stays on, the engine tier is off, and `loader.log` lists the
 disabled features and prints the exact line to add to `loader_config.ini`. A feature whose init
@@ -2773,6 +2773,15 @@ province_limit leaves everything out and logs `NOT ACTIVE` and its warning, as i
 version. For tests only: the map above 65,535 provinces then fails to load, and the game may write the
 stale fix-up above (hidden again on the next normal run).
 
-**Not done yet:** the naval distance table numbers sea nodes in 16 bits (a limit of 32,767 nodes, not
-provinces), and maps beyond 5 copies of the planets test (68,410 provinces) are not tested. Province ids
-in definition.csv must still be the row numbers (as vanilla requires).
+Naval distances work with up to 65,534 **sea nodes** (sea provinces and coastal land provinces; vanilla
+has 5,495), on every map (vanilla's engine: 32,767, above which fleets and invasions find no route from
+or to the later nodes). The game keeps a distance for every pair of nodes, reachable or not: N(N+1)
+bytes in memory and in `naval_dist.cache` in the user folder (vanilla 30 MB; 6 copies of the planets
+test 1.26 GB, 85% of it unreachable pairs between planets; 10 full copies would be about 3.3 GB). Fewer
+sea provinces (grouped seas, `--lite` copies) shrink it with the square.
+
+Tested: 5 and 6 copies of the planets test (68,410 and 83,210 provinces, 35,518 sea nodes), a game, war,
+civil war, fleets in the galaxy band, save and load, half a year of AI play (NOTES.md V15). Not tested:
+maps taller than 15,616 pixels, more than 6 copies. A map this big needs a lot of memory (6 copies: about
+15 GB in game) and takes about 100 s to load. Province ids in definition.csv must still be the row
+numbers (as vanilla requires).

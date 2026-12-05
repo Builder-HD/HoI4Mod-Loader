@@ -11459,3 +11459,134 @@ then the depth; the popped depth is read at `+3` (`0x141560a9c`); two jumps to p
 mask the popped entry: its visited bit (`0x14156092b`) and the province and depth kept for the rest of the
 loop (`0x141560953`: `shr r8d,24`, `r12d = r10d & 0xffffff`). The visited bits were already sized by the
 province count and tested with the full id for neighbours.
+
+## V14: the naval distances with up to 65,534 sea nodes (2026-12-05; 1.20.1 `b6eac19f...`)
+
+**What they are.** The map (`[0x1433edb80]`) keeps a matrix of naval distances between its sea nodes,
+built at the load ("Precalculating Naval Distances", `0x140ab0770`) or read from `naval_dist.cache` (in the
+user folder, with `naval_dist_checksum.cache`):
+
+- `+0x2a0` N, the number of sea nodes;
+- `+0x2c0` per province its node (int16, -1 = none), from the province object's `+0xcc`;
+- `+0x2a8` the distances, uint16, a triangle with the diagonal: N(N+1)/2 entries, the pair (m, M), m <= M,
+  at m(N-1) - m(m-1)/2 + M; 0xffff = unreachable. The cache file is this array as it is: N(N+1) bytes.
+
+**The 16-bit limits.** The builder's entry count `(N-1)N / 2` is signed (`cdq; sub; sar`), and so is the
+write's index (`sar eax,1`): above 46,340 nodes they overflow. The five readers (`0x140dd3090`,
+`0x140ef1040`, `0x140f1fe80`, and the naval flow `0x14129fe60` / `0x1412a11e0`, two lookups each) read
+both nodes with `movsx` and treat a negative one as "none": above 32,767 nodes every distance from or to
+a node above 32,767 reads unreachable (the fleets of that part of the map cannot be sent, the AI finds no
+route). Only these five and `GetNavalDistance` read the node table (a scan of every `[+0x2c0]` reader).
+
+**The fix** (`tools/province_limit_naval.txt` -> `src/province_limit_naval.inc`, 18 changes, 8 of them
+jumps to placed code, `kNavalCaves`): node numbers are uint16, 0xffff = none (65,534 nodes at most):
+
+- the count and the write index: `sar eax,1` -> `shr eax,1` (the products are unsigned);
+- each lookup's reads: `movzx` instead of `movsx`, then `cmp a16,-1; je none; cmp b16,-1; jne back;
+  none: jmp <the game's unreachable path>` instead of `test; js` (placed code, 20 or 23 bytes each);
+- each lookup's index: `sar eax,1` -> `shr eax,1`.
+
+Below 32,768 nodes nothing changes (no node is 0xffff, the indexes are below 2^31). The part applies on
+**every** map, like the borders: a map below 65,535 provinces can have more than 32,767 sea nodes. All
+or nothing on its own; if a change is missing only it is left out (`loader.log`: `... naval distance
+changes not found as analysed ...`), the rest of province_limit stays. `loader.log`: `province_limit:
+naval distances: 18 code changes: ...`.
+
+### V14.1: which provinces are sea nodes
+
+A province is a node if it is **sea or coastal land** (definition.csv's type `sea`, or `land` with
+`coastal = true`); lakes are not. Nodes are numbered in province id order. Vanilla: 3,133 sea + 2,362
+coastal land = 5,495 nodes. 5 copies of the planets test (with the grid space band): 16,707 + 11,898 =
+**28,605**. 6 copies with the galaxy band: 21,298 + 14,220 = **35,518**: nodes 32,768 and up are Earth F's
+last 246 coastal land provinces (ids 79,899 and up: Lima, Jeddah, the Falklands, Saint Helena and other
+ports) and the galaxy band's 2,504 sea provinces. Before this part, every distance from or to one of them
+read unreachable: fleets in space could not be sent anywhere.
+
+### V14.2: measured (5 and 6 copies, 1.20.1, this PC)
+
+The time from starting hoi4.exe; the loading screen's stage bar sampled once a second
+(scratchpad `loadmon.ps1`), the process's peak working set and peak private bytes.
+
+| | 5 copies (grid space band) | 6 copies (galaxy band) |
+|---|---|---|
+| provinces | 68,410 | 83,210 |
+| sea nodes N | 28,605 | 35,518 |
+| `naval_dist.cache` (N(N+1) bytes) | 818,274,630 (780 MiB) | 1,261,563,842 (1.17 GiB) |
+| entries 0xffff (unreachable) | 81.4% | 85.1% |
+| "Precalculating Naval Distances", fresh map | ~89 s to 101.4 s: **~12 s** | ~75.5 s to 90.5 s: **~15 s** |
+| the same stage with the cache on disk | ~2 s (79.6 s to 81 s) | |
+| main menu, fresh map | **~110 s** | **~95 to 101 s** |
+| main menu, cache on disk | ~85 s | |
+| peak working set | 9.2 GB | 10.2 GB |
+| peak private bytes | 14.6 GB | 15.8 GB |
+
+(The 6-copy run had its files in the OS cache from generating the map just before, so its load before the
+naval stage was faster than the 5-copy one; compare the naval stage, not the totals.) The regenerated
+5-copy cache is byte-identical to the one written before this part (below 32,768 nodes nothing changes).
+
+**Unreachable pairs are stored too.** The matrix has an entry for every pair (and the diagonal, 0xffff
+too), whether or not a fleet can get from one to the other: 666 MB of the 5-copy file and 1.07 GB of the
+6-copy file are 0xffff. Planets do not share seas (each copy's seas, and the galaxy band, are their own
+components), so the share grows with the planets: about 1 - 1/copies. The precalculation itself is
+fast because it only searches within a component; the size is the matrix's.
+
+### V14.3: estimates
+
+From the counts above: a full copy is 5,495 nodes, a lite copy (`--lite`, NOTES.md V4) 1,783 (1,228 sea,
+the groups of up to 3 vanilla seas, + 555 coastal land, each state's land one province); the galaxy band
+2,500 sea + 8 hidden ports a planet. Size = N(N+1) bytes, on disk and in memory alike.
+
+| map | N | matrix | 0xffff |
+|---|---|---|---|
+| vanilla | 5,495 | 30 MB | |
+| 6 full + galaxy (measured) | 35,518 | 1.26 GB | 85% |
+| 10 full + galaxy | ~57,530 | **~3.3 GB** | ~91% |
+| 10 lite + galaxy | ~20,410 | ~0.42 GB | |
+| 10 copies, seas grouped but land full (3,590 a copy) + galaxy | ~38,480 | ~1.48 GB | |
+| the limit (65,534 nodes) | 11 full planets + galaxy (~63,000); ~35 lite | 4.3 GB | |
+
+- **10 full planets**: about 57,530 nodes, within the limit, but a 3.3 GB matrix in memory and on disk
+  (from 0.8 GB at 5 copies), most of it 0xffff. The precalculation grew about 2.5 s a planet here (12 s at
+  5, 15 s at 6), so roughly 25 to 30 s, plus writing 3.3 GB. Peak memory grew about 1 GB a planet
+  (9.2 -> 10.2 GB working set), so roughly 14 GB working set and 20 GB private bytes: a 32 GB PC.
+  The map would be 5632 x ~25,000: not tried (texture sizes past 16,384 rows are untested).
+- **Lite copies' grouped seas** save 1,905 nodes a copy (3,133 -> 1,228 sea); with each state's land one
+  province, 3,712 (5,495 -> 1,783, two thirds). Since the matrix grows with N², 10 lite planets need
+  0.42 GB instead of 3.3 GB (an eighth); grouped seas alone (land kept) 1.48 GB (less than half).
+- A matrix that kept only each component's own pairs (block per planet) would need about 10 x 30 MB for
+  10 full planets: the game's format does not allow that (not planned).
+
+## V15: 6 copies with the galaxy band, tested (2026-12-05; 1.20.1 `b6eac19f...`)
+
+The planets test with 6 copies of the world (Earth A to Earth F) and the galaxy space band: 83,210
+provinces (ids above 65,535: Earth E from 66,931 on and all of Earth F, the band's 2,504 sea provinces),
+35,518 sea nodes (V14.1). The same build as V14, everything of province_limit applied (`loader.log`:
+index map, borders, scratch buffer, supply, land paths, AI searches, naval distances).
+
+| Check | Result |
+|---|---|
+| Load | main menu, New Game, country selection, setup map; a game starts (V14.2 has the times) |
+| Clicking, names, tooltips | Earth F's provinces and states (ids up to 83,209) open the right state with the right name and owner; the province tooltip (id, state, owner, weather) right |
+| Borders | land and sea borders right on Earth F and around the galaxy band |
+| Supply | the supply map mode and a province's supply tooltip on Earth F right; hubs connected |
+| Ships | a space fleet based above 65,535 sails through the galaxy band (nodes above 32,767; before V14 every route there read unreachable) |
+| Moving | a land move order between provinces above 65,535 paths and arrives |
+| War | a war between two copies fought above 65,535 (`setowner`, `no_wargoal`, a declaration) |
+| Civil war | `civilwar communism` in Earth F: the war is fought, battles around Prague, all above 65,535 |
+| Save / load | saves written; Continue loads the 1 Jul 1936 autosave, names and owners above 65,535 right afterwards |
+| Soak | observe, top speed, 2 Feb to 31 Jul 1936 without a crash (the game was then closed for other work); later the game ran on into November 1936 (the owner's session) without a crash |
+
+**Memory during the soak.** Working set 12.5 GB at the start, then up about 0.1 GB per 2 minutes, 15.3 GB
+after 30 minutes (peak 15.4 GB; reserved 21 GB). The game's own data grows with the war and the
+history; not looked at further.
+
+**Lag.** At top speed every core is busy and the main thread spends most of a tick waiting for one
+worker: supply's distances (V17). On this PC OneDrive also synced the user folder (Documents), so
+every big file the game writes there was uploaded: the 1.2 GB naval cache, ~47 MB autosaves, about
+31,000 CPU-seconds in a few hours, more than the game. Keep the user folder out of a sync, or pause
+the sync, while playing maps this big.
+
+**`goto_province`.** On these maps `goto_province <id>` jumps to another province than asked (80068 ->
+Saint Helena 80081; on 5 copies 78594 -> southern Africa, Labrador, Angola). The console command passes
+the full int on (`0x140278370` -> `0x1402ba7f0` -> `0x140c19360`), so it is not a 16-bit cut. Open, low
+priority.

@@ -22,8 +22,11 @@ A–F; NOTES.md has the findings and test results behind each.
   per province (13 changes; a move or an attack into a province above 65,535 used to crash the game);
   the AI's search around a province and the railway gun AI's search keep 24-bit province ids in their
   queues (11 changes; above 65,535 they searched another copy's provinces). On 5 copies armies move and
-  fight above 65,535 and a year of AI play runs without a crash (NOTES.md V11.4). Not yet: the naval
-  distances' 16-bit node numbers (NOTES.md V7.3) and 6 copies.
+  fight above 65,535 and a year of AI play runs without a crash (NOTES.md V11.4). The naval distances
+  take up to 65,534 sea nodes (was 32,767; above that fleets and invasions found no route from or to
+  the later nodes), on every map: node numbers read unsigned and the matrix index unsigned (18 changes,
+  NOTES.md V14). 6 copies with the galaxy band (83,210 provinces, 35,518 sea nodes) play: war, civil war,
+  fleets through the galaxy band, save and load, half a year of AI play (NOTES.md V15).
   A stale `map/definition.csv.fixed.csv` in the user folder, written by a run without province_limit
   (ids wrapped at 65,536, one "unknown" row appended), made the next run's map fail to load; it is now
   hidden from the game while province_limit is active (the file stays on disk, NOTES.md V10.4).
