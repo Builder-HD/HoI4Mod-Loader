@@ -10579,7 +10579,7 @@ planets are small at the galaxy's scale**: their discs (radius 7 to 12 pixels) a
 the space map's lowest camera, too small to zoom onto. Bigger pockets (the galaxy tool's
 `PLANET_MIN_D`) or the band drawn larger are the owner's call.
 
-## V5: plan for raising the limit (branch `feature/province-limit`, not started)
+## V5: plan for raising the limit (branch `feature/province-limit`; findings in V6)
 
 Owner (2026-12-05): note what raising the limit needs, for the branch after the preview. The branch
 `feature/province-limit` exists (local and origin) with only Part V's first commit, which is also on
@@ -10635,8 +10635,107 @@ Owner (2026-12-05): note what raising the limit needs, for the branch after the 
 
 ### Tools
 
-- Ghidra 12.1.4 at `C:\tools\ghidra_12.1.4_PUBLIC`; the headless project with the 1.20.1 copy was in
-  a temp folder: make a lasting one with full analysis first.
+- Ghidra 12.1.4 at `C:\tools\ghidra_12.1.4_PUBLIC`; the lasting project is V6.1's.
 - `tools/crash_trace.py`: the small debugger of V4.2 (starts hoi4.exe under DEBUG_ONLY_THIS_PROCESS,
   prints each fatal exception with its registers and the return addresses on the stack as offsets
   from the image base; its arguments go to the game).
+
+## V6: who writes and reads the index map (1.20.1 `b6eac19f...`; addresses for orientation only)
+
+### V6.1: tools
+
+- Lasting Ghidra project: `C:\tools\ghidra_projects\hoi4_1.20.1\hoi4_1201.gpr` (the copy
+  `hoi4_1.20.1.exe` beside it, full auto-analysis; `analysis.log` there). Scripts (Java, headless
+  `-postScript`) in `C:\tools\ghidra_projects\hoi4_1.20.1\scripts`:
+  - `IndexMapAccess.java <out> [obj offset]`: decompiles every function in parallel and follows the
+    p-code: each 2-byte LOAD/STORE whose address contains `LOAD8(LOAD8(x + 0x830) + 0x18)` (also through
+    casts, phis, `map[0x106]`). The way to redo the site list on a new build.
+  - `DumpAllC.java <out>`: every function decompiled into one file (105,774 functions, 240 MB, about
+    4 minutes on 28 threads), for grepping. `DecompileAt`, `SiteContext` (a site with the instructions
+    after it), `FuncGrep` (matching instructions of a function), `DumpListing`.
+- Even a project without auto-analysis has every `.pdata` function, so the decompiler scripts work on a
+  fresh import in minutes; the full analysis adds names, xrefs and function bodies.
+
+### V6.2: the object at `map+0x830` (the provinces bitmap; 0x78 bytes, built by `0x1415e2750`)
+
+| Offset | What |
+|---|---|
+| `+0x00` / `+0x08` / `+0x0c` / `+0x10` | definitions: array (0x28 bytes each), capacity, **count**, allocator |
+| `+0x18` / `+0x20` / `+0x24` / `+0x28` | the index map: `uint16` array (one per pixel), capacity, size (`w * h`), allocator |
+| `+0x30` / `+0x34` | width, height |
+| `+0x38`, `+0x58` | the two file paths (definition.csv, provinces.bmp) |
+
+A definition (0x28 bytes): `+0` **id as int16**, `+2..4` R, G, B, `+5` flags (`& 2` land, `& 4`, `& 8`),
+`+6` continent, `+7` a byte, `+8` the type name (`std::string`).
+
+- `0x140ab2460` (map loader) creates the object, calls `0x1415e36e0(obj, definition.csv, provinces.bmp)`
+  and copies count (`+0xc` -> `map+0x230`), width and height (`map+0x40/+0x44`).
+- `0x1415e36e0` parses definition.csv (`0x1415e2b50`: `strtol` of column 0 stored as **int16**, then
+  `0x1415e25b0` appends the row in file order, no sort), loads the bitmap, then builds the index map. It
+  also has a fix-up path (`.fixed.csv` and `.cache` next to the files, two checksums) that is used when the
+  bitmap has colours without a definition; no binary cache of the index map.
+- **The builder is `0x1415e4180(obj, bitmap, addUnknown)`**: sizes the index map to `w * h` (allocator
+  `+0x28`, 2 bytes each), fills a flat colour table of 2^24 `uint16` (32 MB) with each definition's
+  int16 id, then per pixel writes the table's id; an unknown colour (id 0) becomes a new "Unknown"
+  definition through `0x1415e25b0` with id = count.
+- **Why one more province than rows** (V1): row 65,536's id is stored as 0, the table skips id 0, so its
+  pixels are "unknown" and get a new definition; rows above wrap to 1, 2, ... and overwrite the table
+  entries of the first provinces.
+- Everything else uses definitions **by position**: `0x140ab7860` creates province `i` from row `i`
+  (`map+0x268[i]`), the bitmap checks loop over positions. The int16 id is read only by the builder and
+  the `.fixed.csv` writer (`0x1415e4a70`). So a builder that uses the row position as the id needs no
+  wider definition.
+
+### V6.3: the readers
+
+`IndexMapAccess` on the whole program: **93 two-byte reads in 49 functions**, every one a read (no
+other writer), each preceded by its own fetch of `obj->data` (93 fetches); plus `0x140ab2a20`'s loop, which
+keeps `&obj->data` on the stack (found by hand), so **50 functions, 89 distinct instructions** (some
+code is shared by two `.pdata` functions). No function reads `+0x18` any other way, and the only other
+code that keeps the object is the map editor (`0x141be5310`, `0x141be69b0`, `0x141be73b0`: copies of the
+definitions).
+
+The read is inlined everywhere, always the same shape (the bounds checks against `+0x30`/`+0x34` around it):
+
+```
+mov  rdx, [map + 0x830]
+...  (x, y in range?)  imul eax, ecx ; add eax, r8d ; movsxd rcx, eax
+mov  rax, [rdx + 0x18]
+movzx r32, word [rax + rcx*2]        ; 86 of 89; 8 of them with -2 / +2 (the pixel left / right)
+```
+
+The other 3 walk a row with a byte offset (`movzx eax, word [r10 + rax]`, `add r10, 2`): the bitmap
+loader `0x140ab2a20` and the two 6 x 6 averaging loops `0x1416b5800`, `0x1416b5cc0`.
+
+What uses them (from strings and callers): the bitmap loader (spans, boxes, "has no pixels"), the
+coast/land half map (`0x140ab7860`), the X-crossing check (`0x140ab10a0`), the adjacency builder and
+rivers (`0x1414a8040`, `0x141bba720`), the map-error checks ("One-pixel province", `0x141bb61b0`), the
+strategic-region box search of V4.2 (`0x141644950`, `0x1416459e0`), picking under the mouse
+(`0x140ba9050`, `0x140bab5b0`, `0x140ba9360`), province updates and map modes (`0x140bb03c0`,
+`0x1412e30f0`, `0x1412ea670`, `0x141638070`, `0x14163a600`), cities and city lights (`0x140baa4a0` /
+`0x1416f6280`), map look (`0x140e3b980`), strategic areas (`0x140e94e40`), building and unit positions
+(`0x141714900` ... `0x14171c000`, `0x141716d60` "map building location is not over the land",
+`0x141719a20` ports), entity province from position (`0x1417167a0`), and the province debug tooltip
+(`0x1416ebbb0`).
+
+After the load: the value is used as a 32-bit index (`map+0x268[id]`, most with `id == 0 ||
+id >= map+0x274` -> province 0) at all sites but one: `0x141bbbca6` tests `dx, dx`. `0x141bb61b0` keeps
+pixel-component labels in 16 bits (a counter, not a province id).
+
+### V6.4: other 16-bit values found so far
+
+- `map+0x188`: a per-pixel `uint16` map read by the adjacency builder `0x1414a8040`: river segment ids
+  (indexed with rivers.bmp), not provinces.
+- The game side keeps province ids as `int` (count at `gamestate+0x2bc`, lookups through int
+  arguments); nothing seen stores them in 16 bits. Saves are text. Not checked: network messages and
+  path finding tables (the test maps will show them).
+
+### V6.5: options, counted
+
+- **A (32-bit index map)**: replace the builder (`0x1415e4180`) with the loader's own (4 bytes a pixel,
+  the id = the row position, unknown colours as the game does), and rewrite the 89 reads in place:
+  `movzx r32, word [b + i*2 + d]` -> `mov r32, dword [b + i*4 + 2d]` + `nop` (one byte shorter), the 3
+  row walks' `add r, 2` -> `add r, 4` and their start offset, and `0x141bbbca6`'s `test dx, dx`.
+- **B (a high plane)**: the same 89 sites need the full id (every one indexes provinces with it),
+  so each needs a detour with its own registers instead of a byte rewrite, plus the builder.
+  Nothing is saved: the readers share no helper.
