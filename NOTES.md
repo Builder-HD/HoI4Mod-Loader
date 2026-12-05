@@ -10578,3 +10578,65 @@ the planets where the owner drew them (Coruscant, the Corellia/Nubia/Duro trio, 
 planets are small at the galaxy's scale**: their discs (radius 7 to 12 pixels) are a few screen pixels at
 the space map's lowest camera, too small to zoom onto. Bigger pockets (the galaxy tool's
 `PLANET_MIN_D`) or the band drawn larger are the owner's call.
+
+## V5: plan for raising the limit (branch `feature/province-limit`, not started)
+
+Owner (2026-12-05): note what raising the limit needs, for the branch after the preview. The branch
+`feature/province-limit` exists (local and origin) with only Part V's first commit, which is also on
+`feature/galaxy-space` (`2771425`): start it again from `feature/galaxy-space` (reset or a new branch).
+
+### What is known (V1, V2)
+
+- 65,535 provinces load, 65,536 and more do not: the first failure is `prov N+1 has no continent`
+  (`0x140ab7860`), the count at `map+0x230` one more than definition.csv's rows.
+- The per-pixel province index map is `uint16` (`index_map = *(map+0x830) + 0x18`, read in
+  `0x140ab2a20` as `*(uint16 *)(index_map + 2 * (y * w + x))`); the spans per province are int16
+  x, y, length (fine up to 32,767 wide or high, they hold no index).
+- The GPU gets colour textures painted on the CPU, no index texture: the shaders need no change.
+- `max_provinces` is only a parser token (id 10289), nothing reads it.
+
+### What is not known yet (the first work on the branch)
+
+1. **Who writes the index map**: its allocation (size `2 * w * h`?), the colour -> index lookup that
+   fills it, whether anything stores the 65,536th index as 0 (the "one more" count suggests a wrap).
+2. **Who reads it**: every function that goes from a map point to a province (picking under the mouse,
+   borders, adjacency built from the bitmap, the spans, map modes, river and coast detection, the
+   region checks of V4.2, the naval distance precalc). Needs the full auto-analysis of the 1.20.1
+   copy (the headless runs so far had none) and the xrefs of the `+0x830` field and of the
+   function(s) returning `index_map`.
+3. **Other 16-bit province ids**: adjacency lists, path finding nodes, supply, unit positions, the
+   province lists of states and regions, save files and network messages (`short` province fields).
+   Search: `movzx reg, word ptr` next to the province array (`map+0x830`, 0x28 bytes a definition),
+   and test maps step by step (each fix shows the next failure).
+
+### Options
+
+- **A: a 32-bit index map.** Allocate `4 * w * h`, make the builder write 32 bits and patch every
+  reader to read 32 bits. Clean, but every reader is a patch site (signatures on each supported
+  build), and a missed one reads garbage.
+- **B: a high plane beside the 16-bit map.** Keep the engine's map; the loader keeps a second array
+  of the index's high bits, fills it at load and hooks the readers that need the full index (point ->
+  province). Readers that only compare neighbouring pixels stay right as long as two touching
+  provinces never share the low 16 bits (a generator can ensure that, a hand-made map not). Fewer
+  patches if most reads go through a few helpers.
+- Choose after step 2 (how many readers, whether they share helpers). Either way a loader feature of
+  its own (feature flag, active only for a map above 65,535 provinces), generic, nothing about planets
+  in it; without the loader such a map fails as today.
+
+### Tests
+
+- Repro: 5 full copies (`--tags PLA,PLB,PLC,PLD,PLE`, 68,449 provinces) fail today; then 6 full
+  copies (81,771) and more. With the fix: main menu, a game started, then for provinces above 65,535:
+  picking one on the map, its borders and map modes, a division moving in and fighting there, a ship
+  in a sea zone above the limit, supply, save and load, the tooltip and victory point name.
+- The checks of V4.2 apply to every test map (regions whole, no region whose box centre misses it),
+  or the game stops for another reason.
+- Load time: the naval distance precalc was most of the 70 s at 17,342 provinces.
+
+### Tools
+
+- Ghidra 12.1.4 at `C:\tools\ghidra_12.1.4_PUBLIC`; the headless project with the 1.20.1 copy was in
+  a temp folder: make a lasting one with full analysis first.
+- `tools/crash_trace.py`: the small debugger of V4.2 (starts hoi4.exe under DEBUG_ONLY_THIS_PROCESS,
+  prints each fatal exception with its registers and the return addresses on the stack as offsets
+  from the image base; its arguments go to the game).
