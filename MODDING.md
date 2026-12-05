@@ -57,6 +57,7 @@ Current features:
 | `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
 | `spirit_views` | engine | `hoi4_loader_plugin_spirit_views` | a mod's Officer Corps spirit slots shown in a view of their own (e.g. a section the mod adds) instead of their type's, see below |
 | `large_map` | engine | `hoi4_loader_plugin_large_map` | maps with more pixels than vanilla's (more than about 5632 x 2327): the engine's 50 MB map scratch buffer is sized to the map, see below |
+| `province_limit` | engine | `hoi4_loader_plugin_province_limit` | maps with more than 65,535 provinces: the engine's province index map is 32-bit; **work in progress**, such a map does not start yet, see below |
 
 On an unknown build the file tier stays on, the engine tier is off, and `loader.log` lists the
 disabled features and prints the exact line to add to `loader_config.ini`. A feature whose init
@@ -172,6 +173,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `has_attention_area` | `scripted_triggers/hoi4_loader_feature_attention_area.txt` |
 | `set_globe_view`, `is_globe_view` | `scripted_triggers/hoi4_loader_feature_globe.txt` |
 | `large_map` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_large_map.txt` |
+| `province_limit` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_province_limit.txt` |
 | `camera_range` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_camera_range.txt` |
 | `ship_domains` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_ship_domains.txt` |
 | `terrain_speed` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_terrain_speed.txt` |
@@ -2725,3 +2727,17 @@ buffer is 94 MB instead of 50 MB`, `terrain blocks of 512 pixels (11 x 8 = 88 bl
 files up to 95 MB load`. Map sizes stay multiples of 256 as in vanilla. Tested on 1.20 with 5632 x 4352
 (two copies of the world, 26,848 provinces, `tools/make_planets_map.py`). Without the loader such a map
 crashes the game.
+
+## More than 65,535 provinces (`province_limit`, work in progress)
+
+Vanilla's engine keeps the province of every map pixel in 16 bits: a map with more than 65,535
+provinces fails to load ("Failed to load the map"; error.log `prov N has no continent`). With the
+loader the province index map is 32-bit: nothing to turn on, the loader counts the rows and ids of the
+map's `definition.csv` (the name in `map/default.map`, from the last enabled mod that has it, else the
+game) before the game starts, and a map within 65,535 provinces is left alone (`loader.log`:
+`province_limit: ... fit the engine's 16-bit index map; left alone`). The index map then takes 4 bytes
+per map pixel instead of 2 (a 5632 x 14336 map: 323 MB instead of 161 MB).
+
+**Not done yet:** the map's border meshes have 16-bit limits of their own, so a map with more than
+65,535 provinces still stops while the game loads its graphics (`LOAD_GFX_PDXMAP_BORDERS`). Province ids
+in definition.csv must still be the row numbers (as vanilla requires).
