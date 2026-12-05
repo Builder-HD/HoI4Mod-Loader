@@ -1,0 +1,30 @@
+# province_limit, naval distances (NOTES.md V14): the naval node numbers as uint16 (0xffff = none; were int16,
+# -1 = none: above 32,767 sea nodes every distance read "unreachable") and the triangular matrix's index
+# computed so that it stays right up to 65,534 nodes (was signed: it overflowed at 46,341). Input of
+# tools/code_sites.py; addresses 1.20.1.
+
+prefix NavalNode naval_node
+# FUN_140ab0770 builds the matrix (map +0x2a8, uint16, N(N+1)/2 entries, N = map +0x2a0) and the
+# per-province node table (map +0x2c0, 16 bits a province). Entries: N + (N-1)N/2, the product signed.
+140ab07c0 d1 e8 90 90 90               # CDQ; SUB EAX,EDX; SAR EAX,0x1: (N-1)N / 2 unsigned (shr eax,1)
+140ab0d4f d1 e8                        # SAR EAX,0x1: the matrix write's index: m(m-1) / 2 unsigned
+# The lookups (GetNavalDistance FUN_140ef1040 and six inlined copies): both provinces' nodes from the table,
+# "none" if either is -1 (movsx; test; js), then index = m(N-1) - m(m-1)/2 + M with m / M the smaller /
+# larger node. The reads and checks go to placed code (movzx, then compare with 0xffff); the halving is
+# unsigned.
+140dd3374 cave 20                      # FUN_140dd3090: MOVSX R10D,[RCX+R8*2]; MOVSX R9D,[RCX+RBX*2]; TEST/JS x2
+140dd33aa d1 e8                        # SAR EAX,0x1
+140ef106d cave 23                      # FUN_140ef1040: MOVSX R10D,[RCX+RAX*2]; MOVSXD RAX,R8D; MOVSX R8D,[RCX+RAX*2]; TEST/JS x2
+140ef10a6 d1 e8                        # SAR EAX,0x1
+140f1fece cave 20                      # FUN_140f1fe80: MOVSX R10D,[RCX+RAX*2]; MOVSX R8D,[RCX+R14*2]; TEST/JS x2
+140f1ff03 d1 e8                        # SAR EAX,0x1
+140f1ff91 cave 20                      # FUN_140f1fe80: MOVSX R11D,[RCX+RAX*2]; MOVSX R8D,[RCX+R14*2]; TEST/JS x2
+140f1ffc6 d1 e8                        # SAR EAX,0x1
+1412a0bf8 cave 23                      # FUN_14129fe60: MOVSX R10D,[RCX+RAX*2]; MOVSXD RAX,R14D; MOVSX R9D,[RCX+RAX*2]; TEST/JS x2
+1412a0c2a d1 e8                        # SAR EAX,0x1
+1412a0ec3 cave 20                      # FUN_14129fe60: MOVSX R10D,[RCX+RAX*2]; MOVSX R9D,[RCX+R14*2]; TEST/JS x2
+1412a0ef2 d1 e8                        # SAR EAX,0x1
+1412a1f88 cave 23                      # FUN_1412a11e0 (the copy): as 1412a0bf8
+1412a1fba d1 e8                        # SAR EAX,0x1
+1412a2253 cave 20                      # FUN_1412a11e0 (the copy): as 1412a0ec3
+1412a2282 d1 e8                        # SAR EAX,0x1

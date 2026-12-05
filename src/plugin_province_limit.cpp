@@ -34,6 +34,11 @@
 //    gun AI's search keep their queue entries as a uint16 province and a depth: now the province's low 24
 //    bits and a depth byte (11 changes, 3 of them jumps to placed code, tools/province_limit_ai.txt). Above
 //    65,535 they searched from another province.
+//  - naval distances (NOTES.md V14): the per-province sea node table is int16 (-1 = none) and the
+//    triangular distance matrix's index signed 32-bit: above 32,767 sea nodes every distance read
+//    "unreachable", above 46,340 the index overflowed. Node numbers read as uint16 (0xffff = none) and
+//    the index unsigned: up to 65,534 sea nodes (18 changes, 8 of them jumps to placed code,
+//    tools/province_limit_naval.txt). Applied on every map, its own part.
 // The borders apply on every map (NOTES.md V9: vanilla's counts fit 16 bits, but a map can pass 65,535
 // border records or areas long before 65,535 provinces), the scratch buffer when the buildings need more
 // than 4 MiB, the index map, supply, land paths and the AI search only above 65,535 provinces (rows or ids), together. Each
@@ -632,6 +637,63 @@ const RewriteTable kTables[] = {
 constexpr size_t kTableCount = PL_COUNT(kTables);
 #undef PL_COUNT
 
+// --- Naval distances ---------------------------------------------------------------------------
+
+#include "province_limit_naval.inc"
+
+const int kExpectedNavalSites = 18;
+
+// Each lookup's node reads and checks (20 or 23 bytes at `movsx a,[table+i*2]; (movsxd;) movsx b,[table+j*2];
+// test a,a; js none; test b,b; js none`): the nodes zero-extended, "none" if either is 0xffff.
+#define PL_NAVAL_CHECK(a, b) \
+    0x66, 0x41, 0x83, a, 0xFF, /* cmp a16, -1 */ 0x74, 0x07, /* je none */ 0x66, 0x41, 0x83, b, 0xFF, /* cmp b16, -1 */ \
+        0x75, 0x05, /* jne back */ 0xE9, 0x00, 0x00, 0x00, 0x00 /* none: jmp <the game's "unreachable"> */
+#define PL_R8 0xF8
+#define PL_R9 0xF9
+#define PL_R10 0xFA
+#define PL_R11 0xFB
+const uint8_t kCaveNavalDd3374[] = {0x46, 0x0F, 0xB7, 0x14, 0x41,  // movzx r10d, [rcx+r8*2]
+                                    0x44, 0x0F, 0xB7, 0x0C, 0x59,  // movzx r9d, [rcx+rbx*2]
+                                    PL_NAVAL_CHECK(PL_R10, PL_R9)};
+const uint8_t kCaveNavalEf106d[] = {0x44, 0x0F, 0xB7, 0x14, 0x41,  // movzx r10d, [rcx+rax*2]
+                                    0x49, 0x63, 0xC0,              // movsxd rax, r8d
+                                    0x44, 0x0F, 0xB7, 0x04, 0x41,  // movzx r8d, [rcx+rax*2]
+                                    PL_NAVAL_CHECK(PL_R10, PL_R8)};
+const uint8_t kCaveNavalF1fece[] = {0x44, 0x0F, 0xB7, 0x14, 0x41,  // movzx r10d, [rcx+rax*2]
+                                    0x46, 0x0F, 0xB7, 0x04, 0x71,  // movzx r8d, [rcx+r14*2]
+                                    PL_NAVAL_CHECK(PL_R10, PL_R8)};
+const uint8_t kCaveNavalF1ff91[] = {0x44, 0x0F, 0xB7, 0x1C, 0x41,  // movzx r11d, [rcx+rax*2]
+                                    0x46, 0x0F, 0xB7, 0x04, 0x71,  // movzx r8d, [rcx+r14*2]
+                                    PL_NAVAL_CHECK(PL_R11, PL_R8)};
+const uint8_t kCaveNavalFlowA[] = {0x44, 0x0F, 0xB7, 0x14, 0x41,  // movzx r10d, [rcx+rax*2]
+                                   0x49, 0x63, 0xC6,              // movsxd rax, r14d
+                                   0x44, 0x0F, 0xB7, 0x0C, 0x41,  // movzx r9d, [rcx+rax*2]
+                                   PL_NAVAL_CHECK(PL_R10, PL_R9)};
+const uint8_t kCaveNavalFlowB[] = {0x44, 0x0F, 0xB7, 0x14, 0x41,  // movzx r10d, [rcx+rax*2]
+                                   0x46, 0x0F, 0xB7, 0x0C, 0x71,  // movzx r9d, [rcx+r14*2]
+                                   PL_NAVAL_CHECK(PL_R10, PL_R9)};
+#undef PL_NAVAL_CHECK
+#undef PL_R8
+#undef PL_R9
+#undef PL_R10
+#undef PL_R11
+// fix: the rel32 after the reads and the two checks (reads + 15); target: the game's "unreachable" path.
+const CaveCode kNavalCaves[] = {
+    {"naval_node_140dd3374", kCaveNavalDd3374, sizeof kCaveNavalDd3374, 10 + 15, 0x4c},
+    {"naval_node_140ef106d", kCaveNavalEf106d, sizeof kCaveNavalEf106d, 13 + 15, 0x5b},
+    {"naval_node_140f1fece", kCaveNavalF1fece, sizeof kCaveNavalF1fece, 10 + 15, 0x4b},
+    {"naval_node_140f1ff91", kCaveNavalF1ff91, sizeof kCaveNavalF1ff91, 10 + 15, 0x4b},
+    {"naval_node_1412a0bf8", kCaveNavalFlowA, sizeof kCaveNavalFlowA, 13 + 15, 0x5a},
+    {"naval_node_1412a0ec3", kCaveNavalFlowB, sizeof kCaveNavalFlowB, 10 + 15, 0x57},
+    {"naval_node_1412a1f88", kCaveNavalFlowA, sizeof kCaveNavalFlowA, 13 + 15, 0x5a},
+    {"naval_node_1412a2253", kCaveNavalFlowB, sizeof kCaveNavalFlowB, 10 + 15, 0x57},
+};
+const RewriteTable kNavalTable = {
+    "naval distance", "naval distances",
+    "sea node numbers are uint16 and the distance index unsigned (up to 65,534 sea nodes; was 32,767)", kNavalSites,
+    sizeof kNavalSites / sizeof kNavalSites[0], kExpectedNavalSites, kNavalCaves,
+    sizeof kNavalCaves / sizeof kNavalCaves[0]};
+
 // --- The builder -------------------------------------------------------------------------------
 
 using AllocFn = void* (*)(void* self, size_t bytes, size_t align);
@@ -942,6 +1004,25 @@ bool ProvinceLimitInit() {
         cave = nullptr;
     }
     size_t borderChanges = patches.size();
+    // The naval distances, on every map too (NOTES.md V14): a map below 65,535 provinces can have more than
+    // 32,767 sea nodes. Its own part: if any of it is missing, only it is left out.
+    int navalMissing = 0;
+    uint8_t* navalCave = nullptr;
+    bool naval = TablePatches(kNavalTable, &patches, &navalCave, &navalMissing);
+    if (!naval) {
+        patches.resize(borderChanges);
+        if (navalCave) VirtualFree(navalCave, 0, MEM_RELEASE);
+        navalCave = nullptr;
+    }
+    size_t navalChanges = patches.size() - borderChanges;
+    auto logNaval = [&] {
+        if (naval)
+            Log("province_limit: %s: %zu code changes: %s", kNavalTable.title, navalChanges, kNavalTable.applied);
+        else
+            Log("province_limit: %d of %d naval distance changes not found as analysed; above 32,767 sea nodes naval "
+                "distances read unreachable (and the game crashes above 46,340)",
+                navalMissing, kExpectedNavalSites);
+    };
     ScratchPlan scratch = PlanScratch(provinces);
     bool scratchOk = !scratch.needed || scratch.found;
     if (scratch.needed && scratch.found) patches.push_back(scratch.patch);
@@ -963,14 +1044,19 @@ bool ProvinceLimitInit() {
             Log("province_limit: ERROR: the scratch buffer size is not as analysed; it stays 4 MiB and the buildings "
                 "(%lld bytes) will overrun it",
                 scratch.need);
-        if (patches.empty() && hooks.empty()) return false;
+        if (patches.empty() && hooks.empty()) {
+            logNaval();
+            return false;
+        }
         if (!ApplyAll(&patches, hooks)) {
             if (cave) VirtualFree(cave, 0, MEM_RELEASE);
+            if (navalCave) VirtualFree(navalCave, 0, MEM_RELEASE);
             return false;
         }
         if (borders) LogBorders(borderChanges);
+        logNaval();
         if (scratchOk) LogScratch(scratch);
-        return borders && scratchOk;
+        return borders && scratchOk && naval;
     }
     Log("province_limit: %s has %lld provinces (ids up to %lld): the index map needs 32-bit ids",
         ModList::Narrow(path).c_str(), csv.rows, csv.maxId);
@@ -981,6 +1067,7 @@ bool ProvinceLimitInit() {
         snprintf(why, sizeof why, "the site table has %d entries, expected %d", sites, kExpectedSites);
         LogNotPatched(rel, provinces, why);
         if (cave) VirtualFree(cave, 0, MEM_RELEASE);
+        if (navalCave) VirtualFree(navalCave, 0, MEM_RELEASE);
         return false;
     }
     uint8_t* build = SigFindUnique("province_index_build", kSigProvinceIndexBuild);
@@ -1017,6 +1104,7 @@ bool ProvinceLimitInit() {
     };
     if (!build || !add || missing || !borders || !scratchOk || !tables) {
         if (cave) VirtualFree(cave, 0, MEM_RELEASE);
+        if (navalCave) VirtualFree(navalCave, 0, MEM_RELEASE);
         freeTableCaves();
         std::string tableWhy;
         for (size_t t = 0; t < kTableCount; ++t) {
@@ -1038,6 +1126,7 @@ bool ProvinceLimitInit() {
     hooks.push_back({build, (void*)&BuildDetour, (void**)&g_origBuild, "province_index_build"});
     if (!ApplyAll(&patches, hooks)) {
         VirtualFree(cave, 0, MEM_RELEASE);
+        if (navalCave) VirtualFree(navalCave, 0, MEM_RELEASE);
         freeTableCaves();
         LogNotPatched(rel, provinces, "the patches could not be applied (see above)");
         return false;
@@ -1048,6 +1137,7 @@ bool ProvinceLimitInit() {
     for (size_t t = 0; t < kTableCount; ++t)
         Log("province_limit: %s: %zu code changes: %s", kTables[t].title, tableChanges[t], kTables[t].applied);
     LogBorders(borderChanges);
+    logNaval();
     LogScratch(scratch);
     g_definitionRows = csv.rows;
     if (!register_hidden_file((rel + L".fixed.csv").c_str(), &IsStaleFixedDefinitions))
