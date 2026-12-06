@@ -34,6 +34,7 @@ hoi4_loader_init = {
 	clr_global_flag = hoi4_loader_plugin_camera_range
 	clr_global_flag = hoi4_loader_plugin_map_distance
 	clr_global_flag = hoi4_loader_plugin_nearest_buildings
+	clr_global_flag = hoi4_loader_plugin_theatre_queries
 	clr_global_flag = hoi4_loader_plugin_ship_domains
 	clr_global_flag = hoi4_loader_plugin_terrain_speed
 	clr_global_flag = hoi4_loader_plugin_spirit_views

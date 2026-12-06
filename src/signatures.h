@@ -2394,6 +2394,18 @@ static const size_t kNearestRebuildDistanceCall = 0x94;
 // nodes (+0xc8 when +0xd2 & 3) or ids, else the map distance (FUN_140ef0b80). Static map data only.
 SIG(kSigNearestDistance, "48 89 5C 24 08 48 89 6C 24 18 56 57 41 56 48 83 EC 30 4C 8B 15 ?? ?? ?? ?? 4C 8B F1 48 63 EA 49 63 F8 83 FD 01 7C 16 41 3B AA 74 02 00 00 7D 0D 4D 8B 8A 68 02 00 00 49 8D 14 E9")
 
+// --- theatre_queries: the AI theatres' naval base queries (NOTES.md V19; 1.20.1) ---------------------------
+// The loop in FUN_1410ea960 (it starts 0x345 before this pattern) over a country's and its allies' naval
+// base items (R15 the position, [RBP-0x61] the end; items with +0x18 > 0, province at +0x10): the query
+// FUN_140d59c70(region [RSI+0x120], &tag [RBP-0x65], province, 1) is the E8 at +0x3f, then the province
+// object of the answer and the check FUN_140f20210; the first that passes ends the loop.
+SIG(kSigTheatreBaseLoop, "49 8D 1C C7 48 89 5D 9F 4C 3B FB 74 ?? 48 8B C3 49 8B 1F 83 7B 18 00 7E ?? 8B 5B 10 48 8D 79 08 48 8B 07 8B D3 48 8B CF FF 10 48 89 45 E7 41 B1 01 44 8B C3 48 8D 55 9B 48 8B 8E 20 01 00 00 E8 ?? ?? ?? ?? 48 8B 17 4C 8B 02 8B D0 48 8B CF 41 FF D0 48 85 C0 74 ?? 4C 8B C8 4C 8B 45 E7 BF 03 00 00 00 8B D7 48 8B 4D 6F E8 ?? ?? ?? ?? 84 C0 74 ?? 48 8B 4D A7 48 8B 45 9F 49 83 C7 08 4C 3B F8 75 ??")
+static const size_t kTheatreBaseCallOffset = 0x3f;
+static const size_t kTheatreBaseLoopFromStart = 0x345;
+// FUN_140d59c70(region, &tag, province, flag): the province of the region (+0xb0, count +0xbc) nearest to
+// `province` by naval distance among those the tag's country has an item in (flag 1). Reads only.
+SIG(kSigTheatreBaseQuery, "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 83 EC 50 83 B9 BC 00 00 00 00 45 0F B6 E9 41 8B F8 48 8B E9 0F 84 ?? ?? ?? ?? 48 8B CA 45 33 E4 E8 ?? ?? ?? ?? 48 8B C8 E8")
+
 #undef CODE
 #undef SIG
 #undef ANCHOR

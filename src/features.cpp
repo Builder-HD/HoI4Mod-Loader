@@ -48,6 +48,7 @@ static Feature g_features[] = {
     {"camera_range", Tier::Engine, &CameraRangeInit, "lifecycle", false, 0},
     {"map_distance", Tier::Engine, &MapDistanceInit, nullptr, false, 0},
     {"nearest_buildings", Tier::Engine, &NearestBuildingsInit, "lifecycle", false, 0},
+    {"theatre_queries", Tier::Engine, &TheatreQueriesInit, nullptr, false, 0},
     {"ship_domains", Tier::Engine, &ShipDomainsInit, "lifecycle", false, 0},
     {"terrain_speed", Tier::Engine, &TerrainSpeedInit, "lifecycle", false, 0},
     {"spirit_views", Tier::Engine, &SpiritViewsInit, nullptr, false, 0},
@@ -237,13 +238,14 @@ static void SpeedFrame() {
         long long c, f;
         if (FeatureActive("map_distance")) MapDistanceStats(&c, &f);
         if (g_perfDiagnostics) PerfDiagnosticsRestart();
-        char discard[400];
+        char discard[600];
         if (FeatureActive("nearest_buildings")) NearestBuildingsStats(discard, sizeof discard);
+        if (FeatureActive("theatre_queries")) TheatreQueriesStats(discard, sizeof discard);
     }
     g_speedDay = day;
     if (g_speedDays < 10) return;
     double ms = (now.QuadPart - g_speedStart.QuadPart) * 1000.0 / (double)g_qpcFreq.QuadPart;
-    char extra[400] = "";
+    char extra[600] = "";
     if (FeatureActive("map_distance")) {
         long long c, f;
         MapDistanceStats(&c, &f);
@@ -252,6 +254,10 @@ static void SpeedFrame() {
     if (FeatureActive("nearest_buildings")) {
         size_t used = strlen(extra);
         NearestBuildingsStats(extra + used, sizeof extra - used);
+    }
+    if (FeatureActive("theatre_queries")) {
+        size_t used = strlen(extra);
+        TheatreQueriesStats(extra + used, sizeof extra - used);
     }
     Log("Game speed: %d days (to day %d) in %.1f s: %.0f ms per in-game day%s", g_speedDays, day, ms / 1000, ms / g_speedDays, extra);
     if (g_perfDiagnostics) PerfDiagnosticsReport(g_speedDays);
@@ -304,6 +310,9 @@ void FeaturesInit(bool engineAllowed, const wchar_t* iniPath) {
     if (FeatureActive("nearest_buildings") && iniPath &&
         GetPrivateProfileIntW(L"diagnostics", L"nearest_check", 0, iniPath) == 1)
         NearestBuildingsSetCheck(true);
+    if (FeatureActive("theatre_queries") && iniPath &&
+        GetPrivateProfileIntW(L"diagnostics", L"theatre_check", 0, iniPath) == 1)
+        TheatreQueriesSetCheck(true);
     if (iniPath && GetPrivateProfileIntW(L"diagnostics", L"game_speed", 0, iniPath) == 1) {
         if (MainThreadQueueAvailable()) {
             QueryPerformanceFrequency(&g_qpcFreq);

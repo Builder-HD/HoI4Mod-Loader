@@ -55,6 +55,7 @@ Current features:
 | `camera_range` | engine (needs `lifecycle`) | `hoi4_loader_plugin_camera_range` | a raised `NFrontend.CAMERA_MAX_HEIGHT` works: the map camera's far plane follows it, see below |
 | `map_distance` | engine | `hoi4_loader_plugin_map_distance` | faster: the game's map distances (supply's reach, ...) from an exact table instead of its slow square root; the same numbers, see below |
 | `nearest_buildings` | engine (needs `lifecycle`) | `hoi4_loader_plugin_nearest_buildings` | faster: when a province changes hands, a country's table of its nearest buildings is updated from what changed instead of rebuilt for every province; the same table, see below |
+| `theatre_queries` | engine | `hoi4_loader_plugin_theatre_queries` | faster: the AI theatres' naval base queries, which one worker answers while the whole game waits, answered from batches computed in parallel; the same answers, see below |
 | `ship_domains` | engine (needs `lifecycle`) | `hoi4_loader_plugin_ship_domains` | navies that never mix (e.g. ships in space beside the navy at sea): built ships go to bases and fleets of their own domain, commands that would mix them are refused, see below |
 | `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
 | `spirit_views` | engine | `hoi4_loader_plugin_spirit_views` | a mod's Officer Corps spirit slots shown in a view of their own (e.g. a section the mod adds) instead of their type's, see below |
@@ -179,6 +180,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `camera_range` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_camera_range.txt` |
 | `map_distance` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_map_distance.txt` |
 | `nearest_buildings` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_nearest_buildings.txt` |
+| `theatre_queries` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_theatre_queries.txt` |
 | `ship_domains` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_ship_domains.txt` |
 | `terrain_speed` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_terrain_speed.txt` |
 | `spirit_views` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_spirit_views.txt` |
@@ -2526,6 +2528,21 @@ from what changed (...)`; `nearest_buildings = 0` under `[features]` turns it of
 `[diagnostics] game_speed = 1` the game speed line counts the updates; `nearest_check = 1` beside it
 also runs the game's full rebuild every time and logs any difference (for testing a new game version;
 it costs the time saved).
+
+## AI theatre queries in parallel (`theatre_queries`)
+
+Once an hour the game hands the AI of every country to its job workers. Its theatre update asks, for each
+naval base of a country and its allies, which province of a region is nearest to it; on a big map these
+are hundreds of questions per country, answered one after another by one worker while the rest of the
+game waits for it. With the loader they are answered ahead, in batches, by up to 8 helper threads of the
+loader's own, and the game's loop takes the answers in its own order and makes its own decisions with
+them. The answers are the game's (checked in game: 10.8 million answers on the 6-copy test map, none
+different), so players with and without the loader stay in sync in multiplayer. Nothing to turn on; it
+applies to every map. On the 6-copy test map about 3.5% less real time per calm in-game day; at war no
+measurable change. `loader.log`: `theatre_queries: the AI theatres' base queries answered from batches on
+N helper threads (...)`; `theatre_queries = 0` under `[features]` turns it off. With `[diagnostics]
+game_speed = 1` the game speed line counts the queries; `theatre_check = 1` beside it also asks every
+query the game's way and logs any difference (for testing a new game version; it costs the time saved).
 
 ## Ship domains (`ship_domains`)
 

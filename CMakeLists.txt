@@ -88,6 +88,7 @@ add_library(hoi4_loader SHARED
     src/plugin_camera_range.cpp
     src/plugin_map_distance.cpp
     src/plugin_nearest_buildings.cpp
+    src/plugin_theatre_queries.cpp
     src/perf_diagnostics.cpp
     src/engine_ship_domains.cpp
     src/plugin_ship_domains.cpp
