@@ -1,6 +1,6 @@
 """Sampling profiler for a running hoi4.exe (Windows, the standard library only).
 
-    python tools/sample_profile.py <listing.txt> [seconds] [out.txt]
+    python tools/sample_profile.py <listing.txt> [seconds] [out.txt] [raw.txt]
 
 <listing.txt>: tools/decompiler/DumpListing.java output (address, function, bytes, text per instruction):
 its function column maps an address in hoi4.exe to the function it lies in. Every 10 ms each thread that
@@ -11,6 +11,9 @@ on the stack when the time is spent in a system module (who calls it), and the f
 (inclusive, each once per sample). hoi4.exe addresses are given as in the listing (image base
 0x140000000); other modules as module!nearest export; code in no module (the loader's placed code) as
 "<placed code>".
+[raw.txt]: every sample as a line "round<TAB>tid<TAB>R or I<TAB>frames innermost first" (I: the thread did not
+run since its last sample; no frames). A round samples every busy thread once (about 10 ms apart), so the
+lines of one round show what each thread did at about the same moment.
 """
 import bisect, collections, ctypes, ctypes.wintypes as wt, struct, sys, time
 
@@ -212,6 +215,8 @@ def main():
         return 2
     seconds = float(sys.argv[2]) if len(sys.argv) > 2 else 30
     out = open(sys.argv[3], "w") if len(sys.argv) > 3 else sys.stdout
+    raw = open(sys.argv[4], "w") if len(sys.argv) > 4 else None
+    rnd = 0
     procs = [p for p in snapshot(2, 0, PE32, "Process32FirstW", "Process32NextW") if p.szExeFile.lower() == "hoi4.exe"]
     if not procs:
         sys.exit("hoi4.exe is not running")
@@ -249,6 +254,7 @@ def main():
     busy, last_cpu, last_cyc, next_check = [], {}, {}, 0
     while time.time() < t_end:
         now = time.time()
+        rnd += 1
         if now >= next_check:
             for t in snapshot(4, 0, TE32, "Thread32First", "Thread32Next"):
                 if t.th32OwnerProcessID == pid and t.th32ThreadID not in threads:
@@ -271,6 +277,8 @@ def main():
             last_cyc[tid] = cyc
             if not ran:
                 idle[tid] += 1
+                if raw:
+                    raw.write("%d\t%d\tI\t\n" % (rnd, tid))
                 continue
             if k32.SuspendThread(h) == 0xFFFFFFFF:
                 continue
@@ -297,6 +305,8 @@ def main():
                 k32.ResumeThread(h)
             samples[tid] += 1
             names = [name(a) for a in frames]
+            if raw:
+                raw.write("%d\t%d\tR\t%s\n" % (rnd, tid, " ".join(names)))
             selfc[tid][names[0]] += 1
             if not base <= rip < end:
                 first = next((n for a, n in zip(frames, names) if base <= a < end), "-")
@@ -324,6 +334,8 @@ def main():
         print("  inclusive: " + ", ".join("%s %.1f%%" % (k, 100.0 * v / n) for k, v in i.most_common(50)), file=out)
     for h in threads.values():
         k32.CloseHandle(h)
+    if raw:
+        raw.close()
     return 0
 
 
