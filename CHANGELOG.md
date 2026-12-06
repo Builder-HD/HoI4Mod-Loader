@@ -46,6 +46,10 @@ A–F; NOTES.md has the findings and test results behind each.
 - **Hooks: a feature's hook is no longer removed by another's failed one** (main.cpp `HookQueue`). A
   second hook on the same function is refused and logged; the failed attempt used to remove the hook
   already there (seen with `call_counts` on the map distance, which switched `map_distance` off).
+- **Diagnostics** (`[diagnostics]`, NOTES.md V17): `game_speed = 1` logs the real time per 10 in-game
+  days; with it `call_counts`, `distance_pairs` and `supply_sizes` count calls per in-game day of chosen
+  functions, the province pairs measured (main thread and workers apart), and the size of supply's
+  records (for measuring only).
 - **Test switch `HOI4_LOADER_TEST_MISSING_SIGNATURE`** (sigscan.cpp): the signature or site row of that
   name counts as not found, so a feature's "code not as analysed" path (e.g. province_limit's `NOT ACTIVE`
   log and its stale-file warning) can be tried in game on a supported build.

@@ -2360,6 +2360,16 @@ static const size_t kCaptainListSlot = 9, kCodeCaptainListEntryOffset = 6;
 CODE(kCodeRosterWindowIsOpen, "40 53 48 83 EC 20 48 8B D9 48 8B 89 ?? ?? 00 00 48 85 C9 74 ?? 48 8B 01 FF 90 ?? ?? 00 00 84 C0")
 static const size_t kRosterWindowIsOpenSlot = 5;
 
+// --- [diagnostics] distance_pairs (NOTES.md V17; addresses 1.20.1) -----------------------------------------
+// FUN_140ab3de0(map, out, a, b): the distance between provinces a and b (0 if equal; their positions at
+// the province objects' +0xb0, x wrapped by the map width), via FUN_1425768b0. Function start.
+SIG(kSigProvinceDistance, "40 53 48 83 EC 30 48 8B DA 4C 8B D9 45 3B C1 75 10 48 C7 02 00 00 00 00 48 8B C2 48 83 C4 30 5B C3 48 89 7C 24 40 41 83 F9 01 7C 19 44 3B 89 ?? ?? 00 00")
+
+// FUN_1412af0c0(supply, out, province, &country, memo): supply's cheapest node for a province (the record
+// [supply+0x58] + [supply+0x40][province] * 0xd8, its 16-byte entries at +0x30, count +0x3c; the nodes at
+// [supply+0xb8], 0xe8 bytes each, count +0xc4), via FUN_140ef0b80 per entry. Function start.
+SIG(kSigSupplyCheapestNode, "44 89 44 24 18 48 89 54 24 10 41 54 41 55 41 56 41 57 48 83 EC 78 4C 8B E2 4C 8B E9 BA A0 86 01 00 48 8D 4C 24 38 4D 8B F9 E8")
+
 // --- map_distance: the map's fixed-point square root (NOTES.md V17; addresses 1.20.1) ----------------------
 // FUN_1425768b0(out, squared): the root of a squared pixel distance (an int; 0 if not positive; from 2^21
 // up the root of squared >> 10, shifted left by 5), calling FUN_1425767d0 (the calls at +0x41, +0x70).

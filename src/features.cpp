@@ -214,6 +214,7 @@ static void TimingFrame() {
 // On the main thread, every 10 in-game days: the real time they took (ms per in-game day), and with
 // map_distance active its calls and table slots filled in them. A pause counts too: measure unpaused.
 static int g_speedDay = -1, g_speedDays = 0;
+static bool g_perfDiagnostics = false;
 static LARGE_INTEGER g_speedStart;
 
 static void SpeedFrame() {
@@ -226,6 +227,7 @@ static void SpeedFrame() {
     if (day == g_speedDay) return;
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
+    if (g_perfDiagnostics) PerfDiagnosticsDay();
     if (g_speedDay >= 0 && day > g_speedDay && day - g_speedDay <= 7) {
         g_speedDays += day - g_speedDay;
     } else {  // first frame, new game or loaded save: restart the window
@@ -233,6 +235,7 @@ static void SpeedFrame() {
         g_speedStart = now;
         long long c, f;
         if (FeatureActive("map_distance")) MapDistanceStats(&c, &f);
+        if (g_perfDiagnostics) PerfDiagnosticsRestart();
     }
     g_speedDay = day;
     if (g_speedDays < 10) return;
@@ -244,6 +247,7 @@ static void SpeedFrame() {
         sprintf_s(extra, "; map distances: %lld calls, %lld table slots filled", c, f);
     }
     Log("Game speed: %d days (to day %d) in %.1f s: %.0f ms per in-game day%s", g_speedDays, day, ms / 1000, ms / g_speedDays, extra);
+    if (g_perfDiagnostics) PerfDiagnosticsReport(g_speedDays);
     g_speedDays = 0;
     g_speedStart = now;
 }
@@ -294,6 +298,7 @@ void FeaturesInit(bool engineAllowed, const wchar_t* iniPath) {
         if (MainThreadQueueAvailable()) {
             QueryPerformanceFrequency(&g_qpcFreq);
             if (FeatureActive("map_distance")) MapDistanceCount(true);
+            if (engineAllowed) g_perfDiagnostics = PerfDiagnosticsInit(iniPath);
             OnMainThreadFrame(&SpeedFrame);
             Log("Diagnostics: game speed ON (real time per 10 in-game days)");
         } else {
