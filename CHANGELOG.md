@@ -38,6 +38,11 @@ A–F; NOTES.md has the findings and test results behind each.
   every in-game day (the game slower each day; on 5 copies 28 entries a search after 80 days instead of 4,
   on 6 copies the time per day more than doubled in 60 days), and their supply was merged into the
   totals of the wrong province. The province is now an int (15 more supply changes, 292).
+- **`map_distance` (engine tier, new)** (NOTES.md V17): the game's map distances (a country's nearest
+  buildings after a province changes hands, supply, ...) come from an exact table of the game's own
+  square roots instead of its slow fixed-point loop: the same numbers bit for bit (every input checked),
+  so multiplayer stays in sync with players without the loader. On 6 copies at war 25% less time per
+  in-game day; on vanilla and 5 copies no measurable change (few distances asked there).
 - **Test switch `HOI4_LOADER_TEST_MISSING_SIGNATURE`** (sigscan.cpp): the signature or site row of that
   name counts as not found, so a feature's "code not as analysed" path (e.g. province_limit's `NOT ACTIVE`
   log and its stale-file warning) can be tried in game on a supported build.

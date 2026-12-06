@@ -2360,6 +2360,20 @@ static const size_t kCaptainListSlot = 9, kCodeCaptainListEntryOffset = 6;
 CODE(kCodeRosterWindowIsOpen, "40 53 48 83 EC 20 48 8B D9 48 8B 89 ?? ?? 00 00 48 85 C9 74 ?? 48 8B 01 FF 90 ?? ?? 00 00 84 C0")
 static const size_t kRosterWindowIsOpenSlot = 5;
 
+// --- map_distance: the map's fixed-point square root (NOTES.md V17; addresses 1.20.1) ----------------------
+// FUN_1425768b0(out, squared): the root of a squared pixel distance (an int; 0 if not positive; from 2^21
+// up the root of squared >> 10, shifted left by 5), calling FUN_1425767d0 (the calls at +0x41, +0x70).
+// The whole function.
+SIG(kSigMapDistance, "40 53 48 83 EC 20 48 8B D9 85 D2 7F 10 48 C7 01 00 00 00 00 48 8B C1 48 83 C4 20 5B C3 F7 C2 00 00 E0 FF 74 34 8B C2 48 8D 4C 24 40 48 C1 E8 0A 48 8D 54 24 48 48 69 C0 A0 86 01 00 48 89 44 24 40 E8 ?? ?? ?? ?? 48 8B 08 48 8B C3 48 C1 E1 05 48 89 0B 48 83 C4 20 5B C3 48 63 C2 48 8B D3 48 69 C8 A0 86 01 00 48 89 4C 24 40 48 8D 4C 24 40 E8 ?? ?? ?? ?? 48 8B C3 48 83 C4 20 5B C3")
+static const size_t kSigMapDistanceCalls[] = {0x41, 0x70};
+// FUN_1425767d0(&x, out): values up to 10000 times 100 (the root then * 10000 / 100000), from 3e9 down by
+// 100 per step (the root then * 10 per step), calling FUN_142579040 (at +0x28, +0xb1). The whole function.
+SIG(kSigFixedSqrtScale, "40 57 48 83 EC 20 48 8B FA 48 8B 11 48 81 FA 10 27 00 00 7F 46 48 6B C2 64 48 8D 54 24 48 48 8D 4C 24 40 48 89 44 24 40 E8 ?? ?? ?? ?? 48 69 08 10 27 00 00 48 B8 09 E1 D1 C6 11 6B F1 29 48 F7 E9 48 C1 FA 0E 48 8B C2 48 C1 E8 3F 48 03 D0 48 8B C7 48 89 17 48 83 C4 20 5F C3 48 89 5C 24 38 41 B9 00 5E D0 B2 33 DB 48 89 54 24 30 49 3B D1 7C 35 49 B8 09 E1 D1 C6 11 6B F1 29 0F 1F 40 00 48 69 CA E8 03 00 00 49 8B C0 FF C3 48 F7 E9 48 C1 FA 0E 48 8B C2 48 C1 E8 3F 48 03 D0 49 3B D1 7D DE 48 89 54 24 30 48 8D 54 24 40 48 8D 4C 24 30 E8 ?? ?? ?? ?? 48 8B 00 85 DB 7E 10 8B CB 90 48 8D 04 80 48 03 C0 48 83 E9 01 75 F3 48 8B 5C 24 38 48 89 07 48 8B C7 48 83 C4 20 5F C3")
+static const size_t kSigFixedSqrtScaleCalls[] = {0x28, 0xb1};
+// FUN_142579040(&x, out): Newton's method from x/2 (5-decimal fixed point, a 64-bit divide each step) until
+// the square is within 1% of x. The whole function (src/fixed_sqrt.h follows it step for step).
+SIG(kSigFixedSqrtRoot, "40 53 4C 8B 19 48 8B DA 49 83 FB 01 7F 0C 48 C7 02 00 00 00 00 48 8B C2 5B C3 48 89 6C 24 10 48 B8 FF FF FF FF FF FF FF 7F 48 89 74 24 18 48 BE 09 E1 D1 C6 11 6B F1 29 48 89 7C 24 20 BF FF FF FF FF 4C 3B D8 7D 20 49 69 CB A0 86 01 00 48 8B C6 48 F7 E9 4C 8B C2 49 C1 F8 0F 49 8B C0 48 C1 E8 3F 4C 03 C0 EB 03 4C 8B C7 49 69 CB E8 03 00 00 48 8B C6 48 BD FE FF FF FF FF FF FF 7F 48 F7 E9 4C 8B CA 49 C1 F9 0E 49 8B C1 48 C1 E8 3F 4C 03 C8 49 8B C8 4F 8D 14 00 49 0F AF C8 48 8B C6 48 F7 E9 48 8B CA 48 C1 F9 0E 48 8B C1 48 C1 E8 3F 48 03 C8 49 2B CB 4D 85 D2 74 18 48 8D 04 29 48 83 F8 FC 77 0E 48 69 C1 A0 86 01 00 48 99 49 F7 FA EB 03 48 8B C7 4C 2B C0 49 3B C9 7F 0B 49 8B D1 48 F7 DA 48 3B CA 7D 05 48 85 C0 75 A3 48 8B 7C 24 20 48 8B C3 48 8B 74 24 18 48 8B 6C 24 10 4C 89 03 5B C3")
+
 #undef CODE
 #undef SIG
 #undef ANCHOR

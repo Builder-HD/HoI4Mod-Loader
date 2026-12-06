@@ -53,6 +53,7 @@ Current features:
 | `attention_area` | engine (needs `lifecycle`) | `hoi4_loader_plugin_attention_area` | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `has_attention_area`: mark any set of provinces on the map (a line and a fill shader each, built-in or a mod's own) and move the camera to it; display only, not saved, see below |
 | `globe` | engine (needs `lifecycle`) | `hoi4_loader_plugin_globe` | the map as a planet when zoomed out, turned on by a mod's `common/hoi4_loader_globe/` file; `set_globe_view` (saved), `is_globe_view`; display only, DX11 only, see below |
 | `camera_range` | engine (needs `lifecycle`) | `hoi4_loader_plugin_camera_range` | a raised `NFrontend.CAMERA_MAX_HEIGHT` works: the map camera's far plane follows it, see below |
+| `map_distance` | engine | `hoi4_loader_plugin_map_distance` | faster: the game's map distances (supply's reach, ...) from an exact table instead of its slow square root; the same numbers, see below |
 | `ship_domains` | engine (needs `lifecycle`) | `hoi4_loader_plugin_ship_domains` | navies that never mix (e.g. ships in space beside the navy at sea): built ships go to bases and fleets of their own domain, commands that would mix them are refused, see below |
 | `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
 | `spirit_views` | engine | `hoi4_loader_plugin_spirit_views` | a mod's Officer Corps spirit slots shown in a view of their own (e.g. a section the mod adds) instead of their type's, see below |
@@ -175,6 +176,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `large_map` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_large_map.txt` |
 | `province_limit` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_province_limit.txt` |
 | `camera_range` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_camera_range.txt` |
+| `map_distance` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_map_distance.txt` |
 | `ship_domains` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_ship_domains.txt` |
 | `terrain_speed` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_terrain_speed.txt` |
 | `spirit_views` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_spirit_views.txt` |
@@ -2488,6 +2490,22 @@ the map is cut off. With the loader the far plane follows the define (vanilla's 
 highest camera; 6000 gives 8000). Nothing to turn on; at vanilla's height nothing changes. `loader.log`:
 `camera_range: CAMERA_MAX_HEIGHT 6000: the map camera's far plane 8000 instead of 4000` (in the first
 game frame).
+
+## Map distances from a table (`map_distance`)
+
+The game measures distances on the map (each province's nearest building of a country, supply's hubs,
+and a few other places) with a square root of its own, in fixed point, that takes about 40 ns each.
+Whenever a province changes hands the game rebuilds a country's table of the nearest of its buildings
+for every province, on the main thread: on a big map at war that is tens of millions of distances a
+day, and the whole game waits for them. With the loader they come from a table: the same
+numbers, bit for bit (every possible input checked against the game's code), about 3 ns each once the
+table is filled (8 MiB, filled as distances are asked for). Nothing to turn on; it applies to every map,
+vanilla's too, and changes nothing the game computes, so players with and without the loader stay in
+sync in multiplayer. It pays where supply asks many distances: on a 6-copy test map at war (about 20
+million a day) 25% less real time per in-game day; on vanilla and on 5 copies in peace (well under a
+million a day) no measurable change. `loader.log`: `map_distance: map distances from a table (...)`;
+`map_distance = 0` under `[features]` turns it off. `[diagnostics] game_speed = 1` logs the real time
+per 10 in-game days (and the distances asked for), to compare.
 
 ## Ship domains (`ship_domains`)
 

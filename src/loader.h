@@ -173,6 +173,10 @@ bool GlobeInit();                // plugin_globe.cpp
 bool LargeMapInit();             // plugin_large_map.cpp
 bool ProvinceLimitInit();        // plugin_province_limit.cpp
 bool CameraRangeInit();          // plugin_camera_range.cpp
+bool MapDistanceInit();          // plugin_map_distance.cpp
+// map_distance's counters for [diagnostics] game_speed: calls and table slots filled since the last call.
+void MapDistanceCount(bool on);
+void MapDistanceStats(long long* calls, long long* fills);
 bool ShipDomainsInit();          // plugin_ship_domains.cpp
 bool TerrainSpeedInit();         // plugin_terrain_speed.cpp
 bool SpiritViewsInit();          // plugin_spirit_views.cpp

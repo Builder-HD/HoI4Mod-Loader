@@ -46,6 +46,7 @@ static Feature g_features[] = {
     {"large_map", Tier::Engine, &LargeMapInit, nullptr, false, 0},
     {"province_limit", Tier::Engine, &ProvinceLimitInit, nullptr, false, 0},
     {"camera_range", Tier::Engine, &CameraRangeInit, "lifecycle", false, 0},
+    {"map_distance", Tier::Engine, &MapDistanceInit, nullptr, false, 0},
     {"ship_domains", Tier::Engine, &ShipDomainsInit, "lifecycle", false, 0},
     {"terrain_speed", Tier::Engine, &TerrainSpeedInit, "lifecycle", false, 0},
     {"spirit_views", Tier::Engine, &SpiritViewsInit, nullptr, false, 0},
@@ -209,6 +210,44 @@ static void TimingFrame() {
     g_timingDays = 0;
 }
 
+// --- Game speed diagnostics ([diagnostics] game_speed = 1) -----------------------------------------
+// On the main thread, every 10 in-game days: the real time they took (ms per in-game day), and with
+// map_distance active its calls and table slots filled in them. A pause counts too: measure unpaused.
+static int g_speedDay = -1, g_speedDays = 0;
+static LARGE_INTEGER g_speedStart;
+
+static void SpeedFrame() {
+    int hours = Engine::GameDateHours();
+    if (hours <= 0) {
+        g_speedDay = -1;
+        return;
+    }
+    int day = hours / 24;
+    if (day == g_speedDay) return;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if (g_speedDay >= 0 && day > g_speedDay && day - g_speedDay <= 7) {
+        g_speedDays += day - g_speedDay;
+    } else {  // first frame, new game or loaded save: restart the window
+        g_speedDays = 0;
+        g_speedStart = now;
+        long long c, f;
+        if (FeatureActive("map_distance")) MapDistanceStats(&c, &f);
+    }
+    g_speedDay = day;
+    if (g_speedDays < 10) return;
+    double ms = (now.QuadPart - g_speedStart.QuadPart) * 1000.0 / (double)g_qpcFreq.QuadPart;
+    char extra[160] = "";
+    if (FeatureActive("map_distance")) {
+        long long c, f;
+        MapDistanceStats(&c, &f);
+        sprintf_s(extra, "; map distances: %lld calls, %lld table slots filled", c, f);
+    }
+    Log("Game speed: %d days (to day %d) in %.1f s: %.0f ms per in-game day%s", g_speedDays, day, ms / 1000, ms / g_speedDays, extra);
+    g_speedDays = 0;
+    g_speedStart = now;
+}
+
 void FeaturesInit(bool engineAllowed, const wchar_t* iniPath) {
     for (Feature& f : g_features) {
         if (f.tier == Tier::Engine && !engineAllowed) {
@@ -249,6 +288,16 @@ void FeaturesInit(bool engineAllowed, const wchar_t* iniPath) {
             Log("Diagnostics: trigger timing ON for numeric triggers, scope blocks and iterators (report every 10 in-game days)");
         } else {
             Log("Diagnostics: trigger timing needs the main-thread queue; off");
+        }
+    }
+    if (iniPath && GetPrivateProfileIntW(L"diagnostics", L"game_speed", 0, iniPath) == 1) {
+        if (MainThreadQueueAvailable()) {
+            QueryPerformanceFrequency(&g_qpcFreq);
+            if (FeatureActive("map_distance")) MapDistanceCount(true);
+            OnMainThreadFrame(&SpeedFrame);
+            Log("Diagnostics: game speed ON (real time per 10 in-game days)");
+        } else {
+            Log("Diagnostics: game speed needs the main-thread queue; off");
         }
     }
     // engineAllowed: on an unlisted build the signature report's resolver run fills the engine
