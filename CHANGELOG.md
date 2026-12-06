@@ -43,6 +43,14 @@ A–F; NOTES.md has the findings and test results behind each.
   square roots instead of its slow fixed-point loop: the same numbers bit for bit (every input checked),
   so multiplayer stays in sync with players without the loader. On 6 copies at war 25% less time per
   in-game day; on vanilla and 5 copies no measurable change (few distances asked there).
+- **`theatre_queries` (engine tier, new)** (NOTES.md V19): the AI's theatre update asks, for each naval base
+  of a country and its allies, the nearest province of a region (about 520 questions a country on 6
+  copies), one after another on one job worker while the game waits. They are now answered ahead in
+  batches by up to 8 helper threads of the loader's own; the game's loop takes the answers in its own
+  order and decides as before. The same answers (checked in game against the game's own on 10.8 million
+  queries: no difference), so multiplayer stays in sync with players without the loader. On 6 copies
+  about 3.5% less real time per calm in-game day; at war no measurable change.
+  `[diagnostics] theatre_check = 1` also asks every query the game's way and logs any difference.
 - **`nearest_buildings` (engine tier, new)** (NOTES.md V18): when a province changes hands, a country's
   table of each province's nearest building is updated from what changed (the gained and moved
   buildings against the provinces whose nearest stayed) instead of rebuilt for every province and every

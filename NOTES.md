@@ -12135,3 +12135,84 @@ What to patch: the flow-search stage's job (`0x140f39160`'s body, which tests in
 hour) and the hourly per-country stages skip a marked country except on its day; the merge into the
 per-province totals (`0x140f50be0`) must keep using its last result. Where that result lives and what
 else reads it is to be analysed before building.
+
+## V19: the AI's theatre queries computed in parallel (2026-12-06; 1.20.1 `b6eac19f...`)
+
+Measured as V17/V18 (`[diagnostics] game_speed = 1`, console `observe`, top speed, the game started without
+the launcher, this PC: 32 logical processors, the game's 11 job workers).
+
+### V19.1: the loop, and the two questions asked first
+
+`0x1410ea960` (one country's theatre update inside `ai_theatres.daily`, V18.5/V18.6 item 2):
+- It builds a vector of naval-base items: the country's own (the item list of V18.1, via `0x1407426c0`)
+  and its faction allies'. The loop (R15 the iterator, `[RBP-0x61]` the end) takes each item with
+  `+0x18 > 0` and asks `0x140d59c70(region = [RSI+0x120], &tag, item province (+0x10), 1)` (the call at
+  `0x1410eace4`) for a province; then the province object of the answer and the check
+  `0x140f20210(..., 3, ...)`. The first item whose answer passes ends the loop (return 1); with none it
+  sets `+0x138 = 1` and returns 0.
+- `0x140d59c70` reads only: the region's province list (`+0xb0`, count `+0xbc`), the country's item hash
+  (`0x140f16250`, V18.5) and naval distances (`0x140ef1040`, a matrix read). Its only other caller is
+  `0x14111a650` (left alone).
+
+**Does the loop stop early (precomputed queries wasted)?** Counted in game: 97% of the loops run to the
+end (no answer passes the check). About 520 queries per loop. Batches are kept small at first (16, then
+doubling) so an early stop wastes little: queries computed but not asked were 0.08% of those asked.
+
+**Can starting work from inside the AI's job hang?** No, in either design:
+- The game's job system: its waiter `0x14255ae80` calls each job's vtable+8 (run it inline if no worker
+  took it), then vtable+0x10 (wait; spin in `0x14255afb0`, then `SwitchToThread`). A waiter runs its own
+  unstarted jobs, so a job waiting for sub-jobs while every worker is busy runs them itself.
+- The design built: own helper threads (min(8, logical processors - 1), started on the first batch, not
+  in `DllMain`) take queries from a batch through an atomic index; the calling thread takes them too.
+  It waits only for queries a helper has already claimed (they are running), never for unclaimed ones,
+  so with every helper busy or asleep it simply computes the batch alone. Own threads rather than the
+  game's job workers: the workers are the ones busy with the AI, and the caller's wait never depends on
+  them.
+
+### V19.2: `theatre_queries`
+
+`src/plugin_theatre_queries.cpp`:
+- The loop's call of `0x140d59c70` is redirected to a thunk next to the game's code that passes the
+  loop's position (R15) and end (`[RBP-0x61]`) to the loader's answer function.
+- The answer for the item at the loop's position comes from a batch: the next qualifying items
+  (`+0x18 > 0`, the loop's own test) from there, 16 the first time in a call, then twice as many up to
+  512. A batch is checked against the loop (the item pointer and its province); anything else (another
+  flag, a position not in the batch) is asked the game's way.
+- A hook on the entry of `0x1410ea960` starts a new call per thread (call number and depth, thread-local):
+  a batch is never used outside the call that built it, nor after it returns.
+- The loop takes the answers in its own order and runs its own checks, so the result is the game's
+  whatever the order the queries were computed in; nothing the queries read is written while the loop
+  runs (the AI's parallel update reads game state only).
+
+### V19.3: checked in game
+
+`[diagnostics] theatre_check = 1`: every answer from a batch is also asked the game's way and compared
+(`theatre_queries: CHECK ...` on a difference; the game's answer is used).
+
+6-copy save `bench6_1936_11` (1 Dec 1936, wars), 15 windows (150 in-game days):
+- 10,843,377 answers checked in 20,869 loops: **0 differed**.
+- Per 10 days: 640,000 to 1,020,000 queries in 1,230 to 1,940 loops (97% to the end, 520 queries a loop),
+  7,200 to 11,500 batches; computed but not asked 0.08%.
+- With the check on, the windows take about as long as without the feature (each query is asked twice):
+  windows 2 to 7 129.2 s.
+
+### V19.4: timing
+
+Feature off (`theatre_queries = 0`) against on, the same save, `game_speed` windows of 10 in-game days
+(window 1 includes the load and is left out):
+
+| Save | Off | On | |
+|---|---|---|---|
+| `bench6_1936_11` (wars), windows 2 to 7 | 133.3 s | 137.6 s | no gain (noise) |
+| `bench6_1937_05` (1 May 1937, calm), windows 2 to 12, mean | 15.42 s | 14.88 s | **3.5% less** |
+
+- At war the runs part ways: the game is not deterministic across runs (from window 10 or so the
+  number of theatre loops and supply searches differs between runs of the same save), so only the
+  first windows compare, and those show no difference beyond noise.
+- Calm: steady in both runs (144 flow searches a day, about 3,800 theatre loops per 10 days); the on
+  run is faster in every window but one.
+- Less than V18.5's wait suggested (18% of the main thread asleep while one worker runs a country's
+  `ai_theatres.daily`): the queries are 59% of that worker's time, and what remains of the country's
+  update (the state resources `0x140d0f510`, the item hash) is still serial.
+- Note for measuring: a run whose console `observe` did not register (a human country, research
+  popups) was 16% slower and had to be redone; check "Now observing." in the console.
