@@ -314,3 +314,30 @@ prefix SupplyFlow supply_flow
 # FUN_1412b06c0 builds the start entry: the capital node's province.
 1412b0738 8b 42 04 90                  # MOVZX EAX,word ptr [RDX + 0x4]
 1412b0740 89 44 24 48 90               # MOV word ptr [RSP + 0x48],AX
+# The supply areas (0xd8 bytes, a country's per-province records: the vector at supply +0x58, the province
+# -> index map at +0x40): the province at +0 widened to an int (was uint16; +2..+7 are padding, zeroed at
+# creation and not copied). The map's reset FUN_14157f950 cleared map[(uint16)province], so above 65,535
+# the old index stayed, the next pass reused a record past the count or another province's, and its
+# (node, country) entries piled up every day; the merge into the per-province totals (+0x138) and the
+# node lists (+0xd0) took the province cut to 16 bits.
+prefix SupplyArea supply_area
+# FUN_14157e400, the record of a province (creates it): its province.
+14157e56e 89 ab 28 ff ff ff 90          # MOV word ptr [RBX + -0xd8],BP
+# FUN_14157f950, the map's reset.
+14157f980 41 8b 10 90                   # MOVZX EDX,word ptr [R8]
+# FUN_140f408d0 (the record's move) and FUN_140f42880 (the vector's assignment, twice): the province copied.
+140f408ea 8b 02 90                      # MOVZX EAX,word ptr [RDX]
+140f408ed 89 01 90                      # MOV word ptr [RCX],AX
+140f42a5a 8b 46 c0 90                   # MOVZX EAX,word ptr [RSI + -0x40]
+140f42a5e 89 03 90                      # MOV word ptr [RBX],AX
+140f42b3b 8b 46 c0 90                   # MOVZX EAX,word ptr [RSI + -0x40]
+140f42b3f 89 03 90                      # MOV word ptr [RBX],AX
+# The merge into the per-province totals: FUN_1412ae720, FUN_140f44b90, FUN_140f50be0.
+1412ae7de 8b 08 90                      # MOVZX ECX,word ptr [RAX]
+140f44c19 41 8b 6d 00 90                # MOVZX EBP,word ptr [R13]
+140f50c9a 41 8b 36 90                   # MOVZX ESI,word ptr [R14]
+# The node lists (+0xd0, 0x28-byte entries, the province an int at +0): FUN_1412ab950 and FUN_14129a150.
+1412abb6c 41 8b 55 00 90                # MOVZX EDX,word ptr [R13]
+1412abbfd 41 8b 4d 00 90                # MOVZX ECX,word ptr [R13]
+14129a1bd 45 8b 07 90                   # MOVZX R8D,word ptr [R15]
+14129a236 8b 12 90                      # MOVZX EDX,word ptr [RDX]

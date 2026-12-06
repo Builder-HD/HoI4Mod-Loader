@@ -1112,7 +1112,7 @@ def check_province_limit(img, codes, text_va, text):
     # The supply changes (NOTES.md V10), the land path changes (V11), the AI searches (V12, V13) and the naval
     # distances (V14): the same checks; a row with an anchor (the flow search's two copies) has a CODE pattern
     # that must match at the anchor row's change + the distance.
-    for table, label, want_rows, want_jumps in (('province_limit_supply.inc', 'supply', 277, 4),
+    for table, label, want_rows, want_jumps in (('province_limit_supply.inc', 'supply', 292, 4),
                                                 ('province_limit_paths.inc', 'land path', 13, 2),
                                                 ('province_limit_ai.inc', 'AI search', 11, 3),
                                                 ('province_limit_naval.inc', 'naval node', 18, 8)):

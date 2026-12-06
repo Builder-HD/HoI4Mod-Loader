@@ -19,9 +19,10 @@
 //  - supply (NOTES.md V10): the rail and river connection search from a supply node keeps provinces in
 //    16-bit heap entries and a path table of two uint16 a province, and the connection records (the
 //    connection map's and the flow paths') keep their from / to provinces as uint16, and so does the flow
-//    search's table and heap: all made ints (277 changes, 4 of them jumps to placed code,
-//    tools/province_limit_supply.txt). Above 65,535 a node's search marked and read another province (a
-//    crash at the game's start) and hubs there got no supply.
+//    search's table and heap, and a country's supply areas (their province, V17): all made ints (292
+//    changes, 4 of them jumps to placed code, tools/province_limit_supply.txt). Above 65,535 a node's
+//    search marked and read another province (a crash at the game's start) and hubs there got no supply;
+//    the supply areas of such provinces were never reset and gathered entries every day (slower each day).
 //  - the game's stale fix-up of definition.csv (NOTES.md V10.4): a run without the loader on such a map
 //    writes map/definition.csv.fixed.csv with the ids wrapped at 65,536, and later runs load it. While
 //    the index map is 32-bit, that copy is hidden from the game (the file stays on disk).
@@ -468,7 +469,7 @@ bool BorderPatches(std::vector<Patch>* out, uint8_t** cave, int* missing) {
 
 #include "province_limit_supply.inc"
 
-const int kExpectedSupplySites = 277;
+const int kExpectedSupplySites = 292;
 
 // The flow search's pop (22 bytes at `movzx eax,word [rsp+0x72]; mov [rbp+0x170],eax; movzx ecx,word
 // [rsp+0x70]; mov [rbp+0x168],ecx`): the popped province is the int at rsp+0x70, its came-from the int at
@@ -626,7 +627,7 @@ const CaveCode kAiCaves[] = {
 // The tables applied above 65,535 provinces, all or nothing with the index map.
 const RewriteTable kTables[] = {
     {"supply", "supply",
-     "the connection search, the connection records and the flow search keep 32-bit province ids", kSupplySites,
+     "the connection search, the connection records, the flow search and the supply areas keep 32-bit province ids", kSupplySites,
      PL_COUNT(kSupplySites), kExpectedSupplySites, kSupplyCaves, PL_COUNT(kSupplyCaves)},
     {"land path", "land paths", "the land A* keeps 32-bit province ids and its caches one key per province",
      kPathSites, PL_COUNT(kPathSites), kExpectedPathSites, kPathCaves, PL_COUNT(kPathCaves)},

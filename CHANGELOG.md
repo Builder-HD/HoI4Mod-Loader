@@ -32,6 +32,12 @@ A–F; NOTES.md has the findings and test results behind each.
   hidden from the game while province_limit is active (the file stays on disk, NOTES.md V10.4).
   When such a map gets no patches, `loader.log` says so plainly and warns about that file. A change
   may now be up to 32 bytes (was 16; a longer supply change had left every patch out, V10.5).
+- **`province_limit`: supply areas above 65,535 fixed** (NOTES.md V17.2). A country's supply areas (one
+  record a province) kept their province in 16 bits, and the reset before each pass cleared the map
+  entry of province n - 65,536 instead: above 65,535 the old record stayed in use and gathered entries
+  every in-game day (the game slower each day; on 5 copies 28 entries a search after 80 days instead of 4,
+  on 6 copies the time per day more than doubled in 60 days), and their supply was merged into the
+  totals of the wrong province. The province is now an int (15 more supply changes, 292).
 - **Test switch `HOI4_LOADER_TEST_MISSING_SIGNATURE`** (sigscan.cpp): the signature or site row of that
   name counts as not found, so a feature's "code not as analysed" path (e.g. province_limit's `NOT ACTIVE`
   log and its stale-file warning) can be tried in game on a supported build.
