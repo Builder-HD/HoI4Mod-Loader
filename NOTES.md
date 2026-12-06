@@ -11580,8 +11580,9 @@ index map, borders, scratch buffer, supply, land paths, AI searches, naval dista
 after 30 minutes (peak 15.4 GB; reserved 21 GB). The game's own data grows with the war and the
 history; not looked at further.
 
-**Lag.** At top speed every core is busy and the main thread spends most of a tick waiting for one
-worker: supply's distances (V17). On this PC OneDrive also synced the user folder (Documents), so
+**Lag.** At top speed the main thread sets the pace. During wars most of its extra time went to
+rebuilding a country's nearest-building table after each control change (millions of map distances),
+and supply's per-province records grew every day above 65,535 (both V17). On this PC OneDrive also synced the user folder (Documents), so
 every big file the game writes there was uploaded: the 1.2 GB naval cache, ~47 MB autosaves, about
 31,000 CPU-seconds in a few hours, more than the game. Keep the user folder out of a sync, or pause
 the sync, while playing maps this big.
@@ -11590,3 +11591,338 @@ the sync, while playing maps this big.
 Saint Helena 80081; on 5 copies 78594 -> southern Africa, Labrador, Angola). The console command passes
 the full int on (`0x140278370` -> `0x1402ba7f0` -> `0x140c19360`), so it is not a 16-bit cut. Open, low
 priority.
+
+## V16: review list, everything `feature/province-limit` changes (2026-12-05)
+
+For the owner's review before a merge (no merge without the owner's approval).
+
+**What the branch carries.** `git log origin/main..feature/province-limit` had 194 commits on 2026-12-05 (before V17's): the last 26
+(from `93b9b20`, NOTES V6) are province_limit; the 168 before them are `feature/galaxy-space` (planets,
+globe, space, ship domains, the Death Star, the galaxy band's generator), which is not on main either.
+Merging this branch into main merges those too. The branch is also 18 commits behind origin/main (PRs
+#36 to #39). The province_limit part alone: `git diff feature/galaxy-space...feature/province-limit`, 38
+files.
+
+### V16.1: the game's code, patched in memory (hoi4.exe 1.20.1 only)
+
+521 changes (one or a few instructions each) in 97 functions, 2 replaced functions and 19 jumps to placed code. Each part is
+all or nothing: a pattern not found exactly once leaves the whole part out (logged), nothing half-applied.
+Nothing on disk changes.
+
+| Part | When | Changes | Where (functions) | What |
+|---|---|---|---|---|
+| Index map | > 65,535 provinces | 93 (92 reads) + the builder replaced (hook `province_index_build`, `0x140ab2a20`) | 47 functions: the map load (`0x140aaf960`, `0x140ab10a0`), province picking and lookups (`0x141638070`, `0x14163a600`, `0x1412e30f0`, ...), the border builder (`0x141bb61b0`), map modes and tooltips (`0x1417xxxxx`), ... | the per-pixel province index is uint32 instead of uint16; the loader builds it (`src/province_limit_sites.inc`, NOTES V6, V8) |
+| Borders | every map | 94, 2 jumps | 7: the border builder `0x141bb61b0` (58), `0x141312930` (20), `0x1413123e0`, `0x14130c900`, `0x141312640`, `0x141a70230`, `0x14130bf10` | area labels, chain slots, border record numbers and the records' province ids 32-bit (NOTES V8, V9) |
+| Scratch buffer | every map, if needed | hook `scratch_alloc` (the per-thread allocator) and the size | the startup's size, the buildings loader's allocations | sized from (provinces + states) x building types; a warning past 90% (NOTES V9) |
+| Supply | > 65,535 provinces | 292, 4 jumps | 33: the flow search `0x14129fe60` / `0x1412a11e0` (42 each), the connection search `0x141aa2eb0` (64), the connection records, `0x1412b62d0`, the supply areas (`0x14157e400`, `0x14157f950`, 7 more), ... | province ids in supply's searches, records and supply areas 32-bit (NOTES V10, V17) |
+| Land paths | > 65,535 provinces | 13, 2 jumps | 5: the A* `0x140e9d990`, its open set `0x140e9ad40`, path rebuild `0x140e9b530`, the two caches `0x140e9c9f0` / `0x140e9d520` | 32-bit ids in the A*, its caches one key per province (NOTES V11) |
+| AI searches | > 65,535 provinces | 11, 3 jumps | 2: `0x141398580`, the railway gun AI `0x1415607d0` | 24-bit ids in their queues (NOTES V12, V13) |
+| Naval distances | every map | 18, 8 jumps | 6: the builder `0x140ab0770`, readers `0x140dd3090`, `0x140ef1040`, `0x140f1fe80`, `0x14129fe60`, `0x1412a11e0` | sea nodes uint16 (0xffff = none), the matrix index unsigned (NOTES V14) |
+
+Below 65,536 provinces only the borders, the scratch buffer (only when the buildings need more than
+4 MiB) and the naval distances apply; for vanilla's map each of them changes nothing in what the game
+computes (vanilla's counts fit). Vanilla with the loader was played in V17.1 (a new game, 60 days); the
+full in-game regression (a save loaded, borders checked) is still open (V16.5).
+
+Every change is listed with its address, its pattern and its new bytes in `src/province_limit_*.inc`
+(generated from the specs `tools/province_limit_*.txt`, which give each change's original instruction in a
+comment), the placed code in `src/plugin_province_limit.cpp` (`kBorderCaves`, `kSupplyCaves`,
+`kPathCaves`, `kAiCaves`, `kNavalCaves`), the signatures in `src/signatures.h`. `tools/check_code_shapes.py`
+checks every row on a copy of the exe (each found once, span inside the pattern, jumps 5 bytes or more).
+
+### V16.2: files
+
+- **Hidden file** (`src/vfs.cpp`, new `register_hidden_file`): while province_limit is active on a map above
+  65,535 provinces, the game's stale 16-bit `map/definition.csv.fixed.csv` in the user folder is hidden
+  from the game's reads, attribute queries and directory listings (only when its content is that fix-up);
+  the file stays on disk. The attribute and listing hooks are placed only when a feature uses this.
+- **Virtual file** `common/scripted_triggers/hoi4_loader_feature_province_limit.txt` (the feature's guard
+  trigger, as every feature has).
+
+### V16.3: the loader itself
+
+- `src/main.cpp` (`HookQueue`): a hook on a function another feature hooks already is refused and
+  logged, and that feature's hook stays (it used to be removed with the failed one, V17.8).
+- `src/sigscan.cpp`: the test switch `HOI4_LOADER_TEST_MISSING_SIGNATURE` (one signature counts as not
+  found; a no-op when the variable is unset).
+- `src/mod_list.cpp/.h`: `WinningFile` and `DefaultMapFile` shared (the mod's definition.csv / default.map
+  as the game picks them), used by province_limit and large_map.
+- `src/plugin_large_map.cpp`: uses the shared lookups (no behaviour change).
+- `src/features.cpp`, `src/loader.h`, `loader_config.ini`: the feature registered (`province_limit`, engine
+  tier, on by default like the other engine features; `province_limit = 0` in loader_config.ini turns it
+  off), the hidden-file API.
+- `CMakeLists.txt`: `src/plugin_province_limit.cpp`.
+
+- `src/plugin_map_distance.cpp`, `src/fixed_sqrt.h` (V17): the feature `map_distance` (engine tier, on by
+  default): the game's map distance (`0x1425768b0`) answered from a table of square roots, bit for bit the
+  game's results.
+- `src/perf_diagnostics.cpp` (V17): under `[diagnostics] game_speed = 1` only, the switches `call_counts`,
+  `distance_pairs`, `supply_sizes`; nothing of it is placed when they are off.
+
+### V16.4: tools and tests (not in the DLL)
+
+`tools/code_sites.py` (site tables from a spec), `tools/province_limit_sites.py` (the index map's sites),
+`tools/province_limit_*.txt` (specs), `tools/check_code_shapes.py` (+144 lines: the tables' checks),
+`tools/border_counts.cpp`, `tools/sqrt_check.cpp` (V17), `tools/crash_trace.py`, `tools/function_strings.py`, `tools/decompiler/*.java`
+(Ghidra scripts); `tests/run_smoke.sh` (the signature count, the test switch scenario).
+
+### V16.5: open points
+
+- `goto_province <id>` jumps to another province than asked on the planets maps (80068 -> Saint Helena
+  80081, 78594 -> southern Africa). The console command passes a full int on (`0x140278370` ->
+  `0x1402ba7f0` -> `0x140c19360`), so not a 16-bit cut; low priority, not looked at further.
+- Vanilla regression in game: load, start, a save loaded, borders right (V17.1 only played a new game).
+- Untested: maps taller than 15,616 rows; more than 6 copies; another game version (the patches are
+  1.20.1's only; on another build province_limit logs `NOT ACTIVE` and leaves everything out).
+
+## V17: measured before optimizing: supply areas above 65,535, map distances from a table (2026-12-06; 1.20.1 `b6eac19f...`)
+
+Measured with `[diagnostics] game_speed = 1` (the real time per 10 in-game days in `loader.log`), console
+`observe`, top speed, unpaused, this PC (the same one as V14.2), the game started without the launcher.
+A run: load the save (or start a new game), let 10 days pass (the first window includes the map
+distance table filling up and the first days' AI setup, left out), then time 60 in-game days (windows
+2 to 7). One run per cell, so take differences under about 5% as noise.
+
+### V17.1: timing, 60 in-game days at top speed (real seconds)
+
+| Map | Start | `map_distance = 0` | `map_distance = 1` | Distance calls per day |
+|---|---|---|---|---|
+| Vanilla, no mods | new game (Germany), 1 Jan 1936 | 30.0 | 29.5 | about 180,000 |
+| 4 copies (planets test) | new game, 1 Jan 1936 | - | 52.7 | about 430,000 |
+| 5 copies, before V17.2 | `bench5_1936_02` (9 Feb 1936, peace) | 63.7 | 61.1 | 1.0 to 4.5 million, growing |
+| 5 copies | the same | 60.2 | 61.3 | about 550,000 |
+| 6 copies, before V17.2 | `bench6_1936_11` (1 Dec 1936, wars) | 311.3 (29.6 to 72.8 per 10 days, growing) | 178.9 (18.5 to 41.9, growing) | 36 to 187 million, growing |
+| 6 copies | the same | 222.5 (53.1 42.0 30.3 36.3 27.7 33.1) | 165.5 (29.1 29.6 29.3 22.7 26.8 28.0) | 6 to 24 million |
+
+- **Vanilla and 5 copies:** no measurable gain (the distances are a few percent of the time there).
+- **6 copies at war:** 26% less over the 60 days with `map_distance`. The gain is largest in the first
+  30 days (125 s against 88 s), when many provinces change hands: the main thread's nearest-building
+  table (V17.4) is then rebuilt often, and each rebuild measures provinces x buildings distances. Later
+  (days 30 to 60) 97 s against 78 s, about 20%.
+- **Before V17.2** both columns grew by the day: the supply-area bug (V17.2) piled up entries. With the
+  fix the time per day is flat (on) or falls back as the war settles (off).
+
+### V17.2: supply areas above 65,535 (15 changes)
+
+`supply_sizes = 1` (V17.8) showed it: on 5 copies supply's search for a province's cheapest node
+(`0x1412af0c0`) walked 4 record entries on average after 10 days and 28 after 80 days, every lookup past
+65,535 on a record whose province was another one. A country's supply areas are one record (0xd8 bytes)
+per province: a vector at supply +0x58 (count +0x64), the province -> index map at +0x40, the record's
+province a uint16 at +0 (+2..+7 padding). `0x14157e400` gets or creates a province's record; the map's
+reset `0x14157f950` sets `map[record.province] = -1` for every record before the next pass. With the
+province cut to 16 bits the reset cleared the map entry of province n - 65,536, so above 65,535 the old
+index stayed: the next pass used the record past the count, or another province's, and appended its
+(node, country) entries (`0x14129a290`, no check for a duplicate) to the old ones every day. The
+per-province totals (gamestate +0x138) and the node lists (+0xd0) were merged into the province cut to
+16 bits too.
+
+Fixed (`tools/province_limit_supply.txt`, prefix `SupplyArea`): the record's province an int (the
+creation writes 4 bytes, the reset, the record's move `0x140f408d0` and the vector's assignment
+`0x140f42880` read and copy 4 bytes), the merge into the totals (`0x1412ae720`, `0x140f44b90`,
+`0x140f50be0`) and the node lists (`0x1412ab950`, `0x14129a150`) read the int. After the fix 5 copies
+stay at 4 entries a search after 80 days (0 lookups past the count, 0 on another province's record) and
+6 copies run flat (V17.1).
+
+### V17.3: `map_distance`
+
+The game's map distance `0x1425768b0` (called by `0x140ab3de0`, the province distance; `0x140ef0b80`
+around it) takes the length of a squared pixel distance in 5-decimal fixed point with a Newton loop of
+its own (`0x142579040`, a 64-bit divide in every step; about 36 ns a call). Every input from 1 to
+2^31 - 1 needs the root of k x 100,000 for one k below 2^21 (k = the input, or input >> 10 from 2^21 up,
+whose result the game shifts left by 5), so a table of 2^21 uint32 (8 MiB) holds every result. A slot
+is filled on first use by `src/fixed_sqrt.h`, the game's loop step for step; `tools/sqrt_check.cpp`
+compares it with the game's code (run on a copy) for every input: identical. About 3 ns a call once
+filled; about 540,000 slots fill on the 5-copy map in the first days, then a few a day.
+
+### V17.4: where the time goes (6 copies, `map_distance` on)
+
+Measured on the 6-copy save with `map_distance` on, no counting.
+- **Profile run:** 26 windows (260 in-game days from 1 Dec 1936). Real seconds per 10 days: 32.2 33.9
+  28.3 27.0 27.5 28.0 25.0 25.6 while the wars go on (to about day 90), then 16.9 to 18.8.
+  `tools/sample_profile.py` took 420 s from window 3 on, so about 230 in-game days, war and calm mixed.
+- **Count run:** 12 windows with `call_counts` (26 functions) and `distance_pairs`. The stubs slow it to
+  60 to 130 s per 10 days, so its times don't count; its calls per day do.
+
+**Threads.** In the 420 s the main thread ran 399 s (95%). The 11 workers ran 37 to 167 s each, 54 to 72%
+of their samples waiting (`ZwWaitForAlertByThreadId` from the job system's `0x14255d2a0`). The main
+thread is the critical path: what it does, or waits for, sets the time per day.
+
+**The main thread** (self time, % of its samples; calls per in-game day from the count run):
+
+| # | Function | What | Self | Calls a day | Grows with |
+|---|---|---|---|---|---|
+| - | `ntdll!ZwDelayExecution` from `0x1401ee510` | `ai_update` (hourly) sleeps until the AI's parallel update is done | 19.1% | hourly | countries (AI on the workers) |
+| 1 | `0x14255afb0` | waits for jobs it handed out (spins, helps) | 5.2% | - | - |
+| 2 | `0x1412a11e0` | supply's flow search, run by the main thread while it waits for supply's jobs | 4.8% | 120 to 145 | countries x supply's graph (provinces) |
+| 3 | `0x1422f5370` | 3D entities: attachment nodes (rendering) | 3.2% | about 110 (once a frame) | units on screen, frames |
+| 4 | `0x1416b6910` | walks a province's neighbours and compares controllers; hourly from `0x1416b6030` ("no location for unit") | 3.1% | 210,000 to 242,000, rising | divisions |
+| 5 | `0x14163be60` | map icons' positions (from `0x140fc2b80` <- `0x140e8f060`) | 2.4% | about 520 | units and icons on the map, frames |
+| 6 | `0x140ef1040` | naval distance lookup (the matrix, NOTES V14) | 2.4% | not counted (no unwind entry) | sea nodes, fleets |
+| 7 | `0x140f27070` | one distance of the nearest-building table (below) | 1.6% | 13 to 45 million at war, 270,000 after | provinces x buildings x control changes |
+| 8 | `0x1422a8c10` | interface text (rendering) | 1.6% | about 110 (once a frame) | frames |
+| 9 | `0x14157e400` | a province's supply area record (V17.2) | 1.4% | about 6 million (p6 run) | provinces x countries |
+| 10 | `0x1416c5450` | map update per frame | 1.3% | about 55 | frames |
+
+Inclusive on the main thread:
+- the day/hour tick `0x1401f53d0`: 66%;
+- the frame (map, interface, 3D): about 30%.
+
+Under the tick:
+- waiting for jobs (`0x14255ae80`): 27%. Supply's jobs `0x1412af910` run on the main thread too: 7.3%.
+- `ai_update`: 24%, 16% of it sleeping.
+- supply's hourly update `0x140f4d4c0`: 19.5%, called 24 times a day. It hands out each country's
+  supply jobs (`0x140f50620` -> `0x1412af910` -> `0x1412b06c0` -> `0x1412a11e0`, 168 a day, one per
+  country) and waits for them.
+- `HourlyCountryComponentUpdate` `0x1401ee990`: 12%.
+- the nearest-building table `0x140f1ed90` -> `0x140f1ea50` -> `0x140f24b70`: 8% over the whole
+  profile. The earlier profile, taken only at war, had it at 27%.
+- the countries' daily update `0x1401eafe0`: 5.5%.
+
+**The workers** (the four busiest; self time without the waiting, % of the thread's samples):
+
+| Thread | Top functions (self) |
+|---|---|
+| 15948 (167 s; 26% inside a job that waits for sub-jobs, `0x1401cdba0`) | `0x1412a11e0` 3.4, `0x14157e400` 0.9, `0x1412c0970` 0.6, `0x1412ab640` 0.6, `0x1405a63d0` 0.5, `0x140f50be0` 0.5, `0x1412ae9f0` 0.4, `0x14129fd80` 0.3, `0x140204d60` 0.3, `0x14129a290` 0.2 |
+| 42892 (112 s; 14% the AI's `CAICore.update_parallel` -> `ai_theatres.daily`) | `0x1412a11e0` 3.7, `0x140f16250` 3.4, `0x140ef1040` 3.1, `0x140d0f510` 2.5, `0x140d59c70` 1.9, `0x14157e400` 1.6, `0x1412b9910` 0.8, `0x1412ab640` 0.8, `0x1405a63d0` 0.5, `0x1401e0970` 0.5 |
+| 41548 (94 s) | `0x1412a11e0` 4.3, `0x1412ab640` 1.1, `0x14157e400` 1.0, `0x1405a63d0` 0.6, `0x140ba6870` 0.6, `0x1412ae9f0` 0.5, `0x141aa2eb0` 0.5, `0x140f50be0` 0.5, `0x1412b82a0` 0.4, `0x140cc6090` 0.4 |
+| 13272 (92 s) | `0x1412a11e0` 4.8, `0x1412ab640` 0.9, `0x14157e400` 0.8, `0x1405a63d0` 0.6, `0x140f50be0` 0.4, `0x1412ae9f0` 0.4, `0x140ba6870` 0.4, `0x140cc6090` 0.3, `0x141aa2eb0` 0.3, `0x140d0f510` 0.3 |
+
+What they are, with calls per in-game day:
+
+| Function | What | Calls a day | Grows with |
+|---|---|---|---|
+| `0x1412a11e0`, `0x1412ab640` (its heap), `0x1412ae9f0`, `0x14129fd80`, `0x14129a290`, `0x1412c0970` | supply's flow search and its helpers (V10, V13) | 120 to 145 searches | countries x supply's graph |
+| `0x14157e400` | a province's supply area record | about 6 million | provinces x countries |
+| `0x140f50be0` | merge into the per-province supply totals | 768 | countries (hourly, staggered) |
+| `0x141aa2eb0` | supply's connection search (V10.1) | not counted | provinces |
+| `0x1405a63d0` | a modifier value, read by combat, unit stats, production, AI (52 callers in one function) | 12 to 15 million, rising | divisions |
+| `0x140d59c70`, `0x140f16250`, `0x140ef1040` | the AI's theatres (`ai_theatres.daily` `0x141146c10` -> `0x1410ea960` -> `0x140d59c70`): a country's item for a province (`0x140f16250`, a linear search) and naval distances | `0x140d59c70` 65,000 to 86,000; `0x1410ea960` about 500 | countries x fronts (the item lists grow with the buildings a country controls) |
+| `0x140d0f510`, `0x1412b9910` | a state's resources (AI strategy, tooltips) | `0x1412b9910` about 300,000 | states x countries |
+| `0x140ba6870` | province map graphics, from "Update Provinces" `0x140bb03c0` | about 5,200 | provinces in view |
+
+Not counted: `0x140ef1040`, `0x1401e0970`, `0x1412ab640`, `0x140f16250` and `0x140d0f510` are leaf
+functions without an unwind entry, so `call_counts` refuses them. `0x140bb03c0` is hooked by another
+loader feature already, so it was left out (V17.8).
+
+**Classification.**
+- **Grows with provinces:**
+  - the nearest-building table (provinces x buildings, at every control change);
+  - supply's records and searches (provinces x countries);
+  - the map's province graphics.
+- **Grows with countries:**
+  - the AI's parallel update, which the main thread sleeps for;
+  - the hourly country update;
+  - supply's per-country jobs (168 a day).
+- **Grows with divisions:**
+  - `0x1405a63d0` (rising with the armies, 12 to 15 million a day);
+  - `0x1416b6910` (rising, 210,000 to 242,000);
+  - the 3D units and map icons per frame.
+
+**The nearest-building table** (`0x140f24b70`) is the war-time cost.
+- Each country (the objects `0x140f1ed90` walks; about 445, `0x140f1ea50` runs 10,680 times a day) keeps
+  a list of the provinces it controls that have one of a list of buildings (`0x140f25760`, level > 0).
+  It also keeps a table with each province's nearest one.
+- When a province changes controller (`0x140f21fe0`: 3 to 57 a day in this run), that province's item
+  moves from the old controller's list to the new one's (removed by swapping in the last). Both
+  countries are flagged (+0x129).
+- At the next hour the flagged country's whole table is rebuilt: for every province 1..N, every item,
+  `0x140f27070` (`<` against the best so far, start 0x1869e7960, so the first item in list order wins
+  a tie).
+- During the wars that is 1 to 2 rebuilds a day of 13 to 45 million distances. Once the wars end it is
+  at most one and 270,000 distances. That matches the drop from about 27 s to 17 s per 10 days: on
+  6 copies it is about 1 s of main-thread time per war day.
+
+### V17.5: the province pairs: the same every day?
+
+`distance_pairs = 1`, 6 copies, the main thread and the workers apart (11 windows of 10 days, after the
+first):
+
+| Caller | Calls a day | Distinct pairs a day | Calls per pair | Measured the day before too |
+|---|---|---|---|---|
+| main thread (the nearest-building table) | 0.12 to 25.6 million (mostly 7.8 to 18 million) | 6,000 to 17 million | 1.1 to 2.5 | 0.1 to 71% (mostly 25 to 67%) |
+| workers (supply) | 573,000 to 595,000 | 35,000 to 44,000 | 13 to 16 | 54 to 61% |
+
+- **Supply** measures the same pairs again and again: about 37,000 a day, each 15 times, more than half
+  of them again the next day. A per-(province, node) cache would remove over 90% of supply's distance
+  calls. With `map_distance` those are about 590,000 x 3 ns, about 2 ms a day, so caching supply's
+  distances gains nothing measurable. Supply's time is in its flow search (`0x1412a11e0`, above), not in
+  distances.
+- **The nearest-building table** measures 5 to 17 million distinct pairs a day, mostly once. Only 25 to
+  67% of them repeat from the day before, and on some days none: another country's table was rebuilt.
+  A pair cache would need tens of millions of entries (hundreds of MB) and would still miss a third or
+  more. Don't cache the distances; avoid the rebuild (V17.7).
+- The earlier "2.5 million distinct pairs, 1.7% repeated" (before V17.2) was the supply-area bug and
+  this table mixed together.
+
+### V17.6: the table under threads and in multiplayer
+
+- **Threads.** The table is filled lazily from every thread that asks (the main thread and the job
+  workers). A slot is an aligned uint32, read and written with plain 32-bit moves (volatile, no
+  locks): on x64 such a load or store is atomic, so a reader sees either 0 (not filled; no root is 0,
+  every k >= 1 gives a result above 0, k = 0 is the game's own input 0 and is not looked up) or the
+  whole value. Two threads that fill the same slot at once both compute the same value from the same k
+  (the computation reads nothing else) and store it; whichever store lands last, the slot holds that
+  value. A thread that reads 0 just computes it itself. No ordering with other memory is needed: the
+  slot is the only shared state. The table is allocated before the hook is enabled and never freed.
+- **Multiplayer.** The game keeps players in sync by running the same simulation on every machine and
+  comparing checksums; a different distance would change supply and AI decisions and desync. The table
+  gives the game's own results bit for bit for every possible input (V17.3), so a player with the loader
+  and one without compute the same numbers. Nothing else changes: the order of the calls and their
+  results are the game's.
+
+### V17.7: next optimizations, by measured gain
+
+In order of measured gain on the 6-copy map. The time per day is set by the main thread.
+
+1. **Update the nearest-building table instead of rebuilding it** (`0x140f24b70`).
+   - Gain: up to about 1 s per in-game day while wars go on (13 to 45 million distances a day; war
+     days take 2.5 to 3.4 s, calm days 1.7 s), so roughly a third of a war day. On vanilla and 5 copies
+     in peace it is rarely rebuilt.
+   - When a province with buildings changes controller:
+     - for the country that gains it, compare each province's current nearest with the one new item
+       (N distances, not N x items);
+     - for the country that loses it, rescan only the provinces whose nearest was that item, plus those
+       where the item swapped into its place ties the current best. A tie goes to the first item in
+       list order, and the swap changes the order.
+   - The result must be bit for bit the full rebuild's, for multiplayer. Keep each province's best
+     distance beside the table.
+   - A test switch can rebuild in full as well and compare the two in game.
+   - First find out what the buildings are (the list at +0x148 of `0x140169dd0`'s object) and every
+     other place that sets +0x129 or edits the lists.
+2. **Supply's hourly update** (`0x140f4d4c0`, 19.5% of the main thread, mostly waiting for supply's jobs):
+   - The flow search `0x1412a11e0` is the largest single function on every worker (3.4 to 4.8%) and on
+     the main thread (4.8%).
+   - Two directions, to be measured first:
+     - make the search itself cheaper: its heap `0x1412ab640` and the record lookups `0x14157e400`
+       (6 million a day);
+     - skip a country's recomputation when nothing it depends on changed since the last one.
+   - The second gains more but needs every input known (controllers, hubs, railways, weather,
+     ...): a missed one desyncs multiplayer. Measure how many of the 168 searches a day get the same
+     result as the day before.
+3. **The AI's parallel update**: the main thread sleeps 16% in `ai_update` waiting for it.
+   - On the workers the theatre code is `0x140d59c70`, with `0x140f16250` (a linear search over a
+     country's item list) and naval distance lookups.
+   - Look at what `0x140f16250` searches. If it is the same item lists as item 1, a province -> item map
+     makes it constant time.
+   - Gain to be measured: the sleep only shrinks if the slowest AI thread gets faster.
+4. **Not worth it now:**
+   - caching distances (V17.5);
+   - more speed in the square root (`map_distance` already answers from a table);
+   - the rendering (about 30% of the main thread, about 110 frames per in-game day at top speed; the
+     game's own drawing).
+
+### V17.8: diagnostics (`[diagnostics]`, only with `game_speed = 1`)
+
+- `call_counts = <addresses>`: calls per in-game day of up to 32 functions. Each gets a stub with a
+  `lock inc` on its counter; the counters sit side by side, so on functions called millions of times a
+  day from several threads the stubs fight over one cache line and cost a lot (with 24 counted
+  functions on 6 copies about half of the main thread's samples were in the stubs). Count, but time
+  without it. A function another feature hooks already (e.g. `0x1425768b0` with `map_distance`) is
+  left out with an error in `loader.log`; before this fix the failed hook removed the other feature's
+  hook too (`HookQueue` called `MH_RemoveHook` on `MH_ERROR_ALREADY_CREATED`), so `map_distance`
+  silently counted 0 calls.
+- `distance_pairs = 1`: calls of the province distance per day, the distinct pairs among them, and the
+  share of them measured the day before too, the main thread and the workers apart (4 bitmaps of
+  32 MiB).
+- `supply_sizes = 1`: supply's cheapest-node searches per day, the record entries they walk, lookups
+  past the record count or on another province's record.
