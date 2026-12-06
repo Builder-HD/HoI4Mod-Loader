@@ -249,10 +249,18 @@ bool HookQueue(void* target, void* detour, void** original, const char* name) {
         return false;
     }
     MH_STATUS s = MH_CreateHook(target, detour, original);
-    if (s == MH_OK) s = MH_QueueEnableHook(target);
+    if (s == MH_ERROR_ALREADY_CREATED) {
+        // Another feature hooks this function already: leave its hook alone (removing it here took
+        // that feature's hook out too).
+        Log("ERROR: hook %s at %p failed: the function is hooked already (by another feature); left out", name, target);
+        return false;
+    }
+    if (s == MH_OK) {
+        s = MH_QueueEnableHook(target);
+        if (s != MH_OK) MH_RemoveHook(target);  // only the hook created just now
+    }
     if (s != MH_OK) {
         Log("ERROR: hook %s at %p failed: %s", name, target, MH_StatusToString(s));
-        MH_RemoveHook(target);
         return false;
     }
     Log("Hook queued: %s at %p", name, target);

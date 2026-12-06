@@ -43,6 +43,9 @@ A–F; NOTES.md has the findings and test results behind each.
   square roots instead of its slow fixed-point loop: the same numbers bit for bit (every input checked),
   so multiplayer stays in sync with players without the loader. On 6 copies at war 25% less time per
   in-game day; on vanilla and 5 copies no measurable change (few distances asked there).
+- **Hooks: a feature's hook is no longer removed by another's failed one** (main.cpp `HookQueue`). A
+  second hook on the same function is refused and logged; the failed attempt used to remove the hook
+  already there (seen with `call_counts` on the map distance, which switched `map_distance` off).
 - **Test switch `HOI4_LOADER_TEST_MISSING_SIGNATURE`** (sigscan.cpp): the signature or site row of that
   name counts as not found, so a feature's "code not as analysed" path (e.g. province_limit's `NOT ACTIVE`
   log and its stale-file warning) can be tried in game on a supported build.
