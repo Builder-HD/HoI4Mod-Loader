@@ -54,6 +54,7 @@ Current features:
 | `globe` | engine (needs `lifecycle`) | `hoi4_loader_plugin_globe` | the map as a planet when zoomed out, turned on by a mod's `common/hoi4_loader_globe/` file; `set_globe_view` (saved), `is_globe_view`; display only, DX11 only, see below |
 | `camera_range` | engine (needs `lifecycle`) | `hoi4_loader_plugin_camera_range` | a raised `NFrontend.CAMERA_MAX_HEIGHT` works: the map camera's far plane follows it, see below |
 | `map_distance` | engine | `hoi4_loader_plugin_map_distance` | faster: the game's map distances (supply's reach, ...) from an exact table instead of its slow square root; the same numbers, see below |
+| `nearest_buildings` | engine (needs `lifecycle`) | `hoi4_loader_plugin_nearest_buildings` | faster: when a province changes hands, a country's table of its nearest buildings is updated from what changed instead of rebuilt for every province; the same table, see below |
 | `ship_domains` | engine (needs `lifecycle`) | `hoi4_loader_plugin_ship_domains` | navies that never mix (e.g. ships in space beside the navy at sea): built ships go to bases and fleets of their own domain, commands that would mix them are refused, see below |
 | `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
 | `spirit_views` | engine | `hoi4_loader_plugin_spirit_views` | a mod's Officer Corps spirit slots shown in a view of their own (e.g. a section the mod adds) instead of their type's, see below |
@@ -177,6 +178,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `province_limit` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_province_limit.txt` |
 | `camera_range` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_camera_range.txt` |
 | `map_distance` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_map_distance.txt` |
+| `nearest_buildings` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_nearest_buildings.txt` |
 | `ship_domains` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_ship_domains.txt` |
 | `terrain_speed` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_terrain_speed.txt` |
 | `spirit_views` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_spirit_views.txt` |
@@ -2506,6 +2508,24 @@ million a day) 25% less real time per in-game day; on vanilla and on 5 copies in
 million a day) no measurable change. `loader.log`: `map_distance: map distances from a table (...)`;
 `map_distance = 0` under `[features]` turns it off. `[diagnostics] game_speed = 1` logs the real time
 per 10 in-game days (and the distances asked for), to compare.
+
+## Nearest buildings updated, not rebuilt (`nearest_buildings`)
+
+Every country keeps a table with each province's nearest province of its own that has one of a few
+buildings (the game's code; supply and the AI read it). When a province with such a building changes
+hands, the game rebuilds both countries' tables in full: every province against every one of the
+country's buildings, on the main thread. On a big map at war that is millions of distances per
+rebuild, and the whole game waits for them. With the loader the table is updated from what changed:
+the provinces whose nearest building stayed are compared with the gained or moved buildings only,
+and the rest are measured as the game does. The result is the game's own table, entry for entry,
+ties too (the first building in the game's list order wins), so players with and without the loader
+stay in sync in multiplayer. Nothing to turn on; it applies to every map. On the 6-copy test map at
+war 18% less real time per in-game day (with `map_distance`); on vanilla no measurable change (the
+tables are rarely rebuilt there). `loader.log`: `nearest_buildings: nearest-building tables updated
+from what changed (...)`; `nearest_buildings = 0` under `[features]` turns it off. With
+`[diagnostics] game_speed = 1` the game speed line counts the updates; `nearest_check = 1` beside it
+also runs the game's full rebuild every time and logs any difference (for testing a new game version;
+it costs the time saved).
 
 ## Ship domains (`ship_domains`)
 

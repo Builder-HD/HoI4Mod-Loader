@@ -47,6 +47,7 @@ static Feature g_features[] = {
     {"province_limit", Tier::Engine, &ProvinceLimitInit, nullptr, false, 0},
     {"camera_range", Tier::Engine, &CameraRangeInit, "lifecycle", false, 0},
     {"map_distance", Tier::Engine, &MapDistanceInit, nullptr, false, 0},
+    {"nearest_buildings", Tier::Engine, &NearestBuildingsInit, "lifecycle", false, 0},
     {"ship_domains", Tier::Engine, &ShipDomainsInit, "lifecycle", false, 0},
     {"terrain_speed", Tier::Engine, &TerrainSpeedInit, "lifecycle", false, 0},
     {"spirit_views", Tier::Engine, &SpiritViewsInit, nullptr, false, 0},
@@ -236,15 +237,21 @@ static void SpeedFrame() {
         long long c, f;
         if (FeatureActive("map_distance")) MapDistanceStats(&c, &f);
         if (g_perfDiagnostics) PerfDiagnosticsRestart();
+        char discard[400];
+        if (FeatureActive("nearest_buildings")) NearestBuildingsStats(discard, sizeof discard);
     }
     g_speedDay = day;
     if (g_speedDays < 10) return;
     double ms = (now.QuadPart - g_speedStart.QuadPart) * 1000.0 / (double)g_qpcFreq.QuadPart;
-    char extra[160] = "";
+    char extra[400] = "";
     if (FeatureActive("map_distance")) {
         long long c, f;
         MapDistanceStats(&c, &f);
         sprintf_s(extra, "; map distances: %lld calls, %lld table slots filled", c, f);
+    }
+    if (FeatureActive("nearest_buildings")) {
+        size_t used = strlen(extra);
+        NearestBuildingsStats(extra + used, sizeof extra - used);
     }
     Log("Game speed: %d days (to day %d) in %.1f s: %.0f ms per in-game day%s", g_speedDays, day, ms / 1000, ms / g_speedDays, extra);
     if (g_perfDiagnostics) PerfDiagnosticsReport(g_speedDays);
@@ -294,6 +301,9 @@ void FeaturesInit(bool engineAllowed, const wchar_t* iniPath) {
             Log("Diagnostics: trigger timing needs the main-thread queue; off");
         }
     }
+    if (FeatureActive("nearest_buildings") && iniPath &&
+        GetPrivateProfileIntW(L"diagnostics", L"nearest_check", 0, iniPath) == 1)
+        NearestBuildingsSetCheck(true);
     if (iniPath && GetPrivateProfileIntW(L"diagnostics", L"game_speed", 0, iniPath) == 1) {
         if (MainThreadQueueAvailable()) {
             QueryPerformanceFrequency(&g_qpcFreq);

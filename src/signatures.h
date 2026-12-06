@@ -2384,6 +2384,16 @@ static const size_t kSigFixedSqrtScaleCalls[] = {0x28, 0xb1};
 // the square is within 1% of x. The whole function (src/fixed_sqrt.h follows it step for step).
 SIG(kSigFixedSqrtRoot, "40 53 4C 8B 19 48 8B DA 49 83 FB 01 7F 0C 48 C7 02 00 00 00 00 48 8B C2 5B C3 48 89 6C 24 10 48 B8 FF FF FF FF FF FF FF 7F 48 89 74 24 18 48 BE 09 E1 D1 C6 11 6B F1 29 48 89 7C 24 20 BF FF FF FF FF 4C 3B D8 7D 20 49 69 CB A0 86 01 00 48 8B C6 48 F7 E9 4C 8B C2 49 C1 F8 0F 49 8B C0 48 C1 E8 3F 4C 03 C0 EB 03 4C 8B C7 49 69 CB E8 03 00 00 48 8B C6 48 BD FE FF FF FF FF FF FF 7F 48 F7 E9 4C 8B CA 49 C1 F9 0E 49 8B C1 48 C1 E8 3F 4C 03 C8 49 8B C8 4F 8D 14 00 49 0F AF C8 48 8B C6 48 F7 E9 48 8B CA 48 C1 F9 0E 48 8B C1 48 C1 E8 3F 48 03 C8 49 2B CB 4D 85 D2 74 18 48 8D 04 29 48 83 F8 FC 77 0E 48 69 C1 A0 86 01 00 48 99 49 F7 FA EB 03 48 8B C7 4C 2B C0 49 3B C9 7F 0B 49 8B D1 48 F7 DA 48 3B CA 7D 05 48 85 C0 75 A3 48 8B 7C 24 20 48 8B C3 48 8B 74 24 18 48 8B 6C 24 10 4C 89 03 5B C3")
 
+// --- nearest_buildings: a country's table of each province's nearest building (NOTES.md V18; 1.20.1) -------
+// FUN_140f24b70(table): no items (+0x24) -> FUN_140f1f5e0 (the reset); else for p = 1 .. count (+0x3c) - 1:
+// table[p] (+0x30) = the first item (+0x18, province at +0x10) with distance < 0x1869e7960 and strictly
+// nearer than those before, distance by FUN_140f27070 (the call at +0x94). The whole function.
+SIG(kSigNearestRebuild, "40 56 48 83 EC 40 83 79 24 00 48 8B F1 75 0A 48 83 C4 40 5E E9 ?? ?? ?? ?? 4C 89 64 24 38 4C 63 61 3C 4C 89 74 24 28 41 BE 01 00 00 00 4D 3B E6 0F 8E B6 00 00 00 48 89 5C 24 58 48 B9 60 79 9E 86 01 00 00 00 48 89 6C 24 60 48 89 7C 24 68 4C 89 6C 24 30 45 33 ED 4C 89 7C 24 20 45 8B FE 90 48 8B 46 30 48 8B D9 49 8B FD 4E 89 2C F8 48 63 6E 24 48 85 ED 7E 51 66 0F 1F 84 00 00 00 00 00 48 8B 46 18 48 8D 4C 24 50 41 8B D6 4C 8B 04 F8 45 8B 40 10 E8 ?? ?? ?? ?? 48 8B 44 24 50 48 3B C3 7D 13 48 8B 4E 30 48 8B D8 48 8B 46 18 48 8B 04 F8 4A 89 04 F9 48 FF C7 48 3B FD 7C C2 48 B9 60 79 9E 86 01 00 00 00 41 FF C6 49 FF C7 4D 3B FC 7C 8D")
+static const size_t kNearestRebuildDistanceCall = 0x94;
+// FUN_140f27070(out, a, b): the distance of two provinces: the naval distance (FUN_140ef1040) of their sea
+// nodes (+0xc8 when +0xd2 & 3) or ids, else the map distance (FUN_140ef0b80). Static map data only.
+SIG(kSigNearestDistance, "48 89 5C 24 08 48 89 6C 24 18 56 57 41 56 48 83 EC 30 4C 8B 15 ?? ?? ?? ?? 4C 8B F1 48 63 EA 49 63 F8 83 FD 01 7C 16 41 3B AA 74 02 00 00 7D 0D 4D 8B 8A 68 02 00 00 49 8D 14 E9")
+
 #undef CODE
 #undef SIG
 #undef ANCHOR

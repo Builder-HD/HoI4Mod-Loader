@@ -43,6 +43,13 @@ A–F; NOTES.md has the findings and test results behind each.
   square roots instead of its slow fixed-point loop: the same numbers bit for bit (every input checked),
   so multiplayer stays in sync with players without the loader. On 6 copies at war 25% less time per
   in-game day; on vanilla and 5 copies no measurable change (few distances asked there).
+- **`nearest_buildings` (engine tier, new)** (NOTES.md V18): when a province changes hands, a country's
+  table of each province's nearest building is updated from what changed (the gained and moved
+  buildings against the provinces whose nearest stayed) instead of rebuilt for every province and every
+  building. The same table entry for entry, ties too (checked in game against the game's own rebuild on
+  107 updates during wars: no difference), so multiplayer stays in sync with players without the loader.
+  On 6 copies at war 18% less time per in-game day (with `map_distance`); calm days and vanilla
+  unchanged. `[diagnostics] nearest_check = 1` also runs the game's rebuild and logs any difference.
 - **Hooks: a feature's hook is no longer removed by another's failed one** (main.cpp `HookQueue`). A
   second hook on the same function is refused and logged; the failed attempt used to remove the hook
   already there (seen with `call_counts` on the map distance, which switched `map_distance` off).

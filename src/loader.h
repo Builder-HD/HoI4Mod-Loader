@@ -177,6 +177,10 @@ bool MapDistanceInit();          // plugin_map_distance.cpp
 // map_distance's counters for [diagnostics] game_speed: calls and table slots filled since the last call.
 void MapDistanceCount(bool on);
 void MapDistanceStats(long long* calls, long long* fills);
+bool NearestBuildingsInit();     // plugin_nearest_buildings.cpp
+// [diagnostics] nearest_check: every update also builds in full and compares. Stats for game_speed.
+void NearestBuildingsSetCheck(bool on);
+void NearestBuildingsStats(char* buf, size_t size);
 // perf_diagnostics.cpp: [diagnostics] call_counts, distance_pairs and supply_sizes, reported with game_speed.
 bool PerfDiagnosticsInit(const wchar_t* iniPath);
 void PerfDiagnosticsDay();
