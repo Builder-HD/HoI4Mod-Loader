@@ -12062,6 +12062,10 @@ hour, about 7 an hour (168 a day). In the samples: 544 batches, each at most a s
 ms); a supply job ran on 1 thread in 43% of the batch samples and on 6 in 36%; 3.3 of 11 workers busy
 on average. The hour waits for the largest of its ~7 searches while the other workers are idle.
 
+**Corrected in V20.1:** the flow search does not take index % 24. Counted in game, it runs every hour for
+every country that owns a state (168 a day with 7 such countries); only `0x1412bf440` and a 30-slot ring
+go by index % 24.
+
 ### V18.6: what more the job workers could take (report; nothing built)
 
 Asked: is the main thread waiting on a few big jobs; which of its top items are loops of independent
@@ -12135,6 +12139,10 @@ What to patch: the flow-search stage's job (`0x140f39160`'s body, which tests in
 hour) and the hourly per-country stages skip a marked country except on its day; the merge into the
 per-province totals (`0x140f50be0`) must keep using its last result. Where that result lives and what
 else reads it is to be analysed before building.
+
+**Corrected in V20.1:** supply is not updated once a day per country but every hour for every country with
+states, so "weekly instead of daily" is weekly instead of hourly, and the whole per-country chain (reset,
+fill, build, search) is what a marked country leaves out; V20.2 is the plan built on that.
 
 ## V19: the AI's theatre queries computed in parallel (2026-12-06; 1.20.1 `b6eac19f...`)
 
@@ -12216,3 +12224,107 @@ Feature off (`theatre_queries = 0`) against on, the same save, `game_speed` wind
   update (the state resources `0x140d0f510`, the item hash) is still serial.
 - Note for measuring: a run whose console `observe` did not register (a human country, research
   popups) was 16% slower and had to be redone; check "Now observing." in the console.
+
+## V20: supply weekly for countries a mod marks inactive (plan, 2026-12-06; 1.20.1 `b6eac19f...`)
+
+The owner's defaults (V18.7 was the estimate):
+- **Loader side (general):** a country the mod marks inactive (a country flag set by script) has its supply
+  flow search run weekly instead of hourly; everything else unchanged. The decision depends only on game
+  state (the flag, the date, the country's index), so every machine decides the same and multiplayer
+  stays in sync (all players with the loader and the mod).
+- **Mod side (the planets test):** a planet is inactive if no human country, ally of one or enemy of one
+  owns states or has units there. Re-checked daily.
+- A planet that becomes active again: its countries update supply right away.
+- Measure: timing on calm and war 6 copies; play-test that an inactive planet's armies don't have wrong
+  supply when you arrive.
+
+### V20.1: supply's hourly update, as it is (corrects V18.5 and V18.7)
+
+V18.5 said the flow search runs for the entries whose index % 24 is the hour. It does not. Counted in game
+(`call_counts`, 6-copy save, December 1936):
+
+| Function | Calls per in-game day | What |
+|---|---|---|
+| `0x140f4d4c0` | 24 | supply's hourly update (from the tick via `0x140f492c0`, `mov dl,1; jmp`) |
+| `0x1412b1160` | 10,704 (445 x 24) | resets a country's supply record (800 bytes at supply `+0x120` + index x 800; `+0x1a8 = -1`) |
+| `0x1412b10f0` | 10,680 (445 x 24) | the filter: keeps a country that owns a state (`country+0x484`, the count of its state list `+0x478`) |
+| `0x1412c1f30` | 168 | builds a kept country's record (its graph; sets `+0x1a8`, the capital's node) |
+| `0x1412af910` | 168 | the flow search job (`0x1412b06c0` -> `0x1412a11e0` 138 / its twin `0x14129fe60`) |
+| `0x1412bf440` | 7 | expires a country's timed entries, once a day per country (index % 24 == hour) |
+
+The save has 7 countries that own states (6 later, after an annexation). **Every country with land is
+rebuilt and searched every hour.** The only once-a-day part is `0x1412bf440` and the 30-slot ring at
+`+0x28c` of the per-country object `(supply+0x108)[i]`.
+
+An hour, in order (stage = a parallel-for of the game's job system over a list of country indices):
+1. `0x140f3a6d0` -> `0x1412b1160`: every record reset (all 445).
+2. `0x140f39620` -> `0x1412b2170(record, ...)`, 3. `0x140f39880` -> `0x1412b51f0(record, supply, entry)`
+   (or serially `0x1412aedb0` + `0x1412babe0`): fill the record's supply areas and lists (`+0x40`, `+0x200`).
+4. `0x140f39ae0` -> `0x1412b10f0`: drops the countries without states from the list.
+5. `0x140f39d50` -> `0x1412c1e20(entry)`: rebuilds the entry's own parts (`+0xa8`, `+0xe8`, `+0x1f8`, `+0x210`).
+6. `0x140f39fb0` -> `0x1412c1f30(entry)`: builds the record's graph, arms the search (`+0x1a8`).
+7. per-province and other stages (`0x140f3a940`, `0x140f3a470`, `0x140f3aba0`); the sub-items whose id %
+   24 is the hour (`0x140f38ca0`).
+8. `0x140f38f00` -> `0x1412c0970(record, entry)`.
+9. `0x140f39160` -> `0x1412af910(record, supply, entry)`: **the flow search** (V18.5: the hour waits for
+   the largest of them).
+10. `0x140f3a210` -> `0x140f44ac0`: per province, sums what the countries' records give it.
+11. `0x140f393c0` -> `0x1412ae720(record, ...)`: merges the record into the province records (`0xd8` each).
+12. serial: `0x1412bf440` and the ring for index % 24 == hour.
+
+### V20.2: the plan
+
+**What is skipped.** For a marked country in an hour that is not its update hour, the whole chain that
+recomputes its record is left out: 1 (the reset), 2, 3, 5, 6, 8, 9. Its record keeps the last full
+update's result, and 10 and 11 still merge it into the provinces every hour, so its armies keep the supply
+of the last full update (not none). Skipping only the search is not possible: 1 empties the record and 3
+appends to its `+0x200` list every hour.
+
+**When it runs in full** (all from game state, the same on every machine):
+- once a week: the hour where `(days since the start of the calendar + country index) % 7 == 0` and
+  `hour == country index % 24` (spread over the week and the day);
+- the first hour after the mark is cleared (a planet active again: right away, at the next hour);
+- the first hour after the game is loaded or started, and after anything that may have moved the records:
+  the record array's address or size changes (a new country), or the country's state count changes since
+  its last full update (conquest, annexation, release). A capital moved without a change of states waits
+  for the weekly update;
+- the country is not marked, or the feature is off.
+
+**The mark.** The country flag `hoi4_loader_supply_inactive` (`set_country_flag` / `clr_country_flag` in
+script). Read on the main thread at the start of each hourly update (`0x140f4d4c0` with `dl = 1` from the
+tick only; the load's and the tag changes' full updates are never touched): country `+0x110` is its flag
+container (`0x140dbf860`: `lea rax,[rcx+0x110]`, the getter `set/modify/has_country_flag` use), the same
+layout as the global flags. The skip set is fixed for the hour before the stages start; the per-record
+hooks on the workers only read it.
+
+**Hooks:** `0x140f4d4c0` (entry: decide the hour's set; only through the tick's `0x140f492c0`),
+`0x1412b1160`, `0x1412b2170`, `0x1412b51f0` (and the serial `0x1412aedb0`, `0x1412babe0`), `0x1412c1e20`,
+`0x1412c1f30`, `0x1412c0970`, `0x1412af910`: each returns at once for a record or entry in the set.
+Signatures for each; any missing: the feature is off (the game unchanged).
+
+**Checks before trusting it:**
+- `loader.log` logs each change of a country's mark; with `[diagnostics] game_speed = 1` the game speed
+  line counts the country-hours updated in full and kept.
+- In game: a calm planet marked inactive keeps its armies' supply (the supply map mode and the divisions'
+  supply status the same as before the mark); a planet that becomes active (a human lands, a human
+  declares war) updates within the hour after the daily re-check.
+- No exact check mode (as `theatre_check`): the kept record differs from a fresh one by design.
+
+**Mod side (planets test, `tools/make_planets_map.py`):** every state has `hl_planet_<n>` (the generator
+already writes it). Once a day (the first country's `on_daily` of the day: `global.hl_supply_day < global.num_days`):
+1. `hl_planet_active_<n>` cleared for every planet;
+2. every country that is human, or in a faction with a human, or a subject or overlord of one, or at war
+   with one (country flag `hl_supply_relevant`): each of its owned states makes its planet active;
+3. for each planet still inactive: a division of a human, of a human's ally or of a human's enemy
+   standing in a state of that planet (`divisions_count` with `owner`, `allied_with`, `enemy_of`, the
+   loader's `military_counts`) makes it active;
+4. every country: `hoi4_loader_supply_inactive` set if none of its owned states is on an active planet
+   or off the planets (a state without `hl_planet_<n>`, e.g. space), cleared otherwise.
+Written as the scripted effect `hl_supply_planets_update` (`common/scripted_effects/
+hoi4_loader_planets_supply.txt`) and an `on_daily` that calls it (`common/on_actions/...`).
+With no human at all (observe) every planet is inactive.
+
+**Expected gain** (V18.7, corrected by V20.1): supply is about 22% of a calm 6-copy day's main thread, its
+per-country part about 20%. With 5 of 6 planets inactive their countries are rebuilt and searched 1 hour
+in 168 instead of every hour: about 15% of the main thread saved on a calm day, less at war (supply's share
+is smaller there and the war is on the active planet). To be measured.
