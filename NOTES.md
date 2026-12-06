@@ -11796,7 +11796,7 @@ What they are, with calls per in-game day:
 | `0x140f50be0` | merge into the per-province supply totals | 768 | countries (hourly, staggered) |
 | `0x141aa2eb0` | supply's connection search (V10.1) | not counted | provinces |
 | `0x1405a63d0` | a modifier value, read by combat, unit stats, production, AI (52 callers in one function) | 12 to 15 million, rising | divisions |
-| `0x140d59c70`, `0x140f16250`, `0x140ef1040` | the AI's theatres (`ai_theatres.daily` `0x141146c10` -> `0x1410ea960` -> `0x140d59c70`): a country's item for a province (`0x140f16250`, a linear search) and naval distances | `0x140d59c70` 65,000 to 86,000; `0x1410ea960` about 500 | countries x fronts (the item lists grow with the buildings a country controls) |
+| `0x140d59c70`, `0x140f16250`, `0x140ef1040` | the AI's theatres (`ai_theatres.daily` `0x141146c10` -> `0x1410ea960` -> `0x140d59c70`): a country's item for a province (`0x140f16250`, a hash-map lookup, V18.5) and naval distances | `0x140d59c70` 65,000 to 86,000; `0x1410ea960` about 500 | countries x fronts (the item lists grow with the buildings a country controls) |
 | `0x140d0f510`, `0x1412b9910` | a state's resources (AI strategy, tooltips) | `0x1412b9910` about 300,000 | states x countries |
 | `0x140ba6870` | province map graphics, from "Update Provinces" `0x140bb03c0` | about 5,200 | provinces in view |
 
@@ -11900,8 +11900,8 @@ In order of measured gain on the 6-copy map. The time per day is set by the main
      ...): a missed one desyncs multiplayer. Measure how many of the 168 searches a day get the same
      result as the day before.
 3. **The AI's parallel update**: the main thread sleeps 16% in `ai_update` waiting for it.
-   - On the workers the theatre code is `0x140d59c70`, with `0x140f16250` (a linear search over a
-     country's item list) and naval distance lookups.
+   - On the workers the theatre code is `0x140d59c70`, with `0x140f16250` (a hash-map lookup, not a
+     linear search: V18.5) and naval distance lookups.
    - Look at what `0x140f16250` searches. If it is the same item lists as item 1, a province -> item map
      makes it constant time.
    - Gain to be measured: the sleep only shrinks if the slowest AI thread gets faster.
@@ -11926,3 +11926,212 @@ In order of measured gain on the 6-copy map. The time per day is set by the main
   32 MiB).
 - `supply_sizes = 1`: supply's cheapest-node searches per day, the record entries they walk, lookups
   past the record count or on another province's record.
+
+## V18: the nearest-building table updated, not rebuilt; 6 copies next to vanilla; where the workers wait (2026-12-06; 1.20.1 `b6eac19f...`)
+
+Measured as V17 (`[diagnostics] game_speed = 1`, console `observe`, top speed, the game started without
+the launcher, this PC). One run per cell; take differences under about 5% as noise.
+
+### V18.1: `nearest_buildings`
+
+What V17.4 found, completed:
+- **The table.** Each country object (about 445, walked hourly by `0x140f1ed90` -> `0x140f1ea50`) has an
+  item list at +0x18 (8-byte pointers, count +0x24; an item's province is an int at item +0x10) and a
+  table at +0x30 (one item pointer per province, count +0x3c). Items are the provinces the country
+  controls that have one of the buildings of the list at +0x148 of `0x140169dd0()`'s object at a level
+  above 0 (`0x140f25760`).
+- **The build** `0x140f24b70(obj)`: with no items it tail-jumps to the reset `0x140f1f5e0`. Otherwise for
+  every province p = 1..count-1: `table[p] = 0`, best = 0x1869e7960, and for each item in list order
+  `d = 0x140f27070(&out, p, item province)`; a strictly smaller d takes the entry, so the first item in
+  list order wins a tie.
+- **The distance** `0x140f27070` reads static map data only: a province flagged at +0xd2 (& 3) uses its
+  sea node (+0xc8), and two sea nodes give the naval distance `0x140ef1040`, anything else the map
+  distance `0x140ef0b80`.
+- **Who changes it.** The controller change `0x140f21fe0` removes the item from the old controller's
+  list by swapping the last item into its place, zeroes the old controller's table entries that pointed
+  to it, adds it to the new controller's list (`0x140f16250` find, `0x140f164b0` create) and flags both
+  (+0x129). The flagged tables are rebuilt at the next hour; `0x140f15ce0`, `0x140f1ae30` and the load's
+  parallel job over all countries `0x140f29d30` call the build too.
+
+The hook on `0x140f24b70` (`src/plugin_nearest_buildings.cpp`) keeps, per table, the list as of its last
+build (item pointer and province) and one bit per province (no item within the bound). At the next
+build:
+- Items in both lists (the same pointer and province) are **kept**: their distances have not changed.
+  The longest run of kept items whose order did not change (a longest increasing subsequence of their
+  old indices) is **unmoved**; every other item (new, or kept but moved by a swap) is a **candidate**.
+- A province whose entry is an unmoved kept item B: the nearest is B or a candidate. No kept item can be
+  nearer than B; one as near as B came after B in the list and, unmoved, still does. A candidate wins
+  if it is nearer, or as near and earlier in the list (the game's tie rule).
+- A province with no item before (its bit): only the new items, in list order, strictly nearer.
+- Any other province (its item removed or moved, or the entry zeroed): all items, as the game does.
+- A cost check builds in full by the game's code when the update would not save at least half; so do a
+  changed table array or size, a duplicate item, and the first build after a game is entered (the states
+  are cleared on `OnGameEntering`). With no items the game's reset runs.
+- The load builds the tables from several threads at once; each table is built by one thread at a time,
+  and the per-table states sit in a map behind an SRW lock.
+
+### V18.2: checked in game
+
+`[diagnostics] nearest_check = 1`: every update also runs the game's full build and compares the two
+tables entry by entry (the item pointer, so a tie too); differences are logged (`nearest_buildings:
+CHECK province ...`), the game's table is kept.
+
+6-copy save `bench6_1936_11` (1 Dec 1936, wars), 12 windows (120 in-game days):
+
+| Window | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Updates checked | 12 | 16 | 14 | 14 | 10 | 4 | 14 | 6 | 8 | 4 | 5 | 0 |
+| Differed | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+107 updates, 0 differences. In window 1 two more tables were built in full by the game's code: their
+first builds after loading (no state yet). With the check on the windows take as long as without the feature (168.6 s for
+windows 2 to 7, against 165.5 s in V17.1): it does both.
+
+### V18.3: timing
+
+The same save, the check off; windows 2 to 7 (60 days, real seconds per 10 days):
+
+| `map_distance` | `nearest_buildings` | Windows 2 to 7 | Sum |
+|---|---|---|---|
+| 0 | - | 53.1 42.0 30.3 36.3 27.7 33.1 (V17.1) | 222.5 |
+| 1 | - | 29.1 29.6 29.3 22.7 26.8 28.0 (V17.1) | 165.5 |
+| 1 | 1 | 23.9 23.5 24.2 21.0 21.8 21.4 | **135.8** |
+
+- 18% less than `map_distance` alone, 39% less than neither.
+- An update measured 0.5 to 8 million distances per 10 days (6 to 18 updates); the full builds measured
+  13 to 45 million a day (V17.4). The rest of a war day is the war itself (supply, AI, combat).
+- After about day 90 the wars end and no table changes: windows 10 to 15 take 16.6 16.3 16.0 17.0 16.9
+  16.8 s (99.6 s per 60 days), the same as before.
+- Vanilla: 6 updates per 10 days at most (from spring 1937), 0.16 million distances; no change in time.
+
+### V18.4: 6 copies next to vanilla, at the same in-game dates
+
+Vanilla (no mods, the loader with every feature on): a new game (Germany), observed from 1 Jan 1936 to
+about 10 May 1937; its windows at the 6-copy save's dates. The 6-copy save starts 1 Dec 1936 at war and
+is calm from about 1 Mar 1937.
+
+| Period (60 in-game days) | Vanilla | 6 copies | 6 copies / vanilla |
+|---|---|---|---|
+| Jan to Mar 1936 | 31.0 (V17.1: 30.0, 29.5) | 57.1 (a new game; each planet is still one country, not comparable) | - |
+| about 1 Dec 1936 to 30 Jan 1937 (6 copies at war) | 37.1 | 135.8 (165.5 before V18) | **3.7** (4.5 before) |
+| about 11 Mar to 30 Apr 1937 (6 copies calm) | 37.6 | 99.6 | **2.6** |
+
+Calm 6 copies are within the 2 to 3 times vanilla aimed for. Vanilla itself is unchanged by V17/V18
+(31.0 s against 30.0 to 31.4 s), and its borders, the load of a save and a start are right.
+
+### V18.5: where the main thread waits (6 copies, calm)
+
+`tools/sample_profile.py` with its new raw output (every sample: the round, the thread, the stack), 120 s
+from about 30 May 1937 (calm, no table updates), then small scripts that put each round's main-thread
+sample next to what the job workers do in the same round (about 55 rounds a second).
+
+**The main thread** (share of its samples):
+
+| Part | Share | What the workers do meanwhile |
+|---|---|---|
+| frame outside the tick (map, interface, 3D) | 28.9% | - |
+| `ai_update` `0x1401ee510`: sleeps | 18.3% | one worker in one country's `ai_theatres.daily` |
+| `ai_update`: draws a frame while it waits | 7.0% | the same |
+| `ai_update`: own work | 1.4% | |
+| supply's hourly update `0x140f4d4c0`: runs a supply job itself | 8.2% | 3.3 of 11 workers on average |
+| supply: own work (of it 3.9% waiting in its stage `0x140f39fb0`) | 7.6% | |
+| supply: spins for its jobs | 6.2% | 3.3 of 11 on average |
+| `HourlyCountryComponentUpdate` `0x1401ee990` | 11.8% | |
+| the countries' daily update `0x1401eafe0` | 5.8% | |
+| the rest of the tick (weather 0.96%, `0x140cb6cc0` 0.74%, ...) | 1.9% | |
+| the nearest tables' hourly walk `0x140f1ed90` (no updates) | 1.6% | |
+
+**The AI.** `ai_update` hands the AI to the job system once an hour as one job; inside it `0x14020cdb0`
+is a parallel-for over the countries' AI objects (an atomic counter, chunks), each `CAICore.update_parallel`
+(`0x1420d70c0`). A country's AI runs its scheduled parts on hours of its own (the daily part every
+24 + random(0..7) hours, the weekly about every 168 + random(0..4), ...). While the job runs, the main
+thread draws frames (`0x142297b50`) and yields (`SwitchToThread`). In the 120 s: 242 waits of 7.3
+samples on average (about 130 ms; up to 16), and in 89% of their samples exactly one worker is busy,
+in `ai_theatres.daily` `0x141146c10` of one country. That worker's time:
+- inclusive: `0x1410ea960` -> `0x140d59c70` 59%;
+- self: `0x140ef1040` (naval distance, the matrix) 24%, `0x140f16250` 23%, `0x140d0f510` (a state's
+  resources) 17%, `0x140d59c70` 11%, `0x1412b9910` 6%.
+
+Correction to V17.4 and V17.7: `0x140f16250` is not a linear search. It is a hash-map lookup (open
+addressing with a probe-length byte; 0x18-byte entries, the key an int at +8; the map at +0x28 of the
+object at +0x60). Its cost, like the naval matrix's, is cache misses: neither gets much cheaper.
+
+**Supply.** `0x140f4d4c0` runs several parallel-for stages over all of supply's country entries (grain 2
+or 1). Its flow-search stage `0x140f39160` searches only for the entries whose index % 24 is the current
+hour, about 7 an hour (168 a day). In the samples: 544 batches, each at most a sample or two (about 18
+ms); a supply job ran on 1 thread in 43% of the batch samples and on 6 in 36%; 3.3 of 11 workers busy
+on average. The hour waits for the largest of its ~7 searches while the other workers are idle.
+
+### V18.6: what more the job workers could take (report; nothing built)
+
+Asked: is the main thread waiting on a few big jobs; which of its top items are loops of independent
+pieces (read shared data, write only their own result) that could run on the game's job system and be
+combined in a fixed order (identical results in multiplayer); the gain and what to patch.
+
+1. **Supply's per-country jobs: a few big ones, but not splittable.** Yes, the main thread waits on the
+   largest of about 7 searches an hour (above). Ordering does not help: all of them start at once on 11
+   workers. A country's job is one flow search (`0x1412a11e0`, 120 to 145 a day against 168 jobs): a
+   single priority-queue search whose result depends on the order it takes equal nodes. Splitting it
+   would change ties, so not identical. The lever for supply is fewer searches (V18.7).
+2. **The AI's theatre queries: the candidate.** `0x1410ea960` (about 500 calls a day) collects the naval
+   base items of the country and its allies (the item lists of V18.1) and, for each, asks `0x140d59c70`
+   for the province of a region nearest to the item's province among those the country holds (the
+   province getters, the hash lookup `0x140f16250`, naval distances: reads only), then checks the
+   answer (`0x140f20210`) and writes the theatre's fields.
+   - Independent and read-only, so the queries can be computed as jobs up front and the original loop
+     then takes the answers in its own order: the same result.
+   - Gain: `0x140d59c70` is 59% of the one busy worker. Spread over about 8 idle workers, that part takes
+     about 1/8 of its time, so the job about 50% less, and the main thread's 25% AI wait about half:
+     **roughly 10 to 12% less time per calm day on 6 copies**, more at war (more fronts). Vanilla's AI
+     wait share is still to be measured.
+   - Patch: hook `0x1410ea960` (or redirect its call of `0x140d59c70`): build the same list, run the
+     queries with the game's parallel-for (the range `0x142576ac0` and a dispatcher like `0x140f2c5f0`;
+     the job system's `0x14255d5d0`, waited for with `0x14255ae80`), then a call-site stub hands the loop
+     the precomputed answer for the same arguments and falls back to the call otherwise. A check mode as
+     in V18.2.
+   - To find out first: whether the loop stops early (then precomputed queries are wasted: count its
+     iterations against the list), and that a job may start sub-jobs from inside the AI's job (the game
+     does so elsewhere: `0x1401cdba0` waits for sub-jobs inside a job).
+3. **The hourly country update** (11.8%):
+   - `0x140f8b120` -> `0x140f8ae70` (2.9%): a serial loop over the active countries calling `0x140d1b810`
+     (prunes the country's `_ExtraResourceOrigins`, 2.0%) before a parallel stage. Per country, but its
+     removals (`0x140d16180`, `0x140d1f460`) may touch the partner's records (trade): independence not
+     shown; at most about 1.5%.
+   - `0x140760e90` -> `0x140ce6d10` (2.4%): `UpdateUnits()` per country (armies, equipment, combat). Units
+     act on each other across countries: no.
+   - `0x1401cec70` (2.3%): already a parallel stage (`hourly_parallel`) the main thread waits for.
+   - `0x140746e80` -> `0x140f7a8f0` (1.0%): theatre bookkeeping; small.
+4. **The daily update** (5.8%): 2.1% already a parallel stage, 1.9% frames drawn inside it, 0.7%
+   `country.daily` (events and effects, serial by design): no.
+5. **The unit display check** `0x1416b6030` -> `0x1416b6910` (3.9%): runs in the frame's game update
+   `0x140bad5c0`, not the tick. Per unit it compares the controllers around the unit's province; probably
+   a result per unit, writes not checked yet. At most about 3% of frame time.
+6. **Weather** `0x140fa29b0` (0.96%): random-seeded per province, the order matters: no.
+7. **The nearest tables' hourly walk** (1.6% in calm: task-force location checks `0x140f18510`,
+   `0x140f1a9a0`): small.
+8. **Rendering** (28.9% plus the frames drawn inside the waits): the game's drawing, no.
+
+The only sizable candidate is 2 (about 10 to 12% of a calm 6-copy day). Supply's waits are better
+attacked by doing fewer searches (V18.7); the two add up (they are different waits).
+
+### V18.7: supply less often for inactive countries: estimate (nothing built)
+
+The owner's idea: a general loader feature by which a mod's script marks countries (or province groups)
+as inactive (for example: no human player there, no human ally or enemy), and the loader then updates
+their supply less often, e.g. weekly instead of daily. The mark comes from the game state only, so every
+machine decides the same and multiplayer stays in sync (all players with the loader and the mod; the
+results differ from vanilla's by design).
+
+Estimate from V18.5 (calm 6 copies, 1.66 s per in-game day):
+- Supply is 22.1% of the main thread (0.37 s a day). The per-country part (the search batches 14.4%, the
+  other stages' waits about 5.5%) is about 20%.
+- With 5 of 6 copies inactive and their supply updated 1 day in 7, that part keeps 1 - 5/6 x 6/7 = 29%
+  of its work: about 14% of the main thread saved.
+- An hour still waits for its largest search: an hour with a big active country stays as long. So
+  expect **about 10 to 14% less time per calm day**; at war a smaller share (more of the day is war).
+- Vanilla and any mod that marks nothing: no change.
+
+What to patch: the flow-search stage's job (`0x140f39160`'s body, which tests index % 24 against the
+hour) and the hourly per-country stages skip a marked country except on its day; the merge into the
+per-province totals (`0x140f50be0`) must keep using its last result. Where that result lives and what
+else reads it is to be analysed before building.
