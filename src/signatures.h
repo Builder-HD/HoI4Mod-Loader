@@ -2406,6 +2406,46 @@ static const size_t kTheatreBaseLoopFromStart = 0x345;
 // `province` by naval distance among those the tag's country has an item in (flag 1). Reads only.
 SIG(kSigTheatreBaseQuery, "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 83 EC 50 83 B9 BC 00 00 00 00 45 0F B6 E9 41 8B F8 48 8B E9 0F 84 ?? ?? ?? ?? 48 8B CA 45 33 E4 E8 ?? ?? ?? ?? 48 8B C8 E8")
 
+// --- supply_inactive: supply's hourly update, per country (NOTES.md V20; 1.20.1) --------------------------
+// FUN_140f4d4c0(supply, hourly): the tick calls it with dl = 1 (FUN_140f492c0: mov dl,1; jmp), the load,
+// startup and tag changes with 0. supply +0x108: the per-country entries (8-byte pointers, count +0x114;
+// entry +0x78 the country, country +0x484 its count of owned states); +0x120: the records (800 bytes each,
+// count +0x12c). Each hour, in its stages: the reset of every record, then per country that owns a state
+// the record's fill, the entry's rebuild, the record's build, the flow search, the merge into the provinces.
+SIG(kSigSupplyHourly, "48 8B C4 88 50 10 48 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 98 48 81 EC 68 01 00 00 0F 29 70 A8 0F 29 78 98")
+// FUN_1412b1160(record): the record reset (sets +0x1a8 = -1, empties its lists).
+SIG(kSigSupplyRecordReset, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B D9 48 83 C1 40 E8 ?? ?? ?? ?? 48 8D 8B B8 00 00 00 E8 ?? ?? ?? ?? 33 F6")
+// FUN_1412b2170(record, supply, entry) and FUN_1412b51f0(record, supply, entry): the record's fill (stages).
+SIG(kSigSupplyRecordFillA, "4C 89 44 24 18 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 E1 48 81 EC 88 00 00 00 0F 29 74 24 70 48 8B DA 4C 8B F1")
+SIG(kSigSupplyRecordFillB, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F1 49 8B D8 48 83 C1 40 48 8B FA E8 ?? ?? ?? ?? 4C 8B C3 48 8B D7 48 8B CE")
+// FUN_1412aedb0(record, supply, entry, records) and FUN_1412babe0(record, supply, entry, records): the
+// record's fill, run serially between the two stages.
+SIG(kSigSupplyRecordFillC, "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 41 56 48 83 EC 20 49 8B 78 78 4D 8B F1 48 8B DA 83 7F 08 00 75 04 33 C0 EB 09")
+SIG(kSigSupplyRecordFillD, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 99 08 03 00 00 49 8B F1 48 63 B9 14 03 00 00 48 C1 E7 04 48 03 FB 48 3B DF")
+// FUN_1412c1e20(entry): the entry's own rebuild; FUN_1412c1f30(entry): the record's build (arms +0x1a8).
+SIG(kSigSupplyEntryRebuild, "40 57 48 83 EC 30 48 8B 41 78 48 8B F9 83 B8 84 04 00 00 00 7F 69 80 3D ?? ?? ?? ?? 00 0F 84 ?? ?? ?? ?? 80 3D ?? ?? ?? ?? 00")
+SIG(kSigSupplyRecordBuild, "40 56 48 83 EC 30 48 8B 41 78 48 8B F1 83 B8 84 04 00 00 00 7F 69 80 3D ?? ?? ?? ?? 00 0F 84 ?? ?? ?? ?? 80 3D ?? ?? ?? ?? 00")
+// FUN_1412c0970(record, entry): a stage between the build and the search.
+SIG(kSigSupplyRecordPrepare, "48 8B C4 48 89 50 10 48 89 48 08 53 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 78 4C 8B 7A 78 48 8D 2D ?? ?? ?? ?? 8B 3D ?? ?? ?? ??")
+// FUN_1412b62d0(entry, supply +0x138): after the search, from the record's supply areas (+0xb8) and the
+// search's result, clears and refills the entry's +0xe8 and appends the deliveries to the record's +0x100
+// (count +0x10c; FUN_1412b4d10), which FUN_1412bb870 then enters into their targets, serially. Called by its
+// own stage every hour (FUN_140f441b0 / FUN_140f511e0); the record's reset empties +0x100 before it.
+SIG(kSigSupplyDeliveries, "48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 4C 8B E1 48 8B 59 78 48 83 C3 08")
+// FUN_1412bc170(entry, supply +0x120): per country, serially from the hourly update; for each of the
+// entry's units (+0x38, 16-byte items): its convoy demand in the country's convoy pool (country +0x1200,
+// FUN_141bb4c50 -> FUN_1410abf40; rationed by FUN_1410ab7a0 when the demand exceeds the convoys), and its
+// entry in the list of the supply area it stands in (record +0xb8, area +0xb8, by tag).
+SIG(kSigSupplyUnits, "4C 8B DC 49 89 53 10 49 89 4B 08 53 55 56 57 41 56 48 81 EC A0 00 00 00 80 3D ?? ?? ?? ?? 00 48 8B FA 4D 89 63 D0 48 8B E9 4C 8B 61 78")
+// FUN_1412af910(record, supply, entry, records): the flow search job (returns unless +0x1a8 != -1).
+SIG(kSigSupplyFlowJob, "4C 89 4C 24 20 4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 E1 48 81 EC B8 00 00 00 49 8B D9 49 8B F8 48 8B F2 4C 8B F9 83 B9 A8 01 00 00 FF 0F 84 ?? ?? ?? ??")
+// A country's flags read in FUN_140276xxx (at 0x140276ff6): a country object (the call before), then
+// `mov rcx,[rax+0x230]` (+3: the country's pointer to its CScriptFlags, the same layout as the global
+// flags) and the flag lookup FUN_140d21700(flags, token) (E8 at +10). Checked in game: the token of a flag
+// set_country_flag set is there. (FUN_140300ac0, +0x110 through FUN_140dbf860, is a character's.)
+SIG(kSigCountryFlagsUse, "8B 55 87 48 8B 88 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 0F 84 ?? ?? ?? ?? 0F BF 40 28 66 85 C0 0F 84")
+static const size_t kCountryFlagsPtrDisp = 6, kCountryFlagsLookupCall = 10;
+
 #undef CODE
 #undef SIG
 #undef ANCHOR

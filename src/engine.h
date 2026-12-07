@@ -66,6 +66,14 @@ void* GlobalFlags();              // the global CScriptFlags container (null wit
 bool SetGlobalFlag(int token);    // value 1, no expiry
 bool ClearGlobalFlag(int token);
 
+// --- Country flags (set_country_flag; the same container layout as the global flags) ---------
+// Finds the country object's flag container (kSigCountryFlagsUse). Call from a feature's init.
+bool ResolveCountryFlags();
+bool HaveCountryFlags();
+// Is the flag set on this country object (CountryByTag, or supply's country pointer)? Reads only;
+// game thread, or while the game state is not being changed.
+bool CountryHasFlag(const void* country, int token);
+
 // --- Strategic regions -----------------------------------------------------------------------
 int RegionCount();             // valid ids are 1 .. RegionCount()-1
 void* RegionById(int id);      // CStrategicRegion* or null

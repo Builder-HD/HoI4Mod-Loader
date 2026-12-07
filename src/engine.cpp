@@ -567,6 +567,38 @@ bool ForEachGlobalFlag(void (*fn)(const FlagEntry&, void*), void* ctx) {
 
 void* GlobalFlags() { return HaveFlags() ? Flags() : nullptr; }
 
+// Country flags: the country object points to its CScriptFlags (the same layout as the global flags).
+// The pointer's offset from a site that reads it and looks a flag up (kSigCountryFlagsUse).
+static size_t g_countryFlagsOffset = 0;
+
+bool ResolveCountryFlags() {
+    if (g_countryFlagsOffset) return true;
+    uint8_t* use = SigFindUnique("country_flags_use", kSigCountryFlagsUse);
+    if (!use || use[kCountryFlagsLookupCall] != 0xE8) return false;
+    uint8_t* lookup = SigFollowRel32(use + kCountryFlagsLookupCall);
+    // FUN_140d21700(flags, token): count at +0x14, entries at +8 (the layout read below)
+    if (!lookup || !SigMatchAt(lookup, "48 63 41 14 45 33 C9 85 C0 7E ?? 4C 8B 59 08")) return false;
+    uint32_t off = Read<uint32_t>(use, kCountryFlagsPtrDisp);
+    if (off == 0 || off > 0x4000 || (off & 7)) return false;
+    g_countryFlagsOffset = off;
+    Log("Country flags through the pointer at +0x%x of a country (%s)", off, DescribeAddress(use).c_str());
+    return true;
+}
+
+bool HaveCountryFlags() { return g_countryFlagsOffset != 0; }
+
+bool CountryHasFlag(const void* country, int token) {
+    if (!g_countryFlagsOffset || !country || !token) return false;
+    const uint8_t* flags = Read<uint8_t*>(country, g_countryFlagsOffset);
+    if (!flags) return false;
+    const uint8_t* data = Read<uint8_t*>(flags, kFlagsData);
+    int count = Read<int>(flags, kFlagsCount);
+    if (!data || count <= 0 || count > 100000) return false;
+    for (int i = 0; i < count; ++i)
+        if (Read<int>(data + (size_t)i * kFlagEntrySize, kFlagEntryToken) == token) return true;
+    return false;
+}
+
 std::string CountryTagName(int tag) {
     if (!g_countryTagName || tag <= 0 || !GameState()) return std::to_string(tag);
     const EngineString* s = g_countryTagName(&tag);

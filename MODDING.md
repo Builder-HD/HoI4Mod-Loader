@@ -56,6 +56,7 @@ Current features:
 | `map_distance` | engine | `hoi4_loader_plugin_map_distance` | faster: the game's map distances (supply's reach, ...) from an exact table instead of its slow square root; the same numbers, see below |
 | `nearest_buildings` | engine (needs `lifecycle`) | `hoi4_loader_plugin_nearest_buildings` | faster: when a province changes hands, a country's table of its nearest buildings is updated from what changed instead of rebuilt for every province; the same table, see below |
 | `theatre_queries` | engine | `hoi4_loader_plugin_theatre_queries` | faster: the AI theatres' naval base queries, which one worker answers while the whole game waits, answered from batches computed in parallel; the same answers, see below |
+| `supply_inactive` | engine (needs `lifecycle`) | `hoi4_loader_plugin_supply_inactive` | faster: countries a mod marks with the country flag `hoi4_loader_supply_inactive` get their supply recomputed weekly instead of hourly (their armies keep the last result), see below |
 | `ship_domains` | engine (needs `lifecycle`) | `hoi4_loader_plugin_ship_domains` | navies that never mix (e.g. ships in space beside the navy at sea): built ships go to bases and fleets of their own domain, commands that would mix them are refused, see below |
 | `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
 | `spirit_views` | engine | `hoi4_loader_plugin_spirit_views` | a mod's Officer Corps spirit slots shown in a view of their own (e.g. a section the mod adds) instead of their type's, see below |
@@ -181,6 +182,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `map_distance` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_map_distance.txt` |
 | `nearest_buildings` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_nearest_buildings.txt` |
 | `theatre_queries` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_theatre_queries.txt` |
+| `supply_inactive` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_supply_inactive.txt` |
 | `ship_domains` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_ship_domains.txt` |
 | `terrain_speed` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_terrain_speed.txt` |
 | `spirit_views` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_spirit_views.txt` |
@@ -2543,6 +2545,54 @@ measurable change. `loader.log`: `theatre_queries: the AI theatres' base queries
 N helper threads (...)`; `theatre_queries = 0` under `[features]` turns it off. With `[diagnostics]
 game_speed = 1` the game speed line counts the queries; `theatre_check = 1` beside it also asks every
 query the game's way and logs any difference (for testing a new game version; it costs the time saved).
+
+## Supply updated weekly for inactive countries (`supply_inactive`)
+
+Every in-game hour the game recomputes the supply of every country that owns a state: it resets the
+country's supply record, rebuilds its supply graph and runs its supply flow search, then merges the
+records into the provinces. On a big map most of that work is for countries nobody looks at. A mod can
+mark such a country with the country flag `hoi4_loader_supply_inactive`:
+
+```
+set_country_flag = hoi4_loader_supply_inactive   # its supply recomputed once a week
+clr_country_flag = hoi4_loader_supply_inactive   # every hour again, from the next hour
+```
+
+A marked country's record is recomputed in full once a week (at an hour of its own, spread over the
+week and the day); in the other hours the game keeps merging the record of its last full update, so its
+armies keep the supply they had then, not none. It is also recomputed in full at the first hour after
+the game is loaded or started, when its number of owned states changes, and at the next hour after the
+flag is cleared. The decision depends only on game state (the flag, the date, the country's position in
+the game's country list, its state count), so in multiplayer every machine with the loader and the mod
+decides the same; players without the loader would not, so a multiplayer game needs it on every
+machine. Without the flag nothing changes.
+
+Left out with the record are the country's units' hourly supply step: their convoy demand (they keep
+the convoys of the last full update) and their entry in the supply area they stand in. So a marked
+country's division standing on an active country's ground would not be entered in that country's supply
+area until the weekly update: mark a country only while none of its divisions stand on active ground.
+
+Which countries to mark is the mod's choice. Supply that is a week old is fine where no player looks
+and nothing moves much (a calm planet, a far continent); clear the flag before players arrive or a war
+starts there. The planets test map (`tools/make_planets_map.py`) marks every country that owns no state and has no division on
+an active planet, re-checked once a day: a planet is active if a human country, a country in a faction
+with one, a subject or overlord of one, or a country at war with one owns a state there, or if a human's
+division, an ally's or an enemy's stands there (`divisions_count`). A planet's spaceport docks count as
+the planet; other states without a planet (the Death Star's) count as active.
+
+`loader.log`: `supply_inactive: countries with the flag hoi4_loader_supply_inactive get their supply
+updated weekly (...)`, and a line when a country is marked or the mark is cleared (`supply_inactive: TAG
+marked inactive ...` / `... active again ...`, the first 200 of a session). With `[diagnostics]
+game_speed = 1` the game speed line counts the country-hours updated in full and kept.
+With `game_speed` the line also gives the time spent in supply's hourly update. `supply_inactive = 0`
+under `[features]` turns it off.
+
+What it gains depends on which countries are marked. The game searches every country's supply in
+parallel and the hour waits for the largest search, so leaving small countries out frees worker time but
+shortens the hour only when the largest countries are among them, or when there are more countries than
+cores. Measured on the 6-copy planets map (one country per planet; NOTES.md V20.4): every planet inactive
+(observe), supply's hourly update 60% faster and a 10-day window 12.7% faster; a human on one planet (four
+of six marked), supply 6-8% faster and no measurable change in game speed, calm or at war.
 
 ## Ship domains (`ship_domains`)
 
