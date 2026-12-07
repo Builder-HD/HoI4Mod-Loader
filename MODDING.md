@@ -56,6 +56,7 @@ Current features:
 | `map_distance` | engine | `hoi4_loader_plugin_map_distance` | faster: the game's map distances (supply's reach, ...) from an exact table instead of its slow square root; the same numbers, see below |
 | `nearest_buildings` | engine (needs `lifecycle`) | `hoi4_loader_plugin_nearest_buildings` | faster: when a province changes hands, a country's table of its nearest buildings is updated from what changed instead of rebuilt for every province; the same table, see below |
 | `theatre_queries` | engine | `hoi4_loader_plugin_theatre_queries` | faster: the AI theatres' naval base queries, which one worker answers while the whole game waits, answered from batches computed in parallel; the same answers, see below |
+| `ai_state_resources` | engine | `hoi4_loader_plugin_ai_state_resources` | faster: when the AI adds up a state's resources it looks up the same state record and its two factors once per resource type; they are looked up once per sum instead, the same answers, see below |
 | `supply_inactive` | engine (needs `lifecycle`) | `hoi4_loader_plugin_supply_inactive` | faster: countries a mod marks with the country flag `hoi4_loader_supply_inactive` get their supply recomputed weekly instead of hourly (their armies keep the last result), see below |
 | `ship_domains` | engine (needs `lifecycle`) | `hoi4_loader_plugin_ship_domains` | navies that never mix (e.g. ships in space beside the navy at sea): built ships go to bases and fleets of their own domain, commands that would mix them are refused, see below |
 | `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
@@ -182,6 +183,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `map_distance` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_map_distance.txt` |
 | `nearest_buildings` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_nearest_buildings.txt` |
 | `theatre_queries` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_theatre_queries.txt` |
+| `ai_state_resources` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_ai_state_resources.txt` |
 | `supply_inactive` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_supply_inactive.txt` |
 | `ship_domains` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_ship_domains.txt` |
 | `terrain_speed` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_terrain_speed.txt` |
@@ -2545,6 +2547,21 @@ measurable change. `loader.log`: `theatre_queries: the AI theatres' base queries
 N helper threads (...)`; `theatre_queries = 0` under `[features]` turns it off. With `[diagnostics]
 game_speed = 1` the game speed line counts the queries; `theatre_check = 1` beside it also asks every
 query the game's way and logs any difference (for testing a new game version; it costs the time saved).
+
+## AI state resources looked up once (`ai_state_resources`)
+
+When the AI weighs an area (its theatre update, and nine other places) it adds up each state's
+resources. For every resource type the game looked up the state's record in its controller's list, one
+entry at a time, and two factors of that record, the same three answers each time. With the loader they
+are looked up once per sum and reused for the other resource types; nothing is kept between sums or
+shared between threads, so the answers are the game's (checked in game: 36.6 million, none different) and
+players with and without the loader stay in sync in multiplayer. Nothing to turn on; it applies to every
+map, and helps most where countries own many states. On the 6-copy test map about 9% less real time per
+calm in-game day and 5% to 14% less at war. `loader.log`: `ai_state_resources: a state's record and
+factors computed once per resource sum (...)`; `ai_state_resources = 0` under `[features]` turns it off.
+With `[diagnostics] game_speed = 1` the game speed line counts the sums and lookups;
+`ai_resources_check = 1` beside it also computes every remembered answer the game's way and logs any
+difference (for testing a new game version; it costs the time saved).
 
 ## Supply updated weekly for inactive countries (`supply_inactive`)
 

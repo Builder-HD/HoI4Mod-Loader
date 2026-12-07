@@ -184,6 +184,9 @@ void NearestBuildingsStats(char* buf, size_t size);
 bool TheatreQueriesInit();       // plugin_theatre_queries.cpp
 void TheatreQueriesSetCheck(bool on);
 void TheatreQueriesStats(char* buf, size_t size);
+bool AiStateResourcesInit();     // plugin_ai_state_resources.cpp
+void AiStateResourcesSetCheck(bool on);
+void AiStateResourcesStats(char* buf, size_t size);
 bool SupplyInactiveInit();       // plugin_supply_inactive.cpp
 void SupplyInactiveStats(char* buf, size_t size);
 // perf_diagnostics.cpp: [diagnostics] call_counts, distance_pairs and supply_sizes, reported with game_speed.

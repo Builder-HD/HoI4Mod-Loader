@@ -49,6 +49,7 @@ static Feature g_features[] = {
     {"map_distance", Tier::Engine, &MapDistanceInit, nullptr, false, 0},
     {"nearest_buildings", Tier::Engine, &NearestBuildingsInit, "lifecycle", false, 0},
     {"theatre_queries", Tier::Engine, &TheatreQueriesInit, nullptr, false, 0},
+    {"ai_state_resources", Tier::Engine, &AiStateResourcesInit, nullptr, false, 0},
     {"supply_inactive", Tier::Engine, &SupplyInactiveInit, "lifecycle", false, 0},
     {"ship_domains", Tier::Engine, &ShipDomainsInit, "lifecycle", false, 0},
     {"terrain_speed", Tier::Engine, &TerrainSpeedInit, "lifecycle", false, 0},
@@ -242,6 +243,7 @@ static void SpeedFrame() {
         char discard[600];
         if (FeatureActive("nearest_buildings")) NearestBuildingsStats(discard, sizeof discard);
         if (FeatureActive("theatre_queries")) TheatreQueriesStats(discard, sizeof discard);
+        if (FeatureActive("ai_state_resources")) AiStateResourcesStats(discard, sizeof discard);
         if (FeatureActive("supply_inactive")) SupplyInactiveStats(discard, sizeof discard);
     }
     g_speedDay = day;
@@ -260,6 +262,10 @@ static void SpeedFrame() {
     if (FeatureActive("theatre_queries")) {
         size_t used = strlen(extra);
         TheatreQueriesStats(extra + used, sizeof extra - used);
+    }
+    if (FeatureActive("ai_state_resources")) {
+        size_t used = strlen(extra);
+        AiStateResourcesStats(extra + used, sizeof extra - used);
     }
     if (FeatureActive("supply_inactive")) {
         size_t used = strlen(extra);
@@ -319,6 +325,9 @@ void FeaturesInit(bool engineAllowed, const wchar_t* iniPath) {
     if (FeatureActive("theatre_queries") && iniPath &&
         GetPrivateProfileIntW(L"diagnostics", L"theatre_check", 0, iniPath) == 1)
         TheatreQueriesSetCheck(true);
+    if (FeatureActive("ai_state_resources") && iniPath &&
+        GetPrivateProfileIntW(L"diagnostics", L"ai_resources_check", 0, iniPath) == 1)
+        AiStateResourcesSetCheck(true);
     if (iniPath && GetPrivateProfileIntW(L"diagnostics", L"game_speed", 0, iniPath) == 1) {
         if (MainThreadQueueAvailable()) {
             QueryPerformanceFrequency(&g_qpcFreq);

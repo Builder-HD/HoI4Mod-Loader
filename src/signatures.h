@@ -2406,6 +2406,18 @@ static const size_t kTheatreBaseLoopFromStart = 0x345;
 // `province` by naval distance among those the tag's country has an item in (flag 1). Reads only.
 SIG(kSigTheatreBaseQuery, "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 83 EC 50 83 B9 BC 00 00 00 00 45 0F B6 E9 41 8B F8 48 8B E9 0F 84 ?? ?? ?? ?? 48 8B CA 45 33 E4 E8 ?? ?? ?? ?? 48 8B C8 E8")
 
+// --- ai_state_resources: a state's resources summed for the AI (NOTES.md V21; 1.20.1) ---------------------
+// FUN_140a26000(state, sums, tooltip, resource): for each resource type, FUN_140a20750 (the state's amount)
+// and FUN_140a25d00, added into sums. ai_theatres.daily (FUN_1410e2bd0) calls it per state of an area.
+SIG(kSigAiStateResourceSums, "48 89 5C 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 81 EC F0 00 00 00 4D 8B E1 4D 8B E8 48 8B E9 48 8D 4C 24 40")
+// FUN_140d0f510(list, state): the state's record in a country's list (country +0x11f8; +0x710 the
+// pointers, count +0x71c; record +0x80 the state), by a linear scan; null if none. A leaf; reads only.
+SIG(kSigAiStateRecordFind, "48 8B 81 10 07 00 00 48 63 89 1C 07 00 00 4C 8D 04 C8 49 3B C0 74 1E 66 0F 1F 84 00 00 00 00 00 48 8B 08 48 3B 91 80 00 00 00 74 0C")
+// FUN_140d0e440(record, int64* out) and FUN_140d15ef0(record, int64* out): two factors of the record's state
+// (fixed point, 100000 = 1), written to *out and returned; the second through FUN_1412b9910. Read only.
+SIG(kSigAiStateRecordFactorA, "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 40 48 8B 99 80 00 00 00 48 8B FA 48 8B F1 E8 ?? ?? ?? ?? 48 8D 8B 20 01 00 00 48 8B 90 B0 03 00 00 E8")
+SIG(kSigAiStateRecordFactorB, "48 89 5C 24 10 57 48 83 EC 20 48 8B B9 80 00 00 00 48 8B DA 48 85 FF 74 4A 48 8D 8F CC 00 00 00 E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 4C 8B C7 48 8D 54 24 30")
+
 // --- supply_inactive: supply's hourly update, per country (NOTES.md V20; 1.20.1) --------------------------
 // FUN_140f4d4c0(supply, hourly): the tick calls it with dl = 1 (FUN_140f492c0: mov dl,1; jmp), the load,
 // startup and tag changes with 0. supply +0x108: the per-country entries (8-byte pointers, count +0x114;
