@@ -51,6 +51,12 @@ A–F; NOTES.md has the findings and test results behind each.
   queries: no difference), so multiplayer stays in sync with players without the loader. On 6 copies
   about 3.5% less real time per calm in-game day; at war no measurable change.
   `[diagnostics] theatre_check = 1` also asks every query the game's way and logs any difference.
+- **`ai_state_resources` (engine tier, new)** (NOTES.md V21): when the AI adds up a state's resources it
+  looked up the state's record in its controller's list (a linear scan) and two factors of it once per
+  resource type; now once per sum (per thread, nothing kept between sums), the same answers (checked in
+  game: 36.6 million, none different). On the 6-copy planets map 9.4% less real time per calm day and 5%
+  to 14% less at war. `[diagnostics] ai_resources_check = 1` also computes every remembered answer the
+  game's way and logs any difference.
 - **`supply_inactive` (engine tier, new)** (NOTES.md V20): a mod can mark a country with the country flag
   `hoi4_loader_supply_inactive`; the game then recomputes that country's supply (its record, graph, flow
   search, deliveries and its units' convoy step) once a week instead of every hour, and its armies keep

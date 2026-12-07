@@ -12414,3 +12414,93 @@ paused, `tag PLA`, supply map over PLA's ground and two PLA divisions' tooltips 
 (PLE and PLF, now without a human, marked); the supply map differs in 0.10% of its pixels (the animated
 routes), the divisions' supply is unchanged. A planet whose countries were kept for a week shows the same
 supply when a player arrives as one updated every hour.
+
+## V21: the AI's state resources looked up once per sum (2026-12-07; 1.20.1 `b6eac19f...`)
+
+Measured as V19/V20 (`[diagnostics] game_speed = 1`, top speed, the game started without the launcher, this
+PC: 32 logical processors, the game's 11 job workers). Ten read-only agent reviews of the V17 to V20
+profiles (2026-12-07) all named this the most certain remaining gain that leaves the game's results exact.
+
+### V21.1: a fresh war profile
+
+`bench6_1936_11` (6 copies, wars), human mode, all current features on, 60 s sampled from window 1
+(`raw_war_now.txt`, 3,011 main-thread samples). Windows 2 to 7: 21.4, 19.2, 19.5, 17.3, 17.5, 16.7 s
+(1.7 to 2.1 s a day, as V18.4 after later fixes). Main thread, inclusive, the loader's hook frames removed:
+
+| Part | Share | Inside |
+|---|---|---|
+| the tick `0x1401f53d0` | 57.2% | |
+| - hourly update `0x1401ee990` (`preHourlyUpdate`, `hourly_parallel`) | 22.7% | theatre rebuild `0x140f75440` (`theatremanager.endbundle`) 5.8%; frames drawn from inside the tick 5.0%; `UpdateUnits` `0x140760e90` 3.7%; `0x140f8ae70` 2.7% (the prune `0x140d1b810` 1.3%) |
+| - supply's hourly update `0x140f4d4c0` | 19.1% | flow search `0x140f39160` 7.2% |
+| - `ai_update` `0x1401ee510` | 11.0% | waiting for the AI's jobs (`SwitchToThread`) 5.4%; frames drawn from inside 5.0% |
+| - `0x1401eafe0` | 4.1% | |
+| frame work outside the tick | about 37% | `0x140e8f060` 13.2% (`0x140bae350` 10.3%), drawing `0x1402b9540` 7.4%, `0x140bad5c0` 6.9% (visibility `0x1416b6b50` 2.7%), `0x1402b6ac0` 3.2% |
+
+While the main thread waits in `ai_update` (175 sampled rounds), about one worker is busy, the rest idle:
+the state resource sums (`0x140a26000`: the record scan `0x140d0f510` 0.20 threads, `0x1412b9910` 0.12)
+and the theatre queries (0.15). So the AI's longest country job, not the AI's total work, is the wait.
+
+Frames (about 10% drawn from inside the tick, about 37% outside it) are the largest part left at war,
+then supply (19%, active countries) and the theatre rebuild (5.8%).
+
+### V21.2: the state resource sum
+
+`0x140a26000(state, sums, tooltip, resource filter)` adds up a state's resources: for each resource type
+(from index 1) `0x140a20750(state, &out, resource, 3, base, tooltip)`, then `0x140a25d00`, into `sums`.
+`ai_theatres.daily` (`0x141146c10` -> ... -> `0x1410e2bd0`, the call at `0x1410e30ad`) calls it for every
+state of an area; it has 10 callers in all.
+
+`0x140a20750`, per resource type:
+- `country = 0x140c09940(state + 0xcc)` (the controller), then `rec = 0x140d0f510(*(country + 0x11f8),
+  state)` (the call at `0x140a20996`): a leaf, a linear scan of the list at `+0x710` (count `+0x71c`) for
+  the pointer whose `+0x80` is the state; null if none.
+- with `rec` and flag bit 1: `0x140d0e440(rec, &tmp)` (at `0x140a209b1`): reads `rec + 0x80` (the state),
+  `0x141205e60` and a modifier `0x140a25a10`; fixed point, 100000 = 1.
+- with `rec` and flag bit 2: `0x140d15ef0(rec, &tmp)` (at `0x140a20ad9`): through the state's controller
+  `0x140737440` and `0x1412b9910(x, &v, state)`; `(v > 0 ? a global : 0) + 100000`.
+
+None of the three depends on the resource type, so each sum asks the same three questions once per
+resource type. With one country per planet the controller's list is long: in the critical AI worker
+`0x140d0f510` was 38% to 42% and `0x1412b9910` 16% to 18% (agent counts on `raw_late2b`/`raw_calm6`).
+
+### V21.3: `ai_state_resources`
+
+`src/plugin_ai_state_resources.cpp`, hooks on the four functions (signatures `kSigAiStateResourceSums`,
+`kSigAiStateRecordFind`, `kSigAiStateRecordFactorA/B`):
+- The sum's hook keeps a per-thread depth; the outermost call clears the thread's memo on entry and on
+  return.
+- Inside a sum, each of the three keeps its last answer, keyed by its arguments (list and state; record;
+  record), and returns it when asked again with the same arguments. Outside a sum (the other callers of
+  the three) they run as before.
+- Nothing is kept across sums or shared between threads; within a sum nothing the three read is written
+  (the AI's parallel update reads game state only), so the answers are the game's.
+- `[diagnostics] ai_resources_check = 1`: every remembered answer is also computed the game's way and
+  compared (`ai_state_resources: CHECK ...` on a difference, at most 20 lines; the game's answer is used).
+  The game speed line counts sums, lookups and remembered answers.
+
+### V21.4: checked in game
+
+`bench6_1936_11`, check on, 5 windows (50 in-game days): about 600,000 to 830,000 sums and 7.6 to 10.8
+million lookups per 10 days, 86% of them remembered; **36,596,160 remembered answers checked, 0
+differed**.
+
+### V21.5: timing
+
+Feature on against off (`ai_state_resources = 0`), check off, run one after the other, `game_speed`
+windows of 10 in-game days (window 1 includes the load and is left out):
+
+| Save, mode | Off | On | |
+|---|---|---|---|
+| `bench6_1936_11` (wars), human, windows 2 to 7 | 123.1 s | 105.7 s | 14% less (V21.1's run, built before the feature: 111.6 s) |
+| `bench6_1937_05` (calm, every planet marked inactive), `observe`, windows 2 to 12, mean | 14.94 s | 13.53 s | **9.4% less** (median 14.4 against 12.9 s) |
+
+- At war the runs part ways (V19.4), and the off run here was slower than V21.1's run without the
+  feature, so the war gain is between 5% and 14%.
+- Calm: windows 2 to 7 are 16% less (73.5 against 87.4 s); windows 9 to 12 of the on run were slower
+  (15.1 to 16.2 s) together with supply's hourly update (1.45 to 1.92 s), the same in both runs' late
+  windows within noise.
+- More than the agents' 4% to 7%: the sums are in the AI's longest country job, which the main thread
+  waits for (V21.1), so the time saved comes straight off the wait.
+
+What is left, by the war profile: frames (pacing; the largest), supply for active countries, the theatre
+rebuild `0x140f75440` (5.8%), the hourly prune `0x140d1b810` (1.3%, exact).
