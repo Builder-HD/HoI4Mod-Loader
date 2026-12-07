@@ -51,6 +51,21 @@ A–F; NOTES.md has the findings and test results behind each.
   queries: no difference), so multiplayer stays in sync with players without the loader. On 6 copies
   about 3.5% less real time per calm in-game day; at war no measurable change.
   `[diagnostics] theatre_check = 1` also asks every query the game's way and logs any difference.
+- **`supply_inactive` (engine tier, new)** (NOTES.md V20): a mod can mark a country with the country flag
+  `hoi4_loader_supply_inactive`; the game then recomputes that country's supply (its record, graph, flow
+  search, deliveries and its units' convoy step) once a week instead of every hour, and its armies keep
+  the supply of the last full update in between. Recomputed at once when the flag is cleared, when the
+  country's states change, and after a load. The decision uses game state only, so multiplayer stays in
+  sync (every player with the loader and the mod). Without the flag nothing changes. Measured on the
+  6-copy planets map (one country per planet): all planets inactive, supply's hourly update 60% faster
+  and the game 12.7% faster; a human on one planet, supply 6-8% faster and the game no faster, because the
+  hour waits for the largest country's search (NOTES.md V20.4). Play-tested: a planet's supply is the
+  same when a player arrives. With `game_speed` the speed line gives the time in supply's hourly update.
+- `tools/make_planets_map.py`: the planets test map marks the countries of inactive planets once a day (a
+  planet is active if a human country, a country allied with one or at war with one owns a state there or
+  has a division there; a country with a division on an active planet stays unmarked).
+- Correction (NOTES.md V20.1): supply's flow search runs every hour for every country that owns a state,
+  not for 1/24 of them (V18.5 and V18.7 said so).
 - **`nearest_buildings` (engine tier, new)** (NOTES.md V18): when a province changes hands, a country's
   table of each province's nearest building is updated from what changed (the gained and moved
   buildings against the provinces whose nearest stayed) instead of rebuilt for every province and every

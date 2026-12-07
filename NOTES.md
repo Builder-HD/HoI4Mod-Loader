@@ -12328,3 +12328,89 @@ With no human at all (observe) every planet is inactive.
 per-country part about 20%. With 5 of 6 planets inactive their countries are rebuilt and searched 1 hour
 in 168 instead of every hour: about 15% of the main thread saved on a calm day, less at war (supply's share
 is smaller there and the war is on the active planet). To be measured.
+
+### V20.3: built (`supply_inactive`), and what differed from the plan
+
+`src/plugin_supply_inactive.cpp`, the hooks of V20.2 plus two (12, all by signature; any missing: the
+feature is off). At the hourly entry (tick only, `dl = 1`) the main thread reads every country's mark and
+state count and fixes the hour's skip set (per record index, and a sorted list of entry pointers); the
+hooks only look it up. A country is updated in full when unmarked, when it has no state, at the first hour
+after a load or after the arrays moved or resized, when its state count changed, at the first hour after
+its mark appeared or was cleared, and once a week (`(day + index) % 7 == 0` and `hour == index % 24`).
+
+**The country flag container is not at +0x110.** The plan took `FUN_140300ac0` for a country flag effect;
+it is a character's (`FUN_14057dbb0` is the scope's character, its handle at scope `+0x50`, as
+`kCodeCharacterFlagEval` notes), so the first build read a character-shaped container in the country
+object and never saw the mark (the script had set it: `hl_supply: PLA inactive` in game.log, no mark in
+loader.log). A probe that searched the country object for the flag's token found it through the pointer
+at country `+0x230`, and the code agrees: `0x140276ff6` reads `mov rcx,[rax+0x230]` and calls the flag
+lookup `FUN_140d21700(flags, token)` (`kSigCountryFlagsUse` now; the offset is read from it).
+
+**The planets' spaceport docks.** Each planet's country also owns its spaceport dock states (flag
+`hl_port_<k>`, no `hl_planet_<k>`); counted as "no planet" they made every country active. The script
+now takes `hl_planet_<k>` or `hl_port_<k>` as planet k (the Death Star's states stay "no planet": active).
+It logs each planet's and each country's change to game.log (`hl_supply: planet 4 active`, `hl_supply:
+PLA inactive`).
+
+**Two more stages had to be left out: the plan's list was not complete.** Measured with the marks
+working, the feature was slower than off (22-30 s per 10-day window against 13 s). Two stages that V20.1
+did not list also run every hour for every country, and both rely on what the left-out reset does:
+
+- `FUN_1412b62d0(entry, supply + 0x138)` (its own stage, `FUN_140f441b0` / `FUN_140f511e0`): from the
+  record's supply areas (`+0xb8`) and the search's result it refills the entry's `+0xe8` and **appends** the
+  deliveries to the record's `+0x100` (40-byte items, count `+0x10c`; `FUN_1412b4d10`), which
+  `FUN_1412bb870` then enters into their targets' tables, serially on the main thread (`FUN_141aa1090`, a
+  sorted insert). The reset empties `+0x100`; with the reset left out the list grew by the same deliveries
+  every hour: 255,000 to 2,400,000 items per planet country after a few weeks (about 60 normally), and
+  `FUN_1412bb870` / `FUN_141aa1090` took a third of the main thread. Now left out with the rest
+  (`kSigSupplyDeliveries`); the list stays at 45-90 items.
+- `FUN_1412bc170(entry, supply + 0x120)` (serially from the hourly update, `0x140f4f951`): for each of the
+  entry's units (`+0x38`, 16-byte items) its convoy demand in the country's convoy pool (country
+  `+0x1200`; `FUN_141bb4c50` -> `FUN_140d1de40` -> `FUN_1410abf40`, which rations through `FUN_1410ab7a0`
+  when the demand exceeds the convoys) and its entry in the list of the supply area it stands in (record
+  `+0xb8`, area `+0xb8`, 48-byte items by tag). With the records kept and this step still run, the hourly
+  update crept up over the months (all planets marked: 1.8 s per 10 days at the start, 2.5 s after 160
+  days, against a flat 3.6-3.9 s with nothing left out): late in the run the rationing path was 4.1% of
+  the main thread, 0% with nothing left out. Now left out for a kept country too (`kSigSupplyUnits`); the
+  hourly update stays at 1.4-1.6 s. Its units keep the convoys of the last full update.
+
+The second one has a consequence for the mod: the step also enters a unit into the supply area of
+whoever owns the ground it stands on. A marked country's division on an active country's ground would
+miss that entry until its weekly update. So the planets script marks only a country that has no state
+**and no division** on an active planet (`any_state = { ... divisions_count = { owner = PREV count > 0 } }`).
+MODDING.md says the same for any mod: mark a country only where none of its units stand on active ground.
+
+### V20.4: measured
+
+**How.** The game speed line (`[diagnostics] game_speed = 1`) now also gives the time spent inside the
+hourly update per window (`the hourly update 1.55 s`, QueryPerformanceCounter around `FUN_140f4d4c0`).
+The baseline was a temporary build that decided and logged the same marks but left nothing out (same mod,
+same saves); A and B alternated, nothing else running. Windows are 10 in-game days at top speed; the
+first window (loading, first full update) is left out.
+
+| Save, mode | Countries kept | Window, off | Window, on | Hourly update, off | on |
+|---|---|---|---|---|---|
+| calm `bench6_1937_05`, observe (all 6 planets inactive), windows 2-17 | 99% of country-hours | 15.27 s | **13.33 s (-12.7%)** | 3.88 s | **1.55 s (-60%)** |
+| calm, human on planet E (4 of 6 kept), windows 2-11 | 66% | 14.41 s | 14.62 s (noise) | 3.84 s | 3.62 s (-6%) |
+| war `bench6_1936_11`, human (4 of 7 kept), windows 2-8 | 57% | 17.86 s | 17.83 s (none) | 3.69 s | 3.41 s (-8%) |
+
+**Why the human runs gain nothing.** V20.2 expected about 15% on a calm day; it took supply's share of the
+main thread and scaled it by the countries left out. But the per-country stages are parallel jobs and the
+hour waits for the largest of them (V18.5). On the test map each planet is one country (a whole world
+copy), so with a human on a planet its country is active and its search is the hour's critical path;
+leaving the other four out frees worker time, not main-thread time. Only when the largest countries are
+kept too (observe: all of them) does the hour shorten, and then by 60%. On a map with many countries per
+planet (more search jobs than cores) leaving the calm ones out should shorten the hour as well; not
+measured here.
+
+**Not explained.** In the human runs with the feature on the windows rose by about 1 s over 100 days (13.9
+to 15.0 s; three runs) while the hourly update did not (3.4 to 3.8 s, as off), and off stayed flat. Profiles
+early and late show no function that grows, on the main thread or the workers; the main thread's samples
+where it was not running rose from 1% to 6.5%. Left open.
+
+**Arrival (play-tested, final build).** Calm save, human on planet E, 10 days run (PLA kept for a week),
+paused, `tag PLA`, supply map over PLA's ground and two PLA divisions' tooltips (supply 100%, stored
+150%). Two days on: the daily script logged `hl_supply: PLA active` and the loader `PLA active again`
+(PLE and PLF, now without a human, marked); the supply map differs in 0.10% of its pixels (the animated
+routes), the divisions' supply is unchanged. A planet whose countries were kept for a week shows the same
+supply when a player arrives as one updated every hour.
