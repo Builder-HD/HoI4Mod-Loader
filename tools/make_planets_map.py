@@ -1222,6 +1222,112 @@ def write_space_tests(out, loc, tags, extra=()):
     loc.append(' hl_space_tests:0 "Space tests"')
 
 
+def write_supply_inactive(out, planets):
+    """The planets' supply marks for the loader's supply_inactive (NOTES.md V20): once a day (the first
+    country's on_daily of the day), a planet is active if a human country, or a country in a faction with
+    one, a subject or overlord of one, or at war with one owns a state there or has a division there
+    (divisions_count, the loader's military_counts). Every country that owns no state and has no division on
+    an active planet gets the country flag hoi4_loader_supply_inactive: the loader updates its supply weekly
+    instead of hourly (and its units' hourly supply step, which enters them into the supply areas they stand
+    in, so a marked country's division on an active planet would miss it). With no human (observe) every
+    planet is inactive. A planet's spaceport docks (hl_port_<k>) are on the planet; other states without a
+    planet flag (the Death Star's) count as active."""
+    n = planets
+
+    def on_planet(k):  # a state of planet k: the copy's states and its spaceport docks
+        return "OR = { has_state_flag = hl_planet_%d has_state_flag = hl_port_%d }" % (k, k)
+
+    lines = ["# Written by tools/make_planets_map.py: the planets' supply marks (NOTES.md V20).",
+             "hl_supply_planets_update = {",
+             "\tset_variable = { global.hl_supply_day = global.num_days }"]
+    lines += ["\tclr_global_flag = hl_planet_active_%d" % k for k in range(n)]
+    lines += ["\t# The countries that count: the humans, their faction members, subjects, overlords and enemies.",
+              "\tevery_country = { limit = { has_country_flag = hl_supply_relevant } clr_country_flag = hl_supply_relevant }",
+              "\tevery_country = {",
+              "\t\tlimit = { is_ai = no }",
+              "\t\tset_country_flag = hl_supply_relevant",
+              "\t\tif = { limit = { is_subject = yes } overlord = { set_country_flag = hl_supply_relevant } }",
+              "\t\tevery_other_country = {",
+              "\t\t\tlimit = { OR = { is_in_faction_with = PREV has_war_with = PREV is_subject_of = PREV } }",
+              "\t\t\tset_country_flag = hl_supply_relevant",
+              "\t\t}",
+              "\t}",
+              "\t# Their states make a planet active.",
+              "\tevery_country = {",
+              "\t\tlimit = { has_country_flag = hl_supply_relevant }",
+              "\t\tevery_owned_state = {"]
+    for k in range(n):
+        lines.append("\t\t\tif = { limit = { %s } set_global_flag = hl_planet_active_%d }" % (on_planet(k), k))
+    lines += ["\t\t}",
+              "\t}",
+              "\t# So do their divisions (a human's own, its allies' and its enemies'), on a planet not active yet.",
+              "\tevery_country = {",
+              "\t\tlimit = { is_ai = no }"]
+    for k in range(n):
+        lines += ["\t\tif = {",
+                  "\t\t\tlimit = {",
+                  "\t\t\t\tNOT = { has_global_flag = hl_planet_active_%d }" % k,
+                  "\t\t\t\tany_state = {",
+                  "\t\t\t\t\t%s" % on_planet(k),
+                  "\t\t\t\t\tOR = {",
+                  "\t\t\t\t\t\tdivisions_count = { owner = PREV count > 0 }",
+                  "\t\t\t\t\t\tdivisions_count = { allied_with = PREV count > 0 }",
+                  "\t\t\t\t\t\tdivisions_count = { enemy_of = PREV count > 0 }",
+                  "\t\t\t\t\t}",
+                  "\t\t\t\t}",
+                  "\t\t\t}",
+                  "\t\t\tset_global_flag = hl_planet_active_%d" % k,
+                  "\t\t}"]
+    active = " ".join("AND = { %s has_global_flag = hl_planet_active_%d }" % (on_planet(k), k) for k in range(n))
+    unplaced = " ".join(on_planet(k) for k in range(n))
+    lines.append("\t}")
+    lines.append("\t# game.log: each planet's change (the flags hl_planet_was_active_<k> keep yesterday's state).")
+    for k in range(n):
+        lines += ["\tif = {",
+                  "\t\tlimit = { has_global_flag = hl_planet_active_%d NOT = { has_global_flag = hl_planet_was_active_%d } }"
+                  % (k, k),
+                  "\t\tset_global_flag = hl_planet_was_active_%d" % k,
+                  "\t\tlog = \"[GetDateText]: hl_supply: planet %d active\"" % k,
+                  "\t}",
+                  "\telse_if = {",
+                  "\t\tlimit = { NOT = { has_global_flag = hl_planet_active_%d } has_global_flag = hl_planet_was_active_%d }"
+                  % (k, k),
+                  "\t\tclr_global_flag = hl_planet_was_active_%d" % k,
+                  "\t\tlog = \"[GetDateText]: hl_supply: planet %d inactive\"" % k,
+                  "\t}"]
+    ground = "OR = { %s NOT = { OR = { %s } } }" % (active, unplaced)  # a state of an active planet, or of none
+    lines += ["\t# A country with no state and no division on an active planet: its supply weekly (the loader",
+              "\t# also leaves out its units' hourly step, which enters them into the supply areas they stand in).",
+              "\tevery_country = {",
+              "\t\tif = {",
+              "\t\t\tlimit = {",
+              "\t\t\t\tOR = {",
+              "\t\t\t\t\tany_owned_state = { %s }" % ground,
+              "\t\t\t\t\tany_state = { %s divisions_count = { owner = PREV count > 0 } }" % ground,
+              "\t\t\t\t}",
+              "\t\t\t}",
+              "\t\t\tif = {",
+              "\t\t\t\tlimit = { has_country_flag = hoi4_loader_supply_inactive }",
+              "\t\t\t\tclr_country_flag = hoi4_loader_supply_inactive",
+              "\t\t\t\tlog = \"[GetDateText]: hl_supply: [This.GetTag] active\"",
+              "\t\t\t}",
+              "\t\t}",
+              "\t\telse_if = {",
+              "\t\t\tlimit = { NOT = { has_country_flag = hoi4_loader_supply_inactive } }",
+              "\t\t\tset_country_flag = hoi4_loader_supply_inactive",
+              "\t\t\tif = { limit = { any_owned_state = { always = yes } } log = \"[GetDateText]: hl_supply: [This.GetTag] inactive\" }",
+              "\t\t}",
+              "\t}",
+              "}",
+              ""]
+    write_text(os.path.join(out, "common", "scripted_effects", "hoi4_loader_planets_supply.txt"), "\n".join(lines))
+    write_text(os.path.join(out, "common", "on_actions", "hoi4_loader_planets_supply.txt"),
+               "# Written by tools/make_planets_map.py: the planets' supply marks once a day (NOTES.md V20).\n"
+               "on_actions = {\n\ton_daily = {\n\t\teffect = {\n\t\t\tif = {\n"
+               "\t\t\t\tlimit = { check_variable = { global.hl_supply_day < global.num_days } }\n"
+               "\t\t\t\thl_supply_planets_update = yes\n\t\t\t}\n\t\t}\n\t}\n}\n")
+
+
 def write_space_start(out, sp, tags, capitals, variants):
     """The test scenario's start: each country's capital state has a spaceport, paired with its planet's
     first hidden port, and a small space fleet based there (frigates and a cruiser of the starting
@@ -2052,6 +2158,7 @@ def main():
         for sid, sname, _ in ds["states"]:
             loc.append(' STATE_%d:0 "%s"' % (sid, sname))
     write_text(os.path.join(out, "common", "country_tags", "hoi4_loader_planets.txt"), "\n".join(tag_lines) + "\n")
+    write_supply_inactive(out, copies)
     if space:
         write_space_content(out, game, space, tags, loc)
         write_space_tab(out, game, loc)
