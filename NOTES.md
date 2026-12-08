@@ -12504,3 +12504,57 @@ windows of 10 in-game days (window 1 includes the load and is left out):
 
 What is left, by the war profile: frames (pacing; the largest), supply for active countries, the theatre
 rebuild `0x140f75440` (5.8%), the hourly prune `0x140d1b810` (1.3%, exact).
+
+## V22: several in-game hours per frame at the top speed (prototype, 2026-12-08; 1.20.1 `b6eac19f...`)
+
+All ten agent reviews (V21) ranked frame pacing first: at the top speed frames and hours alternate one to
+one, and the frame outside the tick is 29% to 37% of the main thread (V21.1).
+
+### V22.1: how the game paces hours
+
+- The in-game update `0x140e44d40` calls `0x1402068d0(game state, frame seconds)` once per frame (at
+  `0x140e46aea`). It divides the frame time by the speed's divisor (table `[0x1433ec500]`, count
+  `[0x1433ec50c]`; with none the built-in 2.0, 0.5, 0.2, 0.1, 0.0) into the accumulator at game state
+  `+0x4b8`, and when it reaches 1 (and `+0x4c0`, paused, is 0) posts a tick command (0x28 bytes, built by
+  `0x140f87a20`, queued with `0x1422c79f0`). Game state `+0x4bc` is the speed. At the top speed the divisor
+  is 0: a tick every frame.
+- The next frame's session update `0x1401b3be0` runs the command pump `0x1422c9c20`, which takes every
+  queued command and executes it. The tick's execute `0x140f88c10` (it ignores its `this`) runs the hour
+  `0x1401f3670(game state [0x1433e3b30])` unless the session object's `+0x30` (`0x1407774c0`) is `0xb`, then
+  the multiplayer lag check (game state `+0xf8` the players, count `+0x104`).
+- Inside a long hour the game draws frames itself: `0x1402bacd0`, called between the tick's stages, draws one
+  (`0x142297b50` -> `0x140e44d40`) when 0.05 s have passed at the top speed (table `0x1427b8160`).
+
+### V22.2: `ticks_per_frame`
+
+`src/plugin_ticks_per_frame.cpp`, off unless `[ticks_per_frame] budget_ms` is set (`max_ticks`, default 24):
+- A hook on the hour `0x1401f3670` (the execute is `engine_events`' `ev_hourly_tick` hook, and the loader
+  allows one hook per function; hooking the hour keeps the extra hours inside that window too). After the
+  game's hour it runs further hours, one after the other, while less than `budget_ms` have passed since the
+  first, up to `max_ticks`, and only while: the game state is the same, not paused, at most one player
+  (`+0x104`), the speed's divisor is 0 (the top speed, computed as `0x1402068d0` does) and the session's state
+  is not `0xb` (the execute's own check). A frame drawn inside an hour that runs the pump again passes
+  through (depth).
+- The hours are the game's own, in the game's order; only the frames between them are left out. The frames
+  inside the hours (`0x1402bacd0`) stay, so the screen still updates about 20 times a second.
+- Signatures: `kSigTickExecuteHour` (the execute, +0x113 from its start; the session, the state call at
+  +0x1a and the hour's call at +0x27) and `kSigTickPoster` (the speed table at +0x2f and +0x46).
+- The game speed line counts hours and frames.
+
+### V22.3: measured
+
+`budget_ms = 100` against 0, the same build, one run after the other (window 1 includes the load and is
+left out):
+
+| Save, mode | Budget 0 | Budget 100 | Hours per frame | |
+|---|---|---|---|---|
+| `bench6_1937_05` (calm), `observe`, windows 2 to 12, mean | 12.68 s | 10.25 s | 3.6 to 4.0 | **19% less** |
+| `bench6_1936_11` (wars), human, windows 2 to 7 | 108.2 s | 96.6 s | 2.2 to 3.0 | **11% less** |
+
+- Calm: 1.03 s per in-game day (vanilla map 0.63 s). In several windows both runs made exactly the same
+  number of AI state sums (V21), so the game runs the same and only the frames are fewer.
+- At war hours take longer, so fewer fit in the budget.
+- Checked by hand (war save, budget 100): space pauses at once (22:00 before the key, 06:00 the next day one
+  second later, then still); at speed 4 a whole window was 240 hours in 240 frames (the game's pacing).
+- Not yet checked: events that pause the game (with several hours per frame, more than one can fire before
+  the pause), autosave, the end of a game, multiplayer (left to the game: never with more than one player).

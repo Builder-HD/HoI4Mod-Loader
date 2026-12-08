@@ -51,6 +51,11 @@ A–F; NOTES.md has the findings and test results behind each.
   queries: no difference), so multiplayer stays in sync with players without the loader. On 6 copies
   about 3.5% less real time per calm in-game day; at war no measurable change.
   `[diagnostics] theatre_check = 1` also asks every query the game's way and logs any difference.
+- **`ticks_per_frame` (engine tier, new, prototype)** (NOTES.md V22): at the top speed the game runs one
+  in-game hour per frame. With `[ticks_per_frame] budget_ms = N` in `loader_config.ini` it runs further hours
+  one after the other while less than N ms have passed since the frame's first (at most `max_ticks`, 24),
+  single player only, top speed only; the game still draws frames inside long hours. Off by default. On the
+  6-copy planets map with 100 ms: 19% less real time per calm day, 11% less at war.
 - **`ai_state_resources` (engine tier, new)** (NOTES.md V21): when the AI adds up a state's resources it
   looked up the state's record in its controller's list (a linear scan) and two factors of it once per
   resource type; now once per sum (per thread, nothing kept between sums), the same answers (checked in
