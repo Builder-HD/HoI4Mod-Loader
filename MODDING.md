@@ -57,6 +57,7 @@ Current features:
 | `nearest_buildings` | engine (needs `lifecycle`) | `hoi4_loader_plugin_nearest_buildings` | faster: when a province changes hands, a country's table of its nearest buildings is updated from what changed instead of rebuilt for every province; the same table, see below |
 | `theatre_queries` | engine | `hoi4_loader_plugin_theatre_queries` | faster: the AI theatres' naval base queries, which one worker answers while the whole game waits, answered from batches computed in parallel; the same answers, see below |
 | `ai_state_resources` | engine | `hoi4_loader_plugin_ai_state_resources` | faster: when the AI adds up a state's resources it looks up the same state record and its two factors once per resource type; they are looked up once per sum instead, the same answers, see below |
+| `ticks_per_frame` | engine | `hoi4_loader_plugin_ticks_per_frame` | faster at the top speed, single player only: several in-game hours per frame instead of one, set by the player in `loader_config.ini` (off by default), see below |
 | `supply_inactive` | engine (needs `lifecycle`) | `hoi4_loader_plugin_supply_inactive` | faster: countries a mod marks with the country flag `hoi4_loader_supply_inactive` get their supply recomputed weekly instead of hourly (their armies keep the last result), see below |
 | `ship_domains` | engine (needs `lifecycle`) | `hoi4_loader_plugin_ship_domains` | navies that never mix (e.g. ships in space beside the navy at sea): built ships go to bases and fleets of their own domain, commands that would mix them are refused, see below |
 | `terrain_speed` | engine (needs `lifecycle`) | `hoi4_loader_plugin_terrain_speed` | ships' travel speed in a terrain by their designs' modules (e.g. a hyper engine fast in hyperlanes), see below |
@@ -184,6 +185,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `nearest_buildings` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_nearest_buildings.txt` |
 | `theatre_queries` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_theatre_queries.txt` |
 | `ai_state_resources` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_ai_state_resources.txt` |
+| `ticks_per_frame` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_ticks_per_frame.txt` |
 | `supply_inactive` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_supply_inactive.txt` |
 | `ship_domains` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_ship_domains.txt` |
 | `terrain_speed` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_terrain_speed.txt` |
@@ -2562,6 +2564,26 @@ factors computed once per resource sum (...)`; `ai_state_resources = 0` under `[
 With `[diagnostics] game_speed = 1` the game speed line counts the sums and lookups;
 `ai_resources_check = 1` beside it also computes every remembered answer the game's way and logs any
 difference (for testing a new game version; it costs the time saved).
+
+## Several hours per frame (`ticks_per_frame`)
+
+At the top speed the game advances one in-game hour per frame and draws a whole frame between hours. On a
+big map that frame is a third of the time. A player can let the loader run several hours per frame
+instead, in `loader_config.ini`:
+
+```
+[ticks_per_frame]
+budget_ms = 100   ; run further hours while less than 100 ms have passed since the frame's first
+max_ticks = 24    ; at most this many hours per frame
+```
+
+It applies only at the top speed, in single player (a game with one player), and stops at once when the
+game is paused. The hours are the game's own, in the game's order; only frames between them are left out,
+and the game still draws frames inside long hours (about 20 a second). Off by default (`budget_ms = 0`);
+there is nothing for a mod to do. On the 6-copy test map with 100 ms: about 19% less real time per calm
+in-game day and 11% less at war. `loader.log`: `ticks_per_frame: at the top speed, in single player, hours
+run one after the other for up to N ms (...)`; with `[diagnostics] game_speed = 1` the game speed line
+counts hours and frames. A prototype: events that pause the game may let a few more hours pass first.
 
 ## Supply updated weekly for inactive countries (`supply_inactive`)
 

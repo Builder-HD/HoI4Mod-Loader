@@ -187,6 +187,9 @@ void TheatreQueriesStats(char* buf, size_t size);
 bool AiStateResourcesInit();     // plugin_ai_state_resources.cpp
 void AiStateResourcesSetCheck(bool on);
 void AiStateResourcesStats(char* buf, size_t size);
+bool TicksPerFrameInit();      // plugin_ticks_per_frame.cpp
+void TicksPerFrameReadConfig(const wchar_t* iniPath);
+void TicksPerFrameStats(char* buf, size_t size);
 bool SupplyInactiveInit();       // plugin_supply_inactive.cpp
 void SupplyInactiveStats(char* buf, size_t size);
 // perf_diagnostics.cpp: [diagnostics] call_counts, distance_pairs and supply_sizes, reported with game_speed.

@@ -2418,6 +2418,23 @@ SIG(kSigAiStateRecordFind, "48 8B 81 10 07 00 00 48 63 89 1C 07 00 00 4C 8D 04 C
 SIG(kSigAiStateRecordFactorA, "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 40 48 8B 99 80 00 00 00 48 8B FA 48 8B F1 E8 ?? ?? ?? ?? 48 8D 8B 20 01 00 00 48 8B 90 B0 03 00 00 E8")
 SIG(kSigAiStateRecordFactorB, "48 89 5C 24 10 57 48 83 EC 20 48 8B B9 80 00 00 00 48 8B DA 48 85 FF 74 4A 48 8D 8F CC 00 00 00 E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 4C 8B C7 48 8D 54 24 30")
 
+// --- ticks_per_frame: the tick command and its poster (NOTES.md V22; 1.20.1) -----------------------------
+// FUN_140f88c10, the tick command's execute (it ignores its this): the hour FUN_1401f3670 on the game state
+// (mov rbp,[0x1433e3b30], this pattern, at +0x113 from the start) unless the session's state is 0xb, then
+// the multiplayer lag check (game state +0xf8 the players, count +0x104). engine_events hooks the execute
+// (ev_hourly_tick); ticks_per_frame hooks the hour.
+SIG(kSigTickExecuteHour, "48 8B 2D ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 8B 01 FF 90 88 00 00 00 48 8B C8 E8 ?? ?? ?? ?? 83 F8 0B 74 ?? 48 8B CD E8")
+static const size_t kTickExecuteHourFromStart = 0x113;
+static const size_t kTickExecuteStateCall = 0x1a;  // call FUN_1407774c0 (returns +0x30, the state)
+static const size_t kTickExecuteHourCall = 0x27;   // call FUN_1401f3670 (the hour; hooked)
+// FUN_1402068d0(game state, frame seconds): posts a tick command when due (game state +0x4bc the speed,
+// +0x4c0 paused, +0x4b8 the accumulator). The speed's divisor from the table [0x1433ec500] (count
+// [0x1433ec50c], mov ecx at +0x2f; mov rax at +0x46), or with no table 2.0, 0.5, 0.2, 0.1, 0.0; 0 = a tick
+// every frame.
+SIG(kSigTickPoster, "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 70 0F 29 74 24 60 0F 29 7C 24 50 44 0F 29 44 24 40 0F 28 F9 48 8B F1 8B 81 BC 04 00 00 45 0F 57 C0 8B 0D ?? ?? ?? ?? 33 FF 85 C9 74 ?? FF C9 85 C0 79 ?? 8B C7 48 63 C8 48 8B 05")
+static const size_t kTickPosterSpeedCount = 0x2f;
+static const size_t kTickPosterSpeedTable = 0x46;
+
 // --- supply_inactive: supply's hourly update, per country (NOTES.md V20; 1.20.1) --------------------------
 // FUN_140f4d4c0(supply, hourly): the tick calls it with dl = 1 (FUN_140f492c0: mov dl,1; jmp), the load,
 // startup and tag changes with 0. supply +0x108: the per-country entries (8-byte pointers, count +0x114;

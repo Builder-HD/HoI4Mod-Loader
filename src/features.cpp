@@ -50,6 +50,7 @@ static Feature g_features[] = {
     {"nearest_buildings", Tier::Engine, &NearestBuildingsInit, "lifecycle", false, 0},
     {"theatre_queries", Tier::Engine, &TheatreQueriesInit, nullptr, false, 0},
     {"ai_state_resources", Tier::Engine, &AiStateResourcesInit, nullptr, false, 0},
+    {"ticks_per_frame", Tier::Engine, &TicksPerFrameInit, nullptr, false, 0},
     {"supply_inactive", Tier::Engine, &SupplyInactiveInit, "lifecycle", false, 0},
     {"ship_domains", Tier::Engine, &ShipDomainsInit, "lifecycle", false, 0},
     {"terrain_speed", Tier::Engine, &TerrainSpeedInit, "lifecycle", false, 0},
@@ -244,6 +245,7 @@ static void SpeedFrame() {
         if (FeatureActive("nearest_buildings")) NearestBuildingsStats(discard, sizeof discard);
         if (FeatureActive("theatre_queries")) TheatreQueriesStats(discard, sizeof discard);
         if (FeatureActive("ai_state_resources")) AiStateResourcesStats(discard, sizeof discard);
+        if (FeatureActive("ticks_per_frame")) TicksPerFrameStats(discard, sizeof discard);
         if (FeatureActive("supply_inactive")) SupplyInactiveStats(discard, sizeof discard);
     }
     g_speedDay = day;
@@ -267,6 +269,10 @@ static void SpeedFrame() {
         size_t used = strlen(extra);
         AiStateResourcesStats(extra + used, sizeof extra - used);
     }
+    if (FeatureActive("ticks_per_frame")) {
+        size_t used = strlen(extra);
+        TicksPerFrameStats(extra + used, sizeof extra - used);
+    }
     if (FeatureActive("supply_inactive")) {
         size_t used = strlen(extra);
         SupplyInactiveStats(extra + used, sizeof extra - used);
@@ -278,6 +284,7 @@ static void SpeedFrame() {
 }
 
 void FeaturesInit(bool engineAllowed, const wchar_t* iniPath) {
+    TicksPerFrameReadConfig(iniPath);
     for (Feature& f : g_features) {
         if (f.tier == Tier::Engine && !engineAllowed) {
             Log("Feature %s (%s tier): DISABLED, hoi4.exe hash not supported", f.name, TierName(f.tier));

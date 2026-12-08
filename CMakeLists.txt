@@ -90,6 +90,7 @@ add_library(hoi4_loader SHARED
     src/plugin_nearest_buildings.cpp
     src/plugin_theatre_queries.cpp
     src/plugin_ai_state_resources.cpp
+    src/plugin_ticks_per_frame.cpp
     src/plugin_supply_inactive.cpp
     src/perf_diagnostics.cpp
     src/engine_ship_domains.cpp
