@@ -128,6 +128,7 @@ PLAYERS.md                    pointer to README.md (0.5.0-beta shipped it as the
 1.19.5_vanilla = 709f916afbebcfe64a26678702691aeb40945d206074c2a80de8e9d601fce148
 1.20_vanilla = 1beb2a38fe2d747e5b7adb9b9648e350b0b851845dd228ffb87d2d2ac1b63a9f
 1.20.1_vanilla = b6eac19f0ebf966a2bf2025c0fd1baa187468e4078ad15bcfbb712a26f65e432
+1.20.2_vanilla = 7c0be4eabf7dff4b9f0196850587325668f383180ae27a6d50623ce307683ecf
 ```
 
 The label is free text and is printed in `loader.log` when it matches. Before adding a new build,
