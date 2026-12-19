@@ -127,6 +127,18 @@ Addresses below are for orientation in the named build only. Code uses the signa
 - **Not checked:** offsets the code reads outside the code shapes. The `0x4d` -> `0x4e` above suggests
   the game numbers one more of something (a modifier or stat id); the equipment stat table's size is read
   at runtime (1.20 notes above).
+- **In game (2026-12-19, branch `port/1.20.2.1` DLL `dc639b9b...`, the repo's config with
+  `signature_scan = 1`, no mods):** `Supported hoi4.exe build: 1.20.2.1_checksum_patched`; the loader's
+  own scan `754/754 signatures and anchors match exactly once` (so the `|` alternative counts once in
+  C++ too). Code shapes `139/194 ... where the resolver checks them`: the one FAILS is
+  `kCodeSetLeaderCheck`, the 1.19.3 shape create_army tries before `kCodeSetLeaderCheck1194` (expected);
+  the 54 NOT CHECKED belong to code the startup resolver does not reach (province_limit's large-map
+  parts, the space features), and `check_code_shapes.py` reports them ok offline. Every engine feature
+  active (36, `large_map` and `province_limit` among them; on vanilla: map fits the scratch buffer,
+  13,414 provinces keep the 16-bit index map, borders 94 and naval 18 changes); `Loader ready in
+  5297 ms ... engine tier enabled`; `conversion_cost` at `+0xc2dc60`, `ev_ship_sunk` at `+0xde38f0`
+  hooked. New game (GER, 1936): every game-start self-check passed; ran unpaused to 2 May 1936; no fault,
+  no crash.
 
 **Vanilla 1.19.3 verified (2026-10-12 23:01):**
 - After Steam's "Verify integrity", `hoi4.exe` is `v1.19.3.0.c01a`, the same size as the
