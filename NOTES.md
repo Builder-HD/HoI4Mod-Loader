@@ -12624,3 +12624,34 @@ Vanilla's `unitstacks.txt` per province: kinds 0, 9, 10, 21, 38 at the province;
 order, at most 8) kinds 1..n and 22..21+n, sea provinces also 11..10+n and 30..29+n; coastal land 19 and 20.
 12,820 of vanilla's 13,282 provinces follow it exactly (the rest have one or two entries more or fewer). The generator writes that
 pattern, the per-neighbour entries half-way to the shared border.
+
+## W6: rivers, lakes, straits, fleets, continents (2026-12-19)
+
+- Vanilla's `rivers.bmp` (palette indices): 255 land, 254 water; 0 a source (317, each with exactly one
+  river neighbour), 1 a join (250: a tributary's last pixel, two river neighbours, one of them the river
+  it joins), 2 a split (14); widths 3 (narrowest, 35,104 pixels, most sources start on it), 4, 6, 7, 9, 10,
+  11 (widest); 5 and 8 unused. River pixels connect at their sides; 598 river ends touch the water with no
+  marker; 272 pixels have three river neighbours (junctions). The generator draws rivers along a lattice
+  of nodes at least 4 pixels apart (a priority flood from the water gives each land node its downstream
+  neighbour; a river is an edge with enough catchment), so two rivers touch only where one joins another.
+- Lakes in vanilla: 126 lake provinces, 118 of them inside states. The generator's lakes are small
+  enclosed seas and lakes grown in low inland basins; they are in strategic regions but not in states.
+- `adjacencies.csv` in vanilla: 151 `sea` lines (straits; the canals are `sea` lines through a land
+  province with an adjacency rule), 93 `impassable`, the list closed by `-1;-1;;-1;-1;-1;-1;-1;-1`.
+- Fleets: vanilla's Romania is the pattern (`set_naval_oob` chosen with `has_dlc = "Man the Guns"`; with
+  it a `create_equipment_variant` of `ship_hull_light_1` in the country history and ships naming
+  `version_name`; without it `destroyer_1`). In game (Man the Guns on): the fleet appears docked at the
+  naval base, its ships read "Early Destroyer (Mapgen Destroyer)", and it sails to a sea zone.
+- The portrait files (`portraits/*.txt`) have a block per continent by vanilla key; a block for a
+  continent not in `map/continent.txt` is a parse error ("Unexpected token: continent"; seen for `asia`
+  and `middle_east` on a map with three continents). continent.txt now always lists all seven vanilla keys (extra
+  continents after them), the generated names replacing their localisation.
+- `--validate` on vanilla 1.20.2.1: 0 errors, 4 warnings (21 corner-only pairs, 4 river pixels against
+  the rules, 23 sea regions without `naval_terrain`, 8 provinces without unit stacks). It takes about 5 s.
+- Rivers: where two tributaries reached the same lattice node, its pixel had four river neighbours (seen
+  twice on a 90k map). Now one tributary joins a node; another one there is left out with everything
+  above it.
+- In game on 1.20.2.1 (no loader): the default 15,103-province map (5632 x 2304) loads to the main menu
+  with no portrait or continent errors in error.log; the earlier "Unexpected token: continent" is gone.
+- Generation times (one core): 15k 50 s, 30k 57 s (8448 x 3072), 90k 199 s (14592 x 5376, validation
+  63 s of it). All validate with no errors.

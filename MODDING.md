@@ -2929,3 +2929,128 @@ civil war, fleets in the galaxy band, save and load, half a year of AI play (NOT
 maps taller than 15,616 pixels, more than 6 copies. A map this big needs a lot of memory (6 copies: about
 15 GB in game) and takes about 100 s to load. Province ids in definition.csv must still be the row
 numbers (as vanilla requires).
+
+## Map generator (`tools/mapgen_ui.py`, `tools/make_random_map.py`)
+
+Not a loader feature: a tool that writes one new random world as a map mod (provinces, terrain,
+heights, rivers, lakes, states, countries with flags, names and fleets, strategic regions, weather,
+supply, railways, straits, textures). It reads the game's files and never changes them. Python 3 with
+Pillow (`python -E`, because Pillow sits in the user site-packages).
+
+```
+python -E tools/mapgen_ui.py
+```
+
+opens a page in the browser (served on 127.0.0.1 only): every setting below with its help, an estimate
+that updates as you change them (map size, provinces, sea nodes, map buffer, which loader features the
+map needs, name clashes), Generate with progress and Cancel, the validation result and pictures of the
+result (countries, terrain and rivers, provinces). Settings can be saved, loaded from a file, or loaded
+from a generated mod's folder. The same from the command line:
+
+```
+python -E tools/make_random_map.py --set mod_name="My world" --set provinces=15000 --set seed=7
+python -E tools/make_random_map.py --settings my_world.json --set countries=30
+python -E tools/make_random_map.py --estimate --set provinces=90000
+python -E tools/make_random_map.py --validate "<a mod folder, or the game folder>"
+```
+
+A run writes the mod folder (default `<Documents>/Paradox Interactive/Hearts of Iron IV/mod/<name>`), the
+`.mod` file next to it, and `mapgen_settings.json` in the folder: the same settings and seed give the
+same map, and each stage (geography, provinces, politics, names, ...) draws from its own random stream,
+so changing the number of countries leaves the land alone. A folder is only overwritten if it holds a
+`mapgen_settings.json` (an earlier generated map). The mod's `name=` must differ from every other mod's:
+with two equal names HoI4 loads no mod at all, and the generator refuses such a name. Generated maps are
+game-derived data: share the settings file, not the mod.
+
+### Settings
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `seed` | 1 | 0 to 2147483647 | Same seed and settings, same map. Each stage has its own random stream. |
+| `provinces` | 15000 | 100 to 400000 | Target number of provinces (land, sea and lakes). Vanilla: 13,413. |
+| `land_share` | 0.35 | 0.02 to 0.95 | Share of the map that is land. Vanilla: about 0.35. |
+| `width` | 0 | 0 to 32768 | 0: derived from provinces and aspect. Else a multiple of 256 (vanilla 5632). |
+| `height` | 0 | 0 to 16384 | 0: derived. Else a multiple of 256 (vanilla 2048). Width and height: both or neither. |
+| `aspect` | 2.75 | 1.0 to 6.0 | Width / height when the size is derived. Vanilla: 2.75. |
+| `land_province_px` | 400 | 40 to 5000 | Average land province in pixels when the size is derived. Vanilla: about 400. |
+| `sea_province_px` | 2400 | 200 to 40000 | Average sea province in pixels. Vanilla: about 2,400. Fewer, larger sea provinces mean fewer sea nodes. |
+| `size_variation` | 0.35 | 0.0 to 1.0 | 0: provinces about the same size; 1: strongly varied. |
+| `border_roughness` | 0.5 | 0.0 to 1.0 | How far borders bend away from a regular grid. |
+| `continents` | 4 | 1 to 30 | Main landmasses. The first seven use vanilla's continent keys. |
+| `continent_size_variation` | 0.5 | 0.0 to 1.5 | 0: continents of similar size. |
+| `islands` | 0.3 | 0.0 to 1.0 | How broken up coasts are, and how many islands. |
+| `lakes` | 0.2 | 0.0 to 1.0 | At 1 about one lake per 40 land provinces (plus small enclosed seas). |
+| `rivers` | 0.5 | 0.0 to 1.0 | River density; 0: no rivers. |
+| `straits` | 1.0 | 0.0 to 3.0 | Straits join landmasses up to this many x 2.5 land province widths apart; 0: none. |
+| `impassable` | 0.0 | 0.0 to 1.0 | Share of borders between mountain provinces made impassable (never cutting land apart). |
+| `polar_ocean` | true | true / false | Water along the top and bottom edges. |
+| `seam_ocean` | true | true / false | Water at the east-west edge, where the map wraps. |
+| `terrain` | plains 30, forest 23, hills 13, mountain 12, desert 8, jungle 5, marsh 2, urban 3 | 0 to 100 each | Shares of land; they are normalised. |
+| `countries` | 12 | 1 to 400 | Number of countries. |
+| `country_size_variation` | 0.5 | 0.0 to 1.5 | 0: countries of similar size. |
+| `provinces_per_state` | 9 | 1 to 60 | Vanilla: 9.4. |
+| `states_per_region` | 5 | 1 to 40 | Land strategic regions. Vanilla: about 4.4. |
+| `sea_provinces_per_region` | 50 | 2 to 400 | Vanilla: about 50. |
+| `start_date` | 1936.1.1.12 |  | The bookmark's date, as in history files (1936.1.1.12). |
+| `mod_name` | "" |  | Shown in the launcher. Must differ from every other mod's name (HoI4 loads none if two match). |
+| `out` | "" |  | Where to write the mod; its .mod file goes next to it. Empty: <mod folder>/<name>. |
+| `game` | the Steam folder |  | Hearts of Iron IV's folder (read only). |
+
+The map's size comes from `provinces`, `land_share`, the province sizes and `aspect`, rounded to
+multiples of 256; give `width` and `height` to fix it, and the province sizes follow.
+
+### What a map needs from the loader
+
+| Map | Without the loader | With it |
+|---|---|---|
+| width x height x 4 bytes over 50 MiB (e.g. 7168 x 2048) | stops while loading | `large_map` |
+| more than about 21,000 provinces | borders break (65,535 border records) | `province_limit` |
+| more than 32,767 sea nodes | fleets find no route to the later nodes | `province_limit` |
+| more than 65,535 provinces | does not load | `province_limit` |
+| more than 65,534 sea nodes | refused by the generator | |
+
+Sea nodes are sea provinces plus coastal land provinces (vanilla: 3,133 + 2,362 = 5,495); the naval
+distance table takes N(N+1) bytes. Larger sea provinces (`sea_province_px`) keep it down. The estimate
+lists the features a map needs. Wider maps than vanilla's are fine: 7168 x 1792 (under the 50 MiB
+buffer) loads and plays without the loader. The loader currently supports game 1.20.1; on 1.20.2.1 its
+engine tier is off until the port (branch `port/1.20.2.1`) is merged, so maps that need it wait for that.
+
+### What is in a generated map, and what is not
+
+- Countries with generated tags, names, flags, colours, an ideology, Hungary's 1936 technologies, an
+  infantry template and divisions, and (with a port) a destroyer fleet: with Man the Guns a created
+  `ship_hull_light_1` variant, without it `destroyer_1`. No focus trees, events or characters of their
+  own; a bookmark with the seven largest.
+- Vanilla's countries exist without land (so they never appear). Vanilla's scripts stay as they are:
+  focus trees, events, decisions and AI strategies that name vanilla's states or countries write errors
+  to `error.log` but do not crash the game (NOTES.md Part W4). A file is overridden only where vanilla
+  crashes on a new map: `tutorial/tutorial.txt` is rewritten onto the map's states (vanilla's state 550
+  crashes the start otherwise).
+- Continents use vanilla's keys (`europe`, `north_america`, ...; more than seven get keys of their own)
+  with the generated names, so vanilla's portrait files keep parsing. Country leaders are not generated
+  yet (the selection screen shows none).
+- Rivers, lakes, straits (`adjacencies.csv`, type `sea`) and impassable mountain borders.
+- Pixel corners: two provinces that touch only at a pixel corner are joined along a side (HoI4 counts a
+  corner as contact; a land province that touches the sea only at a corner crashes the game at the start).
+
+### Validator
+
+`--validate` checks a generated mod (with the game's files for what the mod does not have) or the game's
+own map, and runs after every generation: province colours and ids, the bitmaps' sizes and the DDS
+headers, coastal flags and corner contacts, rivers in vanilla's pixel rules, states and strategic regions
+(every province in exactly one, ids without gaps), the ports in `buildings.txt`, unit stacks,
+adjacencies, supply nodes and railways, the tutorial's states, the continents, and the sea nodes.
+Errors are what crashes the game or stops it loading; warnings are inconsistencies vanilla has too
+(vanilla: 0 errors, 4 warnings).
+
+### Times
+
+| Map | Provinces | Size | Generation (validation included) | Needs |
+|---|---|---|---|---|
+| spike | 4,022 | 7168 x 1792 | 24 s | nothing |
+| default | 15,103 | 5632 x 2304 | 50 s | nothing (49.5 MiB buffer) |
+| 30k | 30,129 | 8448 x 3072 | 57 s | `large_map`, `province_limit` |
+| 90k | 89,981 | 14592 x 5376 | 199 s (validation 63 s of it) | `large_map`, `province_limit` |
+
+One core of a desktop PC; most of the time goes to growing the provinces, drawing the rivers and the
+validation.

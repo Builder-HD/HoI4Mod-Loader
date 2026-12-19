@@ -100,16 +100,32 @@ def draw(water, elev, land_px, density, seam_ocean):
     need = max(2, int(land_px * 60 * (1.05 - min(1.0, density)) ** 2 / (step * step)))
     main_child = {}
     has_child = set()
+    children = {}
     for m in order:
         if acc[m] >= need:
             p = parent[m]
             has_child.add(p)
+            children.setdefault(p, []).append(m)
             if p not in main_child or acc[m] > acc[main_child[p]]:
                 main_child[p] = m
     rivers = 0
+    joined = set()   # nodes a tributary already joins: a second one would give the pixel four river neighbours
+    skipped = set()  # tributaries left out for that, with everything upstream of them
+    drawn = []
     for m in order:  # downstream first
         if acc[m] < need:
             continue
+        p = parent[m]
+        if p in skipped:
+            skipped.add(m)
+            continue
+        if not node_water[p] and main_child.get(p) != m:
+            if p in joined:
+                skipped.add(m)
+                continue
+            joined.add(p)
+        drawn.append(m)
+    for m in drawn:
         p = parent[m]
         width = WIDTHS[min(len(WIDTHS) - 1, max(0, (acc[m] // need).bit_length() - 1))]
         seg = segment(m, p)
@@ -117,7 +133,7 @@ def draw(water, elev, land_px, density, seam_ocean):
             seg = [q for q in seg if not is_water(*q)]
         for x, y in seg:
             out[y * w + x] = width
-        if m not in has_child:
+        if m not in has_child or all(c in skipped for c in children.get(m, ())):
             x, y = seg[0]
             out[y * w + x] = SOURCE
             rivers += 1

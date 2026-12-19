@@ -6,6 +6,14 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Map generator** (`tools/mapgen_ui.py`, `tools/make_random_map.py`, `tools/mapgen/`; MODDING.md "Map
+  generator", NOTES.md Part W). Writes one new random world as a map mod from one settings file: land,
+  heights, terrain, lakes, rivers, provinces, states, countries (names, flags, divisions, destroyer fleets),
+  strategic regions with weather, supply nodes, railways, straits, impassable mountain borders and the
+  textures. A browser page on 127.0.0.1 sets every parameter, estimates the result (size, sea nodes,
+  loader features needed), generates with progress and cancel, and shows the validation and previews.
+  `--validate` checks a generated mod or the game's own map. A 7168 x 1792 map (wider than vanilla)
+  loads and plays on 1.20.2.1 without the loader. Not part of the DLL.
 - **`province_limit` (engine tier, work in progress)** (NOTES.md V6, V8, V9). The border builder and
   renderer keep area labels, chain slots, border record numbers and the records' province ids in 32
   bits (94 changes, up to 2,097,151 border records), on every map: a map can pass 65,535 border records
