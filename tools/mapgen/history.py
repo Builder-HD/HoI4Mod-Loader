@@ -4,6 +4,7 @@ import os
 import re
 import struct
 
+from . import config
 from .geography import LAND, TERRAINS
 
 # State categories by number of provinces (vanilla common/state_category).
@@ -58,6 +59,7 @@ def write(out, game, s, prov, pol, pos, names, tags, write_text, write_bytes, rn
     year = date.split(".")[0]
 
     # States.
+    ports = {}  # country -> [(naval base level, province, state)]
     for k in range(1, len(states)):
         c = country_of[k]
         tag = tags[c]
@@ -81,7 +83,9 @@ def write(out, game, s, prov, pol, pos, names, tags, write_text, write_bytes, rn
             b.append("\t\t\tair_base = 3")
         port = vp[k] if vp[k] in coast else next((p for p in provs if p in coast), None)
         if port is not None and (is_cap or rng.random() < 0.3):
-            b.append("\t\t\t%d = {\n\t\t\t\tnaval_base = %d\n\t\t\t}" % (port, 3 if is_cap else 1))
+            level = 3 if is_cap else 1
+            b.append("\t\t\t%d = {\n\t\t\t\tnaval_base = %d\n\t\t\t}" % (port, level))
+            ports.setdefault(c, []).append((level, port, k))
         text = ("state={\n\tid=%d\n\tname=\"STATE_%d\"\n\tmanpower = %d\n\tstate_category = %s\n\n\thistory={\n"
                 "\t\towner = %s\n\t\tadd_core_of = %s\n\t\tvictory_points = { %d %d }\n\t\tbuildings = {\n%s\n\t\t}\n\t}\n\n"
                 "\tprovinces={\n\t\t%s\n\t}\n\n\tlocal_supplies=0.0\n}\n"
@@ -111,10 +115,11 @@ def write(out, game, s, prov, pol, pos, names, tags, write_text, write_bytes, rn
                    "set_technology = {\n%s}\n"
                    "set_politics = {\n\truling_party = %s\n\tlast_election = \"%d.1.1\"\n"
                    "\telection_frequency = 48\n\telections_allowed = %s\n}\n"
-                   "set_popularities = {\n%s}\n"
+                   "set_popularities = {\n%s}\n%s"
                    % (capitals[c], tag, year, "".join("\t%s = 1\n" % t for t in techs), ideology, int(year) - 4,
                       "yes" if ideology == "democratic" else "no",
-                      "".join("\t%s = %d\n" % (i, pops[i]) for i in IDEOLOGIES)))
+                      "".join("\t%s = %d\n" % (i, pops[i]) for i in IDEOLOGIES),
+                      navy(out, tag, year, c, g, ports, names, write_text)))
         cap_vp = vp[capitals[c]]
         ndiv = max(2, min(24, len(g) // 2 + 2))
         regs = "".join("\t\tinfantry = { x = 0 y = %d }\n\t\tinfantry = { x = 1 y = %d }\n\t\tinfantry = { x = 2 y = %d }\n"
@@ -159,10 +164,58 @@ def write(out, game, s, prov, pol, pos, names, tags, write_text, write_bytes, rn
     for r, reg in enumerate(pol["regions"]):
         loc_replace.append(' STRATEGICREGION_%d:0 "%s"' % (r + 1, names["regions"][r]))
     for c in range(1, pol["continents"] + 1):
-        loc.append(' mapgen_continent_%d:0 "%s"' % (c, names["continents"][c]))
+        key, name = config.continent_key(c), names["continents"][c]
+        loc_replace.append(' %s:0 "%s"' % (key, name))
+        loc_replace.append(' %s_adj:0 "%s"' % (key, name))
     write_text(os.path.join(out, "localisation", "english", "%s_l_english.yml" % prefix), "\n".join(loc) + "\n", bom=True)
     write_text(os.path.join(out, "localisation", "english", "replace", "%s_map_l_english.yml" % prefix),
                "\n".join(loc_replace) + "\n", bom=True)
+
+
+# A navy of destroyers, as vanilla's Romania: with Man the Guns a ship_hull_light_1 variant created in the
+# country's history, without it destroyer_1. Each gets its own naval OOB file, picked with has_dlc.
+NAVY_TECHS_MTG = ("basic_naval_mines", "early_ship_hull_light", "basic_battery", "basic_torpedo", "basic_depth_charges")
+NAVY_TECHS_LEGACY = ("early_destroyer",)
+DD_VARIANT = """	create_equipment_variant = {
+		name = "Mapgen Destroyer"
+		type = ship_hull_light_1
+		parent_version = 0
+		modules = {
+			fixed_ship_battery_slot = ship_light_battery_1
+			fixed_ship_anti_air_slot = ship_anti_air_1
+			fixed_ship_fire_control_system_slot = ship_fire_control_system_0
+			fixed_ship_radar_slot = empty
+			fixed_ship_engine_slot = light_ship_engine_1
+			fixed_ship_torpedo_slot = ship_torpedo_1
+			mid_1_custom_slot = ship_mine_layer_1
+			rear_1_custom_slot = empty
+		}
+	}
+"""
+
+
+def navy(out, tag, year, c, states_of_country, ports, names, write_text):
+    """Writes the country's naval OOB files (none without a naval base) and returns the history lines."""
+    if c not in ports:
+        return ""
+    level, port, k = max(ports[c])
+    count = max(2, min(10, len(states_of_country) // 3 + 1))
+    cities = [names["cities"][st] for st in states_of_country]
+    fleet_name = "%s Fleet" % names["adjectives"][c]
+    for kind, equip in (("mtg", 'ship_hull_light_1 = { amount = 1 owner = %s version_name = "Mapgen Destroyer" }' % tag),
+                        ("legacy", "destroyer_1 = { amount = 1 owner = %s }" % tag)):
+        ships = "".join('\t\t\tship = { name = "%s" definition = destroyer equipment = { %s } }\n'
+                        % (cities[i % len(cities)] + ("" if i < len(cities) else " %d" % (i // len(cities) + 1)), equip)
+                        for i in range(count))
+        write_text(os.path.join(out, "history", "units", "%s_%s_naval_%s.txt" % (tag, year, kind)),
+                   "units = {\n\tfleet = {\n\t\tname = \"%s\"\n\t\tnaval_base = %d\n\t\ttask_force = {\n"
+                   "\t\t\tname = \"%s\"\n\t\t\tlocation = %d\n%s\t\t}\n\t}\n}\n"
+                   % (fleet_name, port, fleet_name, port, ships.replace("\t\t\tship", "\t\t\tship")))
+    return ("if = {\n\tlimit = { has_dlc = \"Man the Guns\" }\n\tset_technology = {\n%s\t}\n%s"
+            "\tset_naval_oob = \"%s_%s_naval_mtg\"\n"
+            "\telse = {\n\t\tset_technology = {\n%s\t\t}\n\t\tset_naval_oob = \"%s_%s_naval_legacy\"\n\t}\n}\n"
+            % ("".join("\t\t%s = 1\n" % t for t in NAVY_TECHS_MTG), DD_VARIANT, tag, year,
+               "".join("\t\t\t%s = 1\n" % t for t in NAVY_TECHS_LEGACY), tag, year))
 
 
 def starting_techs(game):

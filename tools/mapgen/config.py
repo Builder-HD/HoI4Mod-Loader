@@ -32,7 +32,8 @@ DEFAULTS = {
     # Climate and terrain (shares of land provinces; normalised)
     "terrain": {"plains": 30, "forest": 23, "hills": 13, "mountain": 12, "desert": 8, "jungle": 5,
                 "marsh": 2, "urban": 3},
-    "rivers": True,
+    "rivers": 0.5,               # 0..1: river density (0: none; true/false read as 0.5/0)
+    "straits": 1.0,              # 0..3: straits between landmasses up to this many x 2.5 land province widths apart
     "impassable": 0.0,           # 0..1: share of the highest mountain borders made impassable
     # Politics
     "countries": 12,
@@ -46,6 +47,18 @@ DEFAULTS = {
     "out": "",
     "game": r"C:\Program Files (x86)\Steam\steamapps\common\Hearts of Iron IV",
 }
+
+# Vanilla's continent keys: the generated continents take these first, so vanilla files that name continents
+# (portraits) still parse; their localisation is replaced with the generated names. More continents than
+# these get keys of their own. continent.txt always lists all of vanilla's (the portrait files fail on a
+# continent that is not there, even an unused one; NOTES.md Part W).
+VANILLA_CONTINENTS = ("europe", "north_america", "south_america", "australia", "africa", "asia", "middle_east")
+
+
+def continent_key(c):
+    """Key of continent c (1-based)."""
+    return VANILLA_CONTINENTS[c - 1] if c <= len(VANILLA_CONTINENTS) else "mapgen_continent_%d" % c
+
 
 SEA_NODE_LIMIT = 65534           # the loader's naval distances (NOTES.md V14): node numbers uint16, 0xffff = none
 PROVINCE_LIMIT_VANILLA = 65535   # above this the loader's province_limit is needed (NOTES.md Part V)

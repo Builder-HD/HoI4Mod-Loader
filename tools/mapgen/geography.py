@@ -1,4 +1,5 @@
 """Land, heights and terrain on the coarse grid (one cell = scale x scale map pixels)."""
+import heapq
 import math
 from array import array
 
@@ -109,10 +110,101 @@ def generate(s, d, scale, progress=None):
         for y in range(h):
             for x in (0, 1, w - 2, w - 1):
                 cls[y * w + x] = SEA
+    lakes = make_lakes(rng, s, d, w, h, cls, elev)
     if progress:
-        progress("geography: terrain")
+        progress("geography: %d lakes; terrain" % lakes)
     terr = assign_terrain(rng, s, w, h, cls, elev)
     return {"cw": w, "ch": h, "cls": cls, "terr": terr, "elev": elev}
+
+
+def make_lakes(rng, s, d, w, h, cls, elev):
+    """Lakes: enclosed seas up to three land provinces large, and lakes grown from low inland cells.
+
+    s['lakes'] 0..1: at 1 about one lake per 40 land provinces (vanilla: 126 lakes, 10,154 land provinces).
+    Lake cells get a height just below sea level. Returns the number of lakes."""
+    cell_px = (d["w"] // w) ** 2
+    lake_cells = max(4, d["land_px"] / cell_px)
+    n = w * h
+
+    def nbrs(i):
+        x, y = i % w, i // w
+        yield i - x + (x + 1) % w
+        yield i - x + (x - 1) % w
+        if y > 0:
+            yield i - w
+        if y < h - 1:
+            yield i + w
+
+    # Enclosed seas: every sea component but the largest, if small.
+    comp = array("i", [-1]) * n
+    comps = []
+    for i in range(n):
+        if cls[i] != SEA or comp[i] >= 0:
+            continue
+        k = len(comps)
+        comp[i] = k
+        stack, cells = [i], []
+        while stack:
+            j = stack.pop()
+            cells.append(j)
+            for m in nbrs(j):
+                if cls[m] == SEA and comp[m] < 0:
+                    comp[m] = k
+                    stack.append(m)
+        comps.append(cells)
+    count = 0
+    if comps:
+        biggest = max(range(len(comps)), key=lambda k: len(comps[k]))
+        for k, cells in enumerate(comps):
+            if k != biggest and len(cells) <= 3 * lake_cells:
+                for j in cells:
+                    cls[j] = LAKE
+                count += 1
+    want = int(round(float(s["lakes"]) * (sum(1 for c in cls if c == LAND) / lake_cells) / 40.0))
+    if want <= 0:
+        return count
+    # Distance (in cells) from water, to keep grown lakes off the coasts and apart.
+    dist = array("i", [-1]) * n
+    queue = [i for i in range(n) if cls[i] != LAND]
+    for i in queue:
+        dist[i] = 0
+    head = 0
+    while head < len(queue):
+        j = queue[head]
+        head += 1
+        for m in nbrs(j):
+            if dist[m] < 0:
+                dist[m] = dist[j] + 1
+                queue.append(m)
+    margin = 3
+    cand = [i for i in range(n) if cls[i] == LAND and dist[i] > margin + 1]
+    cand.sort(key=lambda i: elev[i])
+    cand = cand[:max(want * 20, len(cand) // 3)]  # the low third
+    rng.shuffle(cand)
+    grown = 0
+    for seed in cand:
+        if grown >= want:
+            break
+        if cls[seed] != LAND or any(cls[m] == LAKE for m in nbrs(seed)):
+            continue
+        size = int(lake_cells * rng.uniform(0.5, 1.8))
+        heap, done, got = [(elev[seed], seed)], {seed}, []
+        while heap and len(got) < size:
+            _, j = heapq.heappop(heap)
+            if cls[j] != LAND or dist[j] <= margin or any(cls[m] == LAKE for m in nbrs(j)):
+                continue
+            got.append(j)
+            for m in nbrs(j):
+                if m not in done:
+                    done.add(m)
+                    heapq.heappush(heap, (elev[m], m))
+        if len(got) < lake_cells * 0.4:
+            continue
+        for j in got:
+            cls[j] = LAKE
+            elev[j] = -0.02
+        grown += 1
+    return count + grown
 
 
 def assign_terrain(rng, s, w, h, cls, elev):

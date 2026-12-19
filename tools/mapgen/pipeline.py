@@ -6,7 +6,7 @@ import shutil
 import sys
 import time
 
-from . import config, geography, graph, history, names, politics, positions, provinces, textures
+from . import adjacencies, config, geography, graph, history, names, politics, positions, provinces, textures, validate
 from .geography import LAKE, LAND, SEA, TERRAINS
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -185,9 +185,11 @@ def run(settings, progress=print, cancel=lambda: False, write=True):
                        ("supply_nodes.txt", "supply"), ("railways.txt", "railways")):
         write_text(os.path.join(omap, fname), "\n".join(pos[key]) + "\n")
     write_text(os.path.join(omap, "continent.txt"),
-               "continents = {\n%s}\n" % "".join("\tmapgen_continent_%d\n" % c for c in range(1, pol["continents"] + 1)))
-    write_text(os.path.join(omap, "adjacencies.csv"),
-               "From;To;Type;Through;start_x;start_y;stop_x;stop_y;adjacency_rule_name;Comment\n")
+               "continents = {\n%s}\n" % "".join("\t%s\n" % config.continent_key(c) for c in
+                                                   range(1, max(pol["continents"], len(config.VANILLA_CONTINENTS)) + 1)))
+    adj_lines, adj_count = adjacencies.build(s, d, prov, pol, pairs, lab, geo["elev"])
+    summary.update(adj_count)
+    write_text(os.path.join(omap, "adjacencies.csv"), "\n".join(adj_lines) + "\n")
     write_text(os.path.join(omap, "adjacency_rules.txt"), "# No adjacency rules on this map (written by the map generator).\n")
     vmap = os.path.join(game, "map")
     for fname in ("default.map", "seasons.txt", "ambient_object.txt", "cities.txt", "colors.txt", "positions.txt"):
@@ -211,6 +213,8 @@ def run(settings, progress=print, cancel=lambda: False, write=True):
     write_text(os.path.join(out, "descriptor.mod"), desc)
     write_text(out.rstrip("/\\") + ".mod", desc + 'path="%s"\n' % os.path.abspath(out).replace("\\", "/"))
     summary["tags"] = tags
+    rep = validate.run(out, game, step)
+    summary["validation"] = {"errors": rep.errors, "warnings": rep.warnings}
     summary["seconds"] = round(time.time() - t0, 1)
     step("done: %s" % out)
     return summary

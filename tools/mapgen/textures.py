@@ -3,7 +3,7 @@ import os
 
 from PIL import Image, ImageFilter, ImageMath, ImageStat
 
-from . import dds, noise
+from . import dds, noise, rivers
 from .geography import LAKE, LAND, SEA, TERRAINS
 
 SEA_HEIGHT = 89          # vanilla: every sea pixel is 89
@@ -65,8 +65,11 @@ def write_all(out, game, s, d, geo, warp, scale, cls_full, progress=None):
     tp.putpalette(vanilla_palette(game, "terrain.bmp"))
     save_bmp(tp, os.path.join(omap, "terrain.bmp"))
 
-    # rivers.bmp: none yet (255 land, 254 water).
-    rv = Image.frombytes("P", (w, h), water.point(lambda v: RIVER_WATER if v else RIVER_LAND).tobytes())
+    # rivers.bmp: rivers down the heights to the sea or a lake.
+    dens = s["rivers"]
+    dens = (0.5 if dens else 0.0) if isinstance(dens, bool) else float(dens)
+    data, count = rivers.draw(water, elev, d["land_px"], dens, bool(s["seam_ocean"]))
+    rv = Image.frombytes("P", (w, h), data)
     rv.putpalette(vanilla_palette(game, "rivers.bmp"))
     save_bmp(rv, os.path.join(omap, "rivers.bmp"))
 
@@ -85,7 +88,7 @@ def write_all(out, game, s, d, geo, warp, scale, cls_full, progress=None):
     tr.putpalette(vanilla_palette(game, "trees.bmp"))
     save_bmp(tr, os.path.join(omap, "trees.bmp"))
     if progress:
-        progress("textures: terrain, rivers, cities, trees")
+        progress("textures: terrain, %d rivers, cities, trees" % count)
 
     # world_normal.bmp (half size) from the heightmap's slopes.
     hw, hh = w // 2, h // 2

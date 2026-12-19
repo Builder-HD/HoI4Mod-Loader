@@ -71,6 +71,25 @@ def _diffs(a, b):
     return out
 
 
+def corner_blocks(img):
+    """The 2x2 blocks [[a, b], [c, e]] whose four sides all differ (contacts at a corner only), as
+    [(x, y, a, b, c, e)] with (x, y) the top left pixel and the colours as RGB bytes (the seam included)."""
+    w, h = img.size
+    stride = w * 3
+    data = img.tobytes()
+    out = []
+    for y in range(h - 1):
+        top = data[y * stride:(y + 1) * stride]
+        bot = data[(y + 1) * stride:(y + 2) * stride]
+        top2, bot2 = top + top[:3], bot + bot[:3]
+        vert = _diffs(top, bot)
+        cand = _diffs(top2[:-3], top2[3:]) & _diffs(bot2[:-3], bot2[3:]) & vert & {(p - 1) % w for p in vert}
+        for p in sorted(cand):
+            q = (p + 1) % w
+            out.append((p, y, top[3 * p:3 * p + 3], top[3 * q:3 * q + 3], bot[3 * p:3 * p + 3], bot[3 * q:3 * q + 3]))
+    return out
+
+
 def fix_corners(img, ids, kind, counts, progress=None):
     """Removes contacts at a pixel corner only: 2x2 blocks [[a, b], [c, e]] whose four sides all differ.
 
