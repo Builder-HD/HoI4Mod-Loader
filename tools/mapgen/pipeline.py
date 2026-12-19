@@ -68,8 +68,9 @@ def coarse_scale(d):
     return 8
 
 
-def run(settings, progress=print, cancel=lambda: False, write=True):
-    """Generate. Returns a summary dict. progress(text) is called between steps; cancel() -> True stops."""
+def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview=False):
+    """Generate. Returns a summary dict. progress(text) is called between steps; cancel() -> True stops.
+    keep_preview: the summary also holds "_political", a small PIL image of the countries."""
     t0 = time.time()
     s = config.merge(settings)
     d = config.check(s)
@@ -82,11 +83,12 @@ def run(settings, progress=print, cancel=lambda: False, write=True):
     game = s["game"]
     if not os.path.isfile(os.path.join(game, "map", "definition.csv")):
         raise config.SettingsError("game: no map/definition.csv in %s" % game)
-    out = s["out"]
     name = s["mod_name"].strip()
+    out = s["out"] or (os.path.join(config.default_mod_dir(), config.slug(name)) if name else "")
+    s["out"] = out
     if write:
         if not out or not name:
-            raise config.SettingsError("out and mod_name are needed")
+            raise config.SettingsError("mod_name is needed")
         if os.path.abspath(out).lower().startswith(os.path.abspath(game).lower()):
             raise config.SettingsError("out must not be inside the game folder")
         clash = mod_name_clash(os.path.dirname(os.path.abspath(out)), name, out)
@@ -213,11 +215,30 @@ def run(settings, progress=print, cancel=lambda: False, write=True):
     write_text(os.path.join(out, "descriptor.mod"), desc)
     write_text(out.rstrip("/\\") + ".mod", desc + 'path="%s"\n' % os.path.abspath(out).replace("\\", "/"))
     summary["tags"] = tags
+    summary["out"] = out
+    if keep_preview:
+        summary["_political"] = political_image(cw, ch, lab, pcls, pol, nm["colours"])
     rep = validate.run(out, game, step)
     summary["validation"] = {"errors": rep.errors, "warnings": rep.warnings}
     summary["seconds"] = round(time.time() - t0, 1)
     step("done: %s" % out)
     return summary
+
+
+def political_image(cw, ch, lab, pcls, pol, colours, width=1600):
+    """Countries in their colours, sea and lakes in blues, on the coarse grid (scaled to `width`)."""
+    from PIL import Image
+    col = [(0, 0, 0)] * len(pcls)
+    for p in range(1, len(pcls)):
+        if pcls[p] == SEA:
+            col[p] = (38, 62, 104)
+        elif pcls[p] == LAKE:
+            col[p] = (70, 110, 160)
+        else:
+            col[p] = tuple(colours[pol["country_of"][pol["state_of"][p]]])
+    im = Image.frombytes("RGB", (cw, ch), b"".join(bytes(col[v]) for v in lab))
+    h = max(1, round(ch * width / cw))
+    return im.resize((width, h), Image.Resampling.NEAREST)
 
 
 def write_tutorial(out, game, pol, coastal):

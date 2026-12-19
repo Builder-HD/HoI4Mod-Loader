@@ -48,6 +48,65 @@ DEFAULTS = {
     "game": r"C:\Program Files (x86)\Steam\steamapps\common\Hearts of Iron IV",
 }
 
+# The settings as the browser interface shows them (group, label, kind, range, help). Kinds: int, float,
+# bool, text, path, date; "terrain" is the terrain mix (one slider per terrain).
+PARAMS = [
+    ("World", "seed", "Seed", "int", 0, 2 ** 31 - 1, 1, "Same seed and settings, same map. Each stage has its own random stream."),
+    ("World", "provinces", "Provinces", "int", 100, 400000, 100, "Target number of provinces (land, sea and lakes). Vanilla: 13,413."),
+    ("World", "land_share", "Land share", "float", 0.02, 0.95, 0.01, "Share of the map that is land. Vanilla: about 0.35."),
+    ("World", "width", "Width (px)", "int", 0, 32768, 256, "0: derived from provinces and aspect. Else a multiple of 256 (vanilla 5632)."),
+    ("World", "height", "Height (px)", "int", 0, 16384, 256, "0: derived. Else a multiple of 256 (vanilla 2048). Width and height: both or neither."),
+    ("World", "aspect", "Aspect (w/h)", "float", 1.0, 6.0, 0.05, "Width / height when the size is derived. Vanilla: 2.75."),
+    ("Provinces", "land_province_px", "Land province size (px)", "int", 40, 5000, 10, "Average land province in pixels when the size is derived. Vanilla: about 400."),
+    ("Provinces", "sea_province_px", "Sea province size (px)", "int", 200, 40000, 100, "Average sea province in pixels. Vanilla: about 2,400. Fewer, larger sea provinces mean fewer sea nodes."),
+    ("Provinces", "size_variation", "Size variation", "float", 0.0, 1.0, 0.05, "0: provinces about the same size; 1: strongly varied."),
+    ("Provinces", "border_roughness", "Border roughness", "float", 0.0, 1.0, 0.05, "How far borders bend away from a regular grid."),
+    ("Land", "continents", "Continents", "int", 1, 30, 1, "Main landmasses. The first seven use vanilla's continent keys."),
+    ("Land", "continent_size_variation", "Continent size variation", "float", 0.0, 1.5, 0.05, "0: continents of similar size."),
+    ("Land", "islands", "Islands", "float", 0.0, 1.0, 0.05, "How broken up coasts are, and how many islands."),
+    ("Land", "lakes", "Lakes", "float", 0.0, 1.0, 0.05, "At 1 about one lake per 40 land provinces (plus small enclosed seas)."),
+    ("Land", "rivers", "Rivers", "float", 0.0, 1.0, 0.05, "River density; 0: no rivers."),
+    ("Land", "straits", "Straits", "float", 0.0, 3.0, 0.1, "Straits join landmasses up to this many x 2.5 land province widths apart; 0: none."),
+    ("Land", "impassable", "Impassable mountains", "float", 0.0, 1.0, 0.05, "Share of borders between mountain provinces made impassable (never cutting land apart)."),
+    ("Land", "polar_ocean", "Polar ocean", "bool", None, None, None, "Water along the top and bottom edges."),
+    ("Land", "seam_ocean", "Ocean at the seam", "bool", None, None, None, "Water at the east-west edge, where the map wraps."),
+    ("Terrain", "terrain", "Terrain mix", "terrain", 0, 100, 1, "Shares of land; they are normalised."),
+    ("Politics", "countries", "Countries", "int", 1, 400, 1, "Number of countries."),
+    ("Politics", "country_size_variation", "Country size variation", "float", 0.0, 1.5, 0.05, "0: countries of similar size."),
+    ("Politics", "provinces_per_state", "Provinces per state", "float", 1, 60, 0.5, "Vanilla: 9.4."),
+    ("Politics", "states_per_region", "States per strategic region", "float", 1, 40, 0.5, "Land strategic regions. Vanilla: about 4.4."),
+    ("Politics", "sea_provinces_per_region", "Sea provinces per sea region", "float", 2, 400, 1, "Vanilla: about 50."),
+    ("Politics", "start_date", "Start date", "date", None, None, None, "The bookmark's date, as in history files (1936.1.1.12)."),
+    ("Output", "mod_name", "Mod name", "text", None, None, None, "Shown in the launcher. Must differ from every other mod's name (HoI4 loads none if two match)."),
+    ("Output", "out", "Mod folder", "path", None, None, None, "Where to write the mod; its .mod file goes next to it. Empty: <mod folder>/<name>."),
+    ("Output", "game", "Game folder", "path", None, None, None, "Hearts of Iron IV's folder (read only)."),
+]
+
+
+def documents_dir():
+    """The user's Documents folder (also when OneDrive moved it)."""
+    try:
+        import ctypes
+        import uuid
+        from ctypes import wintypes
+        fid = uuid.UUID("{FDD39AD0-238F-46AF-ADB4-6C85480369C7}")  # FOLDERID_Documents
+        buf = ctypes.c_wchar_p()
+        guid = (ctypes.c_byte * 16).from_buffer_copy(fid.bytes_le)
+        if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(buf)) == 0:
+            path = buf.value
+            ctypes.windll.ole32.CoTaskMemFree(buf)
+            return path
+    except (AttributeError, OSError, ImportError):
+        pass
+    import os
+    return os.path.join(os.path.expanduser("~"), "Documents")
+
+
+def default_mod_dir():
+    import os
+    return os.path.join(documents_dir(), "Paradox Interactive", "Hearts of Iron IV", "mod")
+
+
 # Vanilla's continent keys: the generated continents take these first, so vanilla files that name continents
 # (portraits) still parse; their localisation is replaced with the generated names. More continents than
 # these get keys of their own. continent.txt always lists all of vanilla's (the portrait files fail on a
