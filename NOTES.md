@@ -12558,3 +12558,69 @@ left out):
   second later, then still); at speed 4 a whole window was 240 hours in 240 frames (the game's pacing).
 - Not yet checked: events that pause the game (with several hours per frame, more than one can fire before
   the pause), autosave, the end of a game, multiplayer (left to the game: never with more than one player).
+
+
+# Part W: the map generator (`tools/mapgen`, 2026-12-19; 1.20.2.1 `1f8da1cc...`)
+
+`tools/make_random_map.py` (CLI) and `tools/mapgen/` write one new random world as a map mod: geography,
+provinces, states, countries, regions, history, the map lists and textures, all from one settings JSON
+(`mapgen_settings.json` in the mod; the same seed gives the same map). Generated mods are never committed.
+
+## W1: the width spike (2026-12-19)
+
+- Steam updated the game to 1.20.2.1 on 2026-12-18 (`hoi4.exe` sha256 `1f8da1cc121c...`). The loader only
+  knows 1.20.1 (`b6eac19f...`): its engine tier switches itself off ("hash not supported"), so `large_map`
+  and `province_limit` do not run. `tools/check_signatures.py` on a copy of 1.20.2.1: 751 ok, 3 fail
+  (`kSigConversionCost`, `kSigEvShipSunk`, `kSigProvinceIndexRead_140e957a2`). Maps above vanilla's limits
+  wait for that port.
+- 7168 x 2048 without the loader stops at Executing History (the 50 MiB map buffer of T8: 7168 * 2048 * 4
+  bytes is over it). 7168 x 1792 (51,380,224 bytes, under 50 MiB) with 4,008 provinces and 6 countries:
+  loads, the game starts, runs at the top speed (1936.1.1 to 1936.11.29 in about two minutes), borders and
+  the strategic regions draw, a division moves along a path the game found, the supply map mode shows hub,
+  state and railway supply, and the east-west seam draws joined. Not tested yet: fleets (no navies are
+  generated yet). **The width is not limited by the engine below the map buffer.**
+
+## W2: what crashed on the way (all three fixed in the generator)
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Access violation at `0x140d59700` when pressing Start | A land province that touches the sea only at a pixel corner. The game counts corner contact (it marks the province coastal), then looks up the sea province of its port (province data `+0xb8` -> `+0xc8`), finds 0 and dereferences the null result. Vanilla has 21 corner-only pairs, 5 land-sea ones, all between provinces that also touch the sea along an edge. | `graph.fix_corners`: every 2x2 block whose four sides all differ gets one pixel of a side neighbour in the block (same land/sea/lake kind preferred, never a province's last pixels), repeated until none are left (225 on the spike map, seam included). |
+| Access violation at `0x140a27180` (from `0x141a636a5`, which names `TUT_MOVE_CAMERA` and `STATE`) when the game starts | `tutorial/tutorial.txt` points at state 550 and provinces up to 12856; the game sets the tutorial hints up at every start, tutorial or not, and does not check the state. | The generator writes its own `tutorial/tutorial.txt`: vanilla's with every state set to the first coastal state and every province to that state's provinces. |
+| `Failed allocate data buffer` (twice) in error.log | Not the map: the same lines appear with other mods on the vanilla map (crash folders of 2026-12-14). | None needed. The generator's DDS headers now match vanilla's byte for byte anyway (`mapgen/dds.py`: linear size and no bit count for DXT5, one mip level for the uncompressed colormap, the full mip chain for `fow_rgb_waterspec_a`); Pillow's own headers differed. |
+
+Ways in: the crash folder's stack (`PHYSFS_swapULE64 + n`, exported at RVA `0x20f750` in 1.20.2.1) to
+addresses; a Ghidra project without analysis on a copy of the exe (`DecompileAt`, `SiteContext`); then a
+variant of `tools/crash_trace.py` that reads the registers and memory at the fault.
+
+## W3: sea nodes
+
+As V14.1: a node is a sea province or a coastal land province; lakes are not nodes. Vanilla: 3,133 + 2,362
+= 5,495. The generator's estimate and its check against 65,534 count the same way (`sea_nodes` in the
+summary), and the naval table is N(N+1) bytes.
+
+## W4: policy for vanilla script content that names states, provinces or tags
+
+**Decision: keep vanilla's scripts (focus trees, events, decisions, on_actions, AI strategies, scripted
+triggers) and only check that the game does not crash. Override a vanilla file only where it crashes the
+game or measurably costs speed, each such file listed here.**
+
+- Why not neutralize everything: that means empty overrides for thousands of vanilla files (or
+  `replace_path` on whole folders the engine also needs for core mechanics); the mod would break on every
+  game update, and vanilla content that does not name the map keeps working (generic events, decisions,
+  the AI). Vanilla's countries have no land on the map, so their own focus trees and events mostly never
+  run.
+- What it costs (spike, two minutes at the top speed): error.log grew by about 15,000 lines. 56% is one
+  scripted trigger (`ROM_scripted_triggers.txt` `all_claimant`: "Invalid state"), then `CHI_decisions.txt`
+  and `PRC.txt` event targets, `is_controlled_by` on missing states, AI strategy parse errors (`state =`,
+  `strategic_region =` with unknown ids), portrait files that name vanilla continents.
+- Overridden so far: `tutorial/tutorial.txt` (remapped, W2). Planned: continents get vanilla's keys
+  (europe, north_america, ...) so the portrait files parse.
+- To measure in the speed tests: whether the error spam costs time. If it does, the worst files get empty
+  overrides (the generator writes them; nothing is hand-maintained).
+
+## W5: unit stacks
+
+Vanilla's `unitstacks.txt` per province: kinds 0, 9, 10, 21, 38 at the province; per neighbour (in id
+order, at most 8) kinds 1..n and 22..21+n, sea provinces also 11..10+n and 30..29+n; coastal land 19 and 20.
+12,820 of vanilla's 13,282 provinces follow it exactly (the rest have one or two entries more or fewer). The generator writes that
+pattern, the per-neighbour entries half-way to the shared border.
