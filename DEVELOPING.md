@@ -128,12 +128,18 @@ PLAYERS.md                    pointer to README.md (0.5.0-beta shipped it as the
 1.19.5_vanilla = 709f916afbebcfe64a26678702691aeb40945d206074c2a80de8e9d601fce148
 1.20_vanilla = 1beb2a38fe2d747e5b7adb9b9648e350b0b851845dd228ffb87d2d2ac1b63a9f
 1.20.1_vanilla = b6eac19f0ebf966a2bf2025c0fd1baa187468e4078ad15bcfbb712a26f65e432
+1.20.2.1_checksum_patched = 1f8da1cc121c7c6b8fcd3655ede940f34b6394c701343475aa0825935b368962
 ```
 
 The label is free text and is printed in `loader.log` when it matches. Before adding a new build,
 run `python tools/check_signatures.py <copy of hoi4.exe>`: every signature must report exactly one
 match. Also run `python tools/check_code_shapes.py <copy of hoi4.exe>`: every code shape the
-numeric triggers rely on must report ok.
+numeric triggers rely on must report ok. Give both tools every listed build's copy at once, so a
+fix for the new build is checked against the old ones too. Where the code differs and no single
+pattern with wildcards covers every build, a pattern may list alternatives, `"A | B"`: the
+matches of all alternatives together must be exactly one, and each alternative must keep the
+offsets the code reads from the match (`src/sigscan.cpp`; `province_limit_sites.py` writes plain
+patterns, so keep such a line when regenerating).
 
 `[features]` switches single features off, e.g. `region_names = 0` (MODDING.md "Features").
 

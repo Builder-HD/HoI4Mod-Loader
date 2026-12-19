@@ -6,6 +6,13 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **HoI4 1.20.2.1 supported** (NOTES.md "Executables analysed"). The game folder's exe after Steam's
+  update of 2026-12-18 (checksum-patched, `1f8da1cc...`) is listed as `1.20.2.1_checksum_patched`, so
+  the engine tier runs on it again; the vanilla 1.20.2.1 is not listed yet. Three signatures changed
+  (`kSigConversionCost`, `kSigEvShipSunk`, one of `province_limit`'s index map reads) and now match
+  1.20.1 and 1.20.2.1 alike: 754/754 signatures and 124/124 code shapes on both. A signature may list
+  alternatives, `"A | B"`, one per build, when no single pattern covers them (`src/sigscan.cpp`,
+  `tools/check_signatures.py`).
 - **`province_limit` (engine tier, work in progress)** (NOTES.md V6, V8, V9). The border builder and
   renderer keep area labels, chain slots, border record numbers and the records' province ids in 32
   bits (94 changes, up to 2,097,151 border records), on every map: a map can pass 65,535 border records

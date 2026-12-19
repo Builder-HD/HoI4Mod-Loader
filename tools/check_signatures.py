@@ -13,7 +13,7 @@ import re
 import struct
 import sys
 
-SIG_LINE = re.compile(r'^\s*SIG\(\s*(\w+)\s*,\s*"([0-9A-Fa-f? ]+)"\s*\)')
+SIG_LINE = re.compile(r'^\s*SIG\(\s*(\w+)\s*,\s*"([0-9A-Fa-f? |]+)"\s*\)')
 ANCHOR_LINE = re.compile(r'^\s*ANCHOR\(\s*(\w+)\s*,\s*"([^"]*)"\s*\)')
 LEA_RIP = re.compile(rb'[\x48\x4c]\x8d[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]')
 
@@ -53,10 +53,14 @@ def text_section(data):
 
 
 def compile_pattern(pattern):
-    parts = []
-    for tok in pattern.split():
-        parts.append(b'.' if tok in ('?', '??') else re.escape(bytes([int(tok, 16)])))
-    return re.compile(b''.join(parts), re.S)
+    # "A | B": alternatives (one per game build where the code differs), as the loader's scanner takes them.
+    alts = []
+    for alt in pattern.split('|'):
+        parts = []
+        for tok in alt.split():
+            parts.append(b'.' if tok in ('?', '??') else re.escape(bytes([int(tok, 16)])))
+        alts.append(b''.join(parts))
+    return re.compile(alts[0] if len(alts) == 1 else b'(?:' + b'|'.join(alts) + b')', re.S)
 
 
 def anchor_refs(data, text_va, text, s):

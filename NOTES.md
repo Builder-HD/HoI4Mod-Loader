@@ -54,6 +54,8 @@ Addresses below are for orientation in the named build only. Code uses the signa
 | **1.19.5** | **vanilla (`v1.19.5.0.7c6c`), Steam update of 2026-11-12** | `709f916afbebcfe64a26678702691aeb40945d206074c2a80de8e9d601fce148` |
 | **1.20** | **vanilla (`v1.20.0.0.8873`), Steam update of 2026-11-19** | `1beb2a38fe2d747e5b7adb9b9648e350b0b851845dd228ffb87d2d2ac1b63a9f` |
 | **1.20.1** | **vanilla (`v1.20.1.0.0fd1`), Steam update of 2026-11-26** | `b6eac19f0ebf966a2bf2025c0fd1baa187468e4078ad15bcfbb712a26f65e432` |
+| **1.20.2.1** | **checksum-patched (`v1.20.2.1.0f3f`), Steam update of 2026-12-18, the game folder's exe** | `1f8da1cc121c7c6b8fcd3655ede940f34b6394c701343475aa0825935b368962` |
+| 1.20.2.1 | vanilla, derived: the copy with `0x85` back at the patch site (not checked against a Steam file, not listed) | `d4584fdaf6593ca08696715c8fb773a87bde28727c92b6b7f796c9b01aab16fe` |
 
 **What changed from 1.19.4.2 to 1.19.5 (compared 2026-11-13):**
 - No checksum patch (`E8 ?? ?? ?? ?? 31 C0 0F 94 C3`: 0 matches), so vanilla.
@@ -91,6 +93,40 @@ Addresses below are for orientation in the named build only. Code uses the signa
 - The vanilla files patched at load still carry the file date 2026-10-15, so they are unchanged.
 - Listed as `1.20.1_vanilla`; not run in game yet. With identical code, the 1.20 in-game test
   above carries over.
+
+**What changed from 1.20.1 to 1.20.2.1 (compared 2026-12-19):**
+- **The game folder's exe is checksum-patched.** `E8 ?? ?? ?? ?? 31 C0 0F 94 C3` matches once, at
+  `0x1401775c5` (call) / `0x1401775ca` (the byte, file offset `0x1769ca`): the same function as on 1.20.1
+  (`0x1401773aa` there, `85 C0 0F 94 C3`), so universal-checksum-patcher.exe (in the game folder) ran
+  after the update. Listed as `1.20.2.1_checksum_patched`. The vanilla hash in the table above is that
+  copy with `0x85` put back; it is not listed until a Steam copy confirms it (as for 1.19.3). The byte is
+  in none of the loader's patterns.
+- 56,600,184 bytes (43,520 more than 1.20.1). A real code update: `.text` 28,160 bytes longer; every one
+  of the 740 signatures that match on both builds sits at a new address (shifts `0x1c0` to `0x6ea0`).
+- `tools/check_signatures.py` on the unchanged repo: 751 of 754 ok. The three that failed:
+  - `kSigConversionCost` (ConversionCost, `0x140c2dc60`): the imm32 it passes in edx before its first
+    call is `0x4e` instead of `0x4d`; the loader does not use it, so it is a wildcard now.
+  - `kSigEvShipSunk` (the ship sunk function, `0x140de38f0`): the third parameter goes to r13 instead of
+    r12 (`4D 8B E8` for `4D 8B E0`); same parameters (ship in rcx, sinker tag in r9 -> r14). Wildcard.
+  - `kSigProvinceIndexRead_140e957a2` (`province_limit`, one of the 92 index map reads, `0x140e97484`):
+    the compiler moved the read's tail. 1.20.1 `movzx ecx, word [rax+rcx*2]; mov [rbp+0x64], ecx; jmp`,
+    1.20.2.1 `movzx edx, word [rax+rcx*2]; jmp` back to `mov [r14+0x64], edx` (`0x140e9733e`; the other
+    path sets edx = edi and falls into the same store). Still a 32-bit use of the value, so the
+    rewrite (`mov edx, dword [rax+rcx*4]; nop`) is the same kind. No single pattern covers both builds
+    (the bytes around differ: short jumps became near jumps), so the scanner takes **alternatives** now:
+    `"A | B"`, the matches of all alternatives together exactly once (`src/sigscan.cpp`, and
+    `compile_pattern` in `tools/check_signatures.py`, which the other tools use).
+- After the fix, on both builds at once: signatures 754/754, code shapes 124/124 (including the 92 index
+  map reads all rewritable, the border, supply, land path, AI and naval tables).
+- **New reads of the index map?** `IndexMapAccess.java` on a project of the 1.20.2.1 copy without
+  analysis: 88 distinct 2-byte reads, every one among the 92 sites. The 4 sites it does not report are
+  the ones a quick project misses on 1.20.1 too (V6.6: `0x14163818a` on 1.20.1 needs the full analysis,
+  the three row walks go through a pointer on the stack). The object is passed on 7 times, as in V6.6
+  (teardown 2, the map loader 1, the map editor 3, another type's `+0x830` 1). So no read is missing.
+- The vanilla files patched at load still carry the file date 2026-10-30 (unchanged by the update).
+- **Not checked:** offsets the code reads outside the code shapes. The `0x4d` -> `0x4e` above suggests
+  the game numbers one more of something (a modifier or stat id); the equipment stat table's size is read
+  at runtime (1.20 notes above).
 
 **Vanilla 1.19.3 verified (2026-10-12 23:01):**
 - After Steam's "Verify integrity", `hoi4.exe` is `v1.19.3.0.c01a`, the same size as the
@@ -11334,7 +11370,9 @@ To redo them:
    in step with what the new instructions hold (registers and stack offsets). Then `python
    tools/code_sites.py <listing> <copy> <spec> <out>` and read `review.txt`.
 5. Paste the generated SIG / CODE lines and rows; update the expected counts (`kExpectedSites`,
-   `kExpectedBorderSites`, `kExpectedSupplySites`) and `tests/run_smoke.sh`'s signature count.
+   `kExpectedBorderSites`, `kExpectedSupplySites`) and `tests/run_smoke.sh`'s signature count. To keep
+   an older build working, a pattern may list one alternative per build (`"A | B"`; 1.20.2.1 needed it
+   for one index map read, NOTES "Executables analysed"); the generators write plain patterns.
 6. `python tools/check_signatures.py <copy>` (every signature once) and `python tools/check_code_shapes.py
    <copy>` (every row's old bytes and shape, spans at most 32 bytes, the jumps).
 7. In game: a map within 65,535 provinces (the borders only) and the 5-copy map (everything): the

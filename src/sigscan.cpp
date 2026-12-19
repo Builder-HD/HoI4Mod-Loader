@@ -46,6 +46,25 @@ static bool ParsePattern(const char* pattern, std::vector<uint8_t>* bytes, std::
     return false;  // all wildcards
 }
 
+// A pattern may list alternatives, "A | B": one per game build where the code differs and no single
+// pattern covers both. Every alternative must keep the offsets its users read from the match.
+struct Parsed {
+    std::vector<uint8_t> bytes;
+    std::vector<bool> mask;
+};
+
+static bool ParseAlternatives(const char* pattern, std::vector<Parsed>* out) {
+    for (const char* p = pattern;;) {
+        const char* bar = strchr(p, '|');
+        std::string one = bar ? std::string(p, bar) : std::string(p);
+        Parsed alt;
+        if (!ParsePattern(one.c_str(), &alt.bytes, &alt.mask)) return false;
+        out->push_back(std::move(alt));
+        if (!bar) return true;
+        p = bar + 1;
+    }
+}
+
 // Index of a fixed byte to memchr for: the first one that isn't among the most common x64
 // code bytes, so the scan stops less often.
 static size_t PickAnchor(const std::vector<uint8_t>& bytes, const std::vector<bool>& mask) {
@@ -98,21 +117,27 @@ uint8_t* SigFindUnique(const char* name, const char* pattern) {
         Log("TEST: signature '%s' counts as not found (HOI4_LOADER_TEST_MISSING_SIGNATURE)", name);
         return nullptr;
     }
-    std::vector<uint8_t> bytes;
-    std::vector<bool> mask;
-    if (!ParsePattern(pattern, &bytes, &mask)) {
+    std::vector<Parsed> alts;
+    if (!ParseAlternatives(pattern, &alts)) {
         Log("ERROR: signature '%s' is malformed", name);
         return nullptr;
     }
     uint8_t* text;
     size_t size;
-    if (!GetTextSection(&text, &size) || size < bytes.size()) {
+    if (!GetTextSection(&text, &size)) {
         Log("ERROR: signature '%s': cannot locate hoi4.exe .text", name);
         return nullptr;
     }
     ULONGLONG t0 = GetTickCount64();
     uint8_t* found = nullptr;
-    int hits = CountMatches(bytes, mask, text, size, &found);
+    int hits = 0;
+    for (const Parsed& a : alts) {
+        if (size < a.bytes.size()) continue;
+        uint8_t* first = nullptr;
+        int n = CountMatches(a.bytes, a.mask, text, size, &first);
+        if (n && !found) found = first;
+        hits += n;
+    }
     ULONGLONG ms = GetTickCount64() - t0;
     if (hits != 1) {
         Log("ERROR: signature '%s' matched %d time(s), expected exactly 1 (%llu ms)", name, hits, ms);
@@ -123,13 +148,16 @@ uint8_t* SigFindUnique(const char* name, const char* pattern) {
 }
 
 int SigCount(const char* pattern) {
-    std::vector<uint8_t> bytes;
-    std::vector<bool> mask;
+    std::vector<Parsed> alts;
     uint8_t* text;
     size_t size;
-    if (!ParsePattern(pattern, &bytes, &mask) || !GetTextSection(&text, &size) || size < bytes.size()) return -1;
-    uint8_t* first = nullptr;
-    return CountMatches(bytes, mask, text, size, &first);
+    if (!ParseAlternatives(pattern, &alts) || !GetTextSection(&text, &size)) return -1;
+    int hits = 0;
+    for (const Parsed& a : alts) {
+        uint8_t* first = nullptr;
+        if (size >= a.bytes.size()) hits += CountMatches(a.bytes, a.mask, text, size, &first);
+    }
+    return hits;
 }
 
 // Code shape results while recording (sigreport.cpp): pattern text -> matched at least once.
@@ -149,15 +177,17 @@ int SigShapeResult(const char* pattern) {
 }
 
 static bool MatchAt(const uint8_t* p, const char* pattern) {
-    std::vector<uint8_t> bytes;
-    std::vector<bool> mask;
+    std::vector<Parsed> alts;
     uint8_t* text;
     size_t size;
-    if (!p || !ParsePattern(pattern, &bytes, &mask) || !GetTextSection(&text, &size)) return false;
-    if (p < text || p + bytes.size() > text + size) return false;
-    for (size_t i = 0; i < bytes.size(); ++i)
-        if (mask[i] && p[i] != bytes[i]) return false;
-    return true;
+    if (!p || !ParseAlternatives(pattern, &alts) || !GetTextSection(&text, &size)) return false;
+    for (const Parsed& a : alts) {
+        if (p < text || p + a.bytes.size() > text + size) continue;
+        size_t i = 0;
+        while (i < a.bytes.size() && (!a.mask[i] || p[i] == a.bytes[i])) ++i;
+        if (i == a.bytes.size()) return true;
+    }
+    return false;
 }
 
 bool SigMatchAt(const uint8_t* p, const char* pattern) {
@@ -172,15 +202,18 @@ bool SigMatchAt(const uint8_t* p, const char* pattern) {
 }
 
 uint8_t* SigFindIn(const uint8_t* start, size_t len, const char* pattern) {
-    std::vector<uint8_t> bytes;
-    std::vector<bool> mask;
+    std::vector<Parsed> alts;
     uint8_t* text;
     size_t size;
     uint8_t* found = nullptr;
-    if (start && ParsePattern(pattern, &bytes, &mask) && GetTextSection(&text, &size) && start >= text && start < text + size) {
+    if (start && ParseAlternatives(pattern, &alts) && GetTextSection(&text, &size) && start >= text && start < text + size) {
         size_t avail = (size_t)(text + size - start);
         if (len > avail) len = avail;
-        if (len >= bytes.size()) CountMatches(bytes, mask, (uint8_t*)start, len, &found);
+        for (const Parsed& a : alts) {  // the earliest match of any alternative
+            uint8_t* first = nullptr;
+            if (len >= a.bytes.size() && CountMatches(a.bytes, a.mask, (uint8_t*)start, len, &first) && (!found || first < found))
+                found = first;
+        }
     }
     if (g_recordShapes) {
         auto it = g_shapes.begin();

@@ -591,7 +591,8 @@ SIG(kSigEquipIsNaval, "40 53 48 83 EC 20 48 8B D9 48 8B 89 ?? ?? ?? ?? 48 3B CB 
 static const size_t kSigIsNavalArchetypeDisp = 0xc, kSigIsNavalSelfCall = 0x15, kSigIsNavalArchetypeDisp2 = 0x3c;
 // ConversionCost(sourceDesign, out cost, targetDesign, organisation, out breakdown[8]) (0x140c29eb0),
 // the hook target: *cost = 0 (mov [rdx],rsi), the resource list at cost+8 constructed. The naval
-// chassis part inside is kCodeConvCostChassis.
+// chassis part inside is kCodeConvCostChassis. The imm32 passed in edx is 0x4d on 1.20.1 and 0x4e on
+// 1.20.2.1 (0x140c2dc60; a value the loader does not use), so it is a wildcard.
 // A production line's source rebuild RebuildSources(line, const int* tag) (0x1419c2c30), the hook
 // target for the role mode: line target design [disp32 +0x2b], its type [disp32 +0x3b], parent
 // design [disp32 +0x42], the type's list count [disp32 +0x4b] (convert only if one is set).
@@ -612,7 +613,7 @@ ANCHOR(kAnchorConvertHeader, "PRODUCTION_LINE_CONVERT_HEADER")
 ANCHOR(kAnchorConvertOrderEntry, "PRODUCTION_LINE_CONVERT_ORDER_OF_CONVERSION_ENTRY")
 static const size_t kConvOrderEntryNameBefore = 0x180, kConvOrderEntryNameAfter = 0x200;
 static const size_t kConvTooltipAnchorWithin = 0x100, kConvTooltipAppendWithin = 0x300;
-SIG(kSigConversionCost,"4C 89 4C 24 20 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 49 8B F9 4D 8B F8 4C 8B E2 4C 8B E9 33 F6 89 74 24 ?? 48 89 32 48 8D 4A 08 E8 ?? ?? ?? ?? C7 44 24 ?? 01 00 00 00 48 89 75 ?? 4C 8D 45 ?? BA 4D 00 00 00 49 8B CF E8")
+SIG(kSigConversionCost,"4C 89 4C 24 20 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 49 8B F9 4D 8B F8 4C 8B E2 4C 8B E9 33 F6 89 74 24 ?? 48 89 32 48 8D 4A 08 E8 ?? ?? ?? ?? C7 44 24 ?? 01 00 00 00 48 89 75 ?? 4C 8D 45 ?? BA ?? 00 00 00 49 8B CF E8")
 
 // --- Attention areas (attention_area, NOTES.md Part M; addresses 1.19.4.2) --------------------
 // Camera LookAt(const float pos[3]): both targets (+0x698 eye, +0x6a4 look-at) keeping the tilt.
@@ -1423,8 +1424,9 @@ static const size_t kSigEvNavalLeadersDisp = 0x17, kSigEvNavalLeaderCountDisp = 
 SIG(kSigEvLeaderCountry, "41 B0 01 48 8B D3 48 8D 4D ?? E8 ?? ?? ?? ?? 48 8D 4C 24 30 E8 ?? ?? ?? ?? 90 48 8D 93 ?? ?? ?? ?? 41 B0 01 48 8D 4C 24 30 E8")
 static const size_t kSigEvLeaderTagDisp = 0x1d;
 // A ship sunk, FUN_140dde4a0(ship, ?, ?, const int* sinkerTag, ?, reason) (start); fires vanilla's
-// on_pride_of_the_fleet_sunk.
-SIG(kSigEvShipSunk, "48 89 5C 24 20 4C 89 44 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 20 FF FF FF 48 81 EC E0 01 00 00 4D 8B F1 4D 8B E0 48")
+// on_pride_of_the_fleet_sunk. The third parameter goes to r12 on 1.20.1, to r13 on 1.20.2.1 (0x140de38f0):
+// that register is a wildcard.
+SIG(kSigEvShipSunk, "48 89 5C 24 20 4C 89 44 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 20 FF FF FF 48 81 EC E0 01 00 00 4D 8B F1 4D 8B ?? 48")
 // A national focus completed: the focus progress's complete, FUN_1402e7d00(progress, focus, const int*
 // tag, info) (start). The daily progress (0x1402e8bd0) and complete_national_focus (through
 // 0x14072c6d0) both end here; it marks the focus done, runs its reward (focus vtable slot 10) and
@@ -1557,7 +1559,8 @@ SIG(kSigProvinceIndexRead_140ba9791, "0F B7 1C 48 EB ?? 41 8B DC 85 DB 74 ??")  
 SIG(kSigProvinceIndexRead_140bab610, "0F B7 1C 48 EB ?? 33 DB EB ?? BB FF FF FF FF")  // in FUN_140bab5b0
 SIG(kSigProvinceIndexRead_140bb05e0, "0F B7 3C 48 EB ?? 41 8B FD EB ?? BF FF FF FF FF")  // in FUN_140bb03c0
 SIG(kSigProvinceIndexRead_140e3c18e, "0F B7 3C 48 EB ?? 8B FB 41 3B F8 75 ??")  // in FUN_140e3b980
-SIG(kSigProvinceIndexRead_140e957a2, "0F B7 0C 48 89 4D 64 EB ??")  // in FUN_140e94e40
+// 1.20.2.1 (0x140e97484) reads into edx and stores it after a jump back (mov [r14+0x64], edx): an alternative.
+SIG(kSigProvinceIndexRead_140e957a2, "0F B7 0C 48 89 4D 64 EB ?? | 0F B7 14 48 E9 ?? ?? ?? ?? 33 FF")  // in FUN_140e94e40
 SIG(kSigProvinceIndexRead_140f177df, "0F B7 04 48 EB ?? 33 C0 48 83 C4 78")  // in FUN_140f174f0
 SIG(kSigProvinceIndexRead_140f9b972, "44 0F B7 24 48 41 8B CC EB ?? 45 33 E4")  // in FUN_140f9b850
 SIG(kSigProvinceIndexRead_140fda1bf, "0F B7 0C 48 EB ?? 33 C9 49 8B 82 68 02 00 00")  // in FUN_140fd9c50
