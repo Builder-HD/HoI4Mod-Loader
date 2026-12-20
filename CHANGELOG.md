@@ -6,6 +6,12 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+## 0.7.3-beta (2026-12-20), script version 3
+
+- **Game 1.20.2.1** (`v1.20.2.1.0f3f`, Steam update of 2026-12-18) is listed in `loader_config.ini`,
+  as distributed and after the universal checksum patcher. No signature changed from 1.20.2 (189/189
+  and 107/107 on a copy). The vanilla hash is derived from the patched copy (the one byte the patcher
+  changes put back) and not yet compared with a Steam file (NOTES.md "1.20.2.1").
 - **Game 1.20.2** (`v1.20.2.0.25c1`, Steam update, exe dated 2026-12-10) is listed in
   `loader_config.ini`. A code update: two signatures no longer matched and are widened by one
   wildcard byte each (NOTES.md "What changed from 1.20.1 to 1.20.2"). `kSigConversionCost`

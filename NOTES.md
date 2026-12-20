@@ -55,6 +55,8 @@ Addresses below are for orientation in the named build only. Code uses the signa
 | **1.20** | **vanilla (`v1.20.0.0.8873`), Steam update of 2026-11-19** | `1beb2a38fe2d747e5b7adb9b9648e350b0b851845dd228ffb87d2d2ac1b63a9f` |
 | **1.20.1** | **vanilla (`v1.20.1.0.0fd1`), Steam update of 2026-11-26** | `b6eac19f0ebf966a2bf2025c0fd1baa187468e4078ad15bcfbb712a26f65e432` |
 | **1.20.2** | **vanilla (`v1.20.2.0.25c1`), exe dated 2026-12-10** | `7c0be4eabf7dff4b9f0196850587325668f383180ae27a6d50623ce307683ecf` |
+| **1.20.2.1** | **checksum-patched (`v1.20.2.1.0f3f`), Steam update of 2026-12-18, the game folder's exe** | `1f8da1cc121c7c6b8fcd3655ede940f34b6394c701343475aa0825935b368962` |
+| 1.20.2.1 | vanilla, derived: the copy with `0x85` back at the patch site (not compared with a Steam file) | `d4584fdaf6593ca08696715c8fb773a87bde28727c92b6b7f796c9b01aab16fe` |
 
 **What changed from 1.19.4.2 to 1.19.5 (compared 2026-11-13):**
 - No checksum patch (`E8 ?? ?? ?? ?? 31 C0 0F 94 C3`: 0 matches), so vanilla.
@@ -112,6 +114,20 @@ Addresses below are for orientation in the named build only. Code uses the signa
   older builds (no copies); a wildcard only adds matches, and the old exact patterns were unique.
 - The vanilla files patched at load still carry the file date 2026-10-15, so they are unchanged.
 - Listed as `1.20.2_vanilla`; not run in game yet.
+
+**1.20.2.1 (checked 2026-12-20):**
+- `v1.20.2.1.0f3f`, Steam update of 2026-12-18. The copy at hand is the game folder's exe, which had
+  been through universal-checksum-patcher: `E8 ?? ?? ?? ?? 31 C0 0F 94 C3` matches once (file offset
+  `0x1769c5`). Putting `0x85` back there (the byte the patcher changes, see 1.19.2 and 1.19.3 above)
+  gives `d4584fda...`, listed as `1.20.2.1_vanilla` without a Steam file to compare (a wrong value
+  only fails to match).
+- With the 1.20.2 patterns: signatures and anchors 189/189, code shapes 107/107. No signature
+  changed from 1.20.2.
+- In game (2026-12-20, the 0.7.3-beta build, the checksum-patched exe, no mods): `loader.log` shows
+  `Supported hoi4.exe build: 1.20.2.1_checksum_patched` and 26/26 features active, no signature
+  failure. A new game as Germany passed all 11 game-start self-checks and ran unpaused at top speed
+  from 1 Jan to 5 Sep 1936 without a fault. The vanilla 1.20.2.1 exe has the same code apart from the
+  patched byte, so the same applies once its hash matches.
 
 **Vanilla 1.19.3 verified (2026-10-12 23:01):**
 - After Steam's "Verify integrity", `hoi4.exe` is `v1.19.3.0.c01a`, the same size as the
