@@ -12653,5 +12653,10 @@ pattern, the per-neighbour entries half-way to the shared border.
   above it.
 - In game on 1.20.2.1 (no loader): the default 15,103-province map (5632 x 2304) loads to the main menu
   with no portrait or continent errors in error.log; the earlier "Unexpected token: continent" is gone.
+  A game as the largest country (162 states) starts; the bookmark lists the seven largest; borders,
+  rivers, weather and divisions show. Unpaused at top speed it ran from 1 Jan to 25 Oct 1936 in two
+  minutes without a fault. error.log: 3,539 lines, 3,519 of them one vanilla line
+  (`common/decisions/PRC.txt`: invalid event target `WTT_communist_china`), the rest the usual mod and
+  entity lines; none points at the map (the W4 policy holds).
 - Generation times (one core): 15k 50 s, 30k 57 s (8448 x 3072), 90k 199 s (14592 x 5376, validation
   63 s of it). All validate with no errors.
