@@ -3,7 +3,7 @@ import heapq
 import math
 from array import array
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from . import config, noise
 
@@ -110,11 +110,106 @@ def generate(s, d, scale, progress=None):
         for y in range(h):
             for x in (0, 1, w - 2, w - 1):
                 cls[y * w + x] = SEA
+    land_heights(rng, s, w, h, cls, elev)
     lakes = make_lakes(rng, s, d, w, h, cls, elev)
     if progress:
-        progress("geography: %d lakes; terrain" % lakes)
-    terr = assign_terrain(rng, s, w, h, cls, elev)
+        progress("geography: %d lakes; climate" % lakes)
+    temp, moist = climate(rng, s, w, h, cls, elev)
+    if progress:
+        progress("geography: terrain")
+    terr = assign_terrain(rng, s, w, h, cls, elev, temp, moist)
     return {"cw": w, "ch": h, "cls": cls, "terr": terr, "elev": elev}
+
+
+def smoothstep(a, b, v):
+    t = min(1.0, max(0.0, (v - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def land_heights(rng, s, w, h, cls, elev):
+    """Land heights 0..1 (the coastline stays): a gentle rise inland, and mountain ranges, long crests
+    from ridged noise, in belts that cover part of the land (so not every continent has a high middle)."""
+    n = w * h
+    k = max(1, int(s["continents"]))
+    mask = Image.new("L", (w, h))
+    mask.putdata([255 if c == LAND else 0 for c in cls])
+    inland = noise.to_array(mask.filter(ImageFilter.GaussianBlur(max(2.0, w / 70.0))).convert("F"))
+    ridge = noise.to_array(noise.ridged(rng, w, h, 10 + 2 * k, octaves=5, persistence=0.5))
+    belt = noise.to_array(noise.fbm(rng, w, h, 3 + k // 2, octaves=3, persistence=0.5))
+    detail = noise.to_array(noise.fbm(rng, w, h, 60, octaves=3, persistence=0.5))
+    hi = 0.0
+    for i in range(n):
+        if cls[i] != LAND:
+            continue
+        r = ridge[i]
+        r2 = r * r
+        v = 0.015 + 0.07 * (inland[i] / 255.0) + 0.75 * r2 * r2 * smoothstep(0.36, 0.56, belt[i]) \
+            + 0.025 * (detail[i] - 0.5)
+        elev[i] = v
+        if v > hi:
+            hi = v
+
+    for i in range(n):
+        if cls[i] == LAND:
+            elev[i] = max(0.005, elev[i] / hi)
+
+
+def climate(rng, s, w, h, cls, elev):
+    """Temperature and moisture, 0..1 each, for land cells.
+
+    Temperature falls from the equator (the map's middle row) to the poles and with height. Moisture:
+    winds carry it off the sea along each row (from the east in the tropics and the polar band, from
+    the west between them); it rains out over land with distance and where the land rises, so
+    interiors and lee sides of ranges are dry. Latitude adds wet tropics and temperate belts and dry
+    subtropics and polar band."""
+    n = w * h
+    temp = array("f", bytes(4 * n))
+    wet = array("f", bytes(4 * n))
+    decay = math.exp(-1.0 / max(4.0, 0.18 * w))   # humidity kept per cell over flat land
+    lift = 5.0                                   # humidity lost per unit of height climbed
+    for y in range(h):
+        lat = abs((y + 0.5) / h - 0.5) * 2.0
+        step = 1 if 1.0 / 3 <= lat < 2.0 / 3 else -1  # westerlies blow east (x up), trade and polar winds west
+        row = y * w
+        start = next((x for x in range(w) if cls[row + x] != LAND), None)
+        m = 1.0 if start is not None else 0.5
+        x = start if start is not None else 0
+        prev_e = 0.0
+        for _ in range(w):
+            i = row + x
+            if cls[i] != LAND:
+                m = min(1.0, m + 0.08)
+                prev_e = 0.0
+            else:
+                e = elev[i]
+                rise = e - prev_e
+                before = m
+                m *= decay
+                if rise > 0:
+                    m *= math.exp(-lift * rise)
+                wet[i] = 0.55 * m + 4.0 * (before - m)  # humidity left plus what just fell
+                prev_e = e
+            x = (x + step) % w
+        band = 0.7 + 0.3 * math.cos(3.0 * math.pi * lat)
+        t_lat = 1.0 - lat ** 1.3
+        for x in range(w):
+            i = row + x
+            if cls[i] == LAND:
+                wet[i] *= 0.45 + 0.55 * band
+                temp[i] = t_lat - 0.55 * elev[i]
+    # Smooth the moisture a little (rows are swept one by one) and add some unevenness.
+    r = max(1, w // 200)
+    im = noise.from_array(wet, w, h)
+    if r > 1:  # (box blur takes no float images: down and up again)
+        im = im.resize((max(1, w // r), max(1, h // r)), Image.Resampling.BOX).resize((w, h), Image.Resampling.BILINEAR)
+    wet = noise.to_array(im)
+    jit = noise.to_array(noise.fbm(rng, w, h, 7, octaves=5, persistence=0.55))
+    tj = noise.to_array(noise.fbm(rng, w, h, 5, octaves=3, persistence=0.5))
+    for i in range(n):
+        if cls[i] == LAND:
+            wet[i] = min(1.0, max(0.0, wet[i] + 0.7 * (jit[i] - 0.5)))
+            temp[i] = temp[i] + 0.35 * (tj[i] - 0.5)
+    return temp, wet
 
 
 def make_lakes(rng, s, d, w, h, cls, elev):
@@ -207,11 +302,18 @@ def make_lakes(rng, s, d, w, h, cls, elev):
     return count + grown
 
 
-def assign_terrain(rng, s, w, h, cls, elev):
-    """Each land cell's terrain, the shares of s['terrain'] met over land cells by ranking."""
-    ridge = noise.to_array(noise.fbm(rng, w, h, 18, octaves=5, persistence=0.55))
-    moist = noise.to_array(noise.fbm(rng, w, h, 10, octaves=5, persistence=0.5))
-    urb = noise.to_array(noise.fbm(rng, w, h, 120, octaves=2, persistence=0.5))
+def assign_terrain(rng, s, w, h, cls, elev, temp, moist):
+    """Each land cell's terrain, the shares of s['terrain'] met over land cells by ranking: mountains on
+    the highest crests, hills on their flanks and other high ground, then deserts where it is warm and
+    dry, jungle where it is hot and wet, marsh on low wet ground, forest where it is wet enough."""
+    rough = noise.to_array(noise.fbm(rng, w, h, 30, octaves=4, persistence=0.55))
+    upland = noise.to_array(noise.fbm(rng, w, h, 24, octaves=4, persistence=0.6))
+    urb = noise.to_array(noise.fbm(rng, w, h, 160, octaves=2, persistence=0.5))
+
+    def subtropic(i):  # 1 at a third of the way from the equator to a pole, the arid belt
+        lat = abs((i // w + 0.5) / h - 0.5) * 2.0
+        return max(0.0, 1.0 - abs(lat - 0.33) * 3.0)
+
     mix = s["terrain"]
     total = float(sum(max(0.0, float(mix.get(t, 0))) for t in TERRAINS)) or 1.0
     share = {t: max(0.0, float(mix.get(t, 0))) / total for t in TERRAINS}
@@ -219,10 +321,6 @@ def assign_terrain(rng, s, w, h, cls, elev):
     nl = len(land)
     terr = bytearray(w * h)  # plains by default
     free = set(land)
-
-    def lat(i):
-        y = i // w
-        return abs((y + 0.5) / h - 0.5) * 2.0  # 0 at the equator, 1 at the poles
 
     def take(name, key):
         want = int(round(share[name] * nl))
@@ -235,12 +333,11 @@ def assign_terrain(rng, s, w, h, cls, elev):
             free.discard(i)
 
     # Relief first (mountains, hills), then climate, then urban spots.
-    rough = lambda i: elev[i] * 0.55 + ridge[i] * 0.45
-    take("mountain", rough)
-    take("hills", rough)
-    take("desert", lambda i: (1.0 - moist[i]) * 0.7 + (1.0 - abs(lat(i) - 0.35)) * 0.3)
-    take("jungle", lambda i: moist[i] * 0.5 + (1.0 - lat(i)) * 0.8)
-    take("marsh", lambda i: moist[i] * 0.6 - elev[i] * 0.8)
-    take("forest", lambda i: moist[i] * 0.7 + lat(i) * 0.3)
-    take("urban", lambda i: urb[i])
+    take("mountain", lambda i: elev[i] + 0.04 * rough[i])
+    take("hills", lambda i: elev[i] + 0.3 * upland[i] + 0.2 * rough[i])
+    take("desert", lambda i: (1.0 - moist[i]) + 0.4 * min(temp[i], 0.75) + 0.2 * subtropic(i) + 0.15 * rough[i])
+    take("jungle", lambda i: moist[i] + 1.2 * temp[i] + 0.2 * rough[i])
+    take("marsh", lambda i: moist[i] - 3.0 * elev[i] + 0.4 * rough[i])
+    take("forest", lambda i: moist[i] - 0.4 * abs(temp[i] - 0.45) + 0.3 * rough[i])
+    take("urban", lambda i: urb[i] - 0.5 * elev[i])
     return terr

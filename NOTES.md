@@ -12660,3 +12660,21 @@ pattern, the per-neighbour entries half-way to the shared border.
   entity lines; none points at the map (the W4 policy holds).
 - Generation times (one core): 15k 50 s, 30k 57 s (8448 x 3072), 90k 199 s (14592 x 5376, validation
   63 s of it). All validate with no errors.
+
+## W7: terrain from relief and climate (2026-12-20)
+
+- Before: land height was a dome per continent (a radial mask plus noise), and terrain was ranked by
+  height, so every large continent had a mountain core ringed by hills, and climate was plain noise.
+- Now: the coastline is made as before; land height is a small rise inland plus mountain ranges
+  (ridged value noise, 4th power, so crests are narrow) masked by low-frequency belts. Temperature:
+  latitude (the middle row is the equator) minus height, plus wandering noise. Moisture: a sweep along
+  each row in the prevailing wind, refilled over water, lost with distance (length 0.18 x map width)
+  and where the land rises (rain shadow), times a latitude band (wet tropics and temperate belts, dry
+  subtropics and polar band), plus large-scale noise so deserts and forests are not horizontal stripes.
+  Terrain shares are still met by ranking, on scores from these fields.
+- Heights against vanilla's heightmap (value by province terrain, median / 90th percentile): vanilla
+  plains 102/122, hills 115/139, mountains 129/172; generated (seed 11, 15k) plains 113/118, hills
+  121/128, mountains 140/163. The first version had plains at 139 and mountains at 160: a plateau.
+- Geography takes 7.8 s instead of 5.6 s on the 15k grid (2816 x 1152). 15k and two 4k maps validate
+  with no errors. In game (15k, no loader): the map loads and plays; desert, forest, plains, urban and
+  rivers show; error.log has nothing about the map.

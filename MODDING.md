@@ -3029,6 +3029,12 @@ engine tier is off until the port (branch `port/1.20.2.1`) is merged, so maps th
 - Continents use vanilla's keys (`europe`, `north_america`, ...; more than seven get keys of their own)
   with the generated names, so vanilla's portrait files keep parsing. Country leaders are not generated
   yet (the selection screen shows none).
+- Terrain from relief and climate: mountain ranges are long crests (ridged noise) in belts that cover
+  part of the land, with hills on their flanks and on uplands; temperature falls with latitude and
+  height; winds carry moisture inland along each row (from the east in the tropics and polar band,
+  from the west between them) and lose it with distance and where the land rises, so interiors and
+  the lee of ranges are dry. Deserts go where it is warm and dry, jungle where it is hot and wet,
+  marsh on low wet ground, forest where it is wet enough. The `terrain` shares are met exactly.
 - Rivers, lakes, straits (`adjacencies.csv`, type `sea`) and impassable mountain borders.
 - Pixel corners: two provinces that touch only at a pixel corner are joined along a side (HoI4 counts a
   corner as contact; a land province that touches the sea only at a corner crashes the game at the start).

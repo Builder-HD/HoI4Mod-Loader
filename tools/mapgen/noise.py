@@ -39,6 +39,25 @@ def fbm(rng, w, h, base_cells_x, octaves=5, persistence=0.5, wrap_x=True):
     return ImageMath.lambda_eval(lambda a: a["t"] / a["n"], t=total, n=norm)
 
 
+def ridged(rng, w, h, base_cells_x, octaves=5, persistence=0.5, wrap_x=True):
+    """Ridged octaves: 1 along the lines where value noise crosses its middle, falling off to 0 on both
+    sides (sharp crests, as mountain ranges). About 0..1."""
+    total, amp, norm = None, 1.0, 0.0
+    cells = float(base_cells_x)
+    for _ in range(octaves):
+        cy = max(1, int(round(cells * h / float(w))))
+        layer = value_noise(rng, w, h, cells, cy, wrap_x)
+        r = ImageMath.lambda_eval(lambda a: (1 - abs(a["l"] * 2 - 1)) * (1 - abs(a["l"] * 2 - 1)), l=layer)
+        total = ImageMath.lambda_eval(lambda a: a["r"] * a["k"], r=r, k=amp) if total is None else \
+            ImageMath.lambda_eval(lambda a: a["t"] + a["r"] * a["k"], t=total, r=r, k=amp)
+        norm += amp
+        amp *= persistence
+        cells *= 2
+        if cells > w / 2:
+            break
+    return ImageMath.lambda_eval(lambda a: a["t"] / a["n"], t=total, n=norm)
+
+
 def to_array(im):
     """A PIL 'F' image as a flat array('f'), row by row from the top."""
     a = array("f")
