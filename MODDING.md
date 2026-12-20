@@ -2999,8 +2999,9 @@ game-derived data: share the settings file, not the mod.
 
 The map's size comes from `provinces`, `land_share`, the province sizes and `aspect`, rounded to
 multiples of 256; give `width` and `height` to fix it, and the province sizes follow. When the rounding
-alone would take a map past the game's 50 MiB map buffer, the largest size near the aspect that still
-fits is taken (the provinces get a little smaller), so such a map needs no loader.
+alone would take a map to or past the game's 50 MiB map buffer, the largest size near the aspect that
+stays below it is taken (the provinces get a little smaller), so such a map needs no loader. A map of
+exactly 50 MiB (5120 x 2560) crashes the game at start with a division by zero.
 
 ### What a map needs from the loader
 
@@ -3091,7 +3092,7 @@ Errors are what crashes the game or stops it loading; warnings are inconsistenci
 |---|---|---|---|---|
 | spike | 4,022 | 7168 x 1792 | 24 s | nothing |
 | default | 15,103 | 5632 x 2304 | 50 s | nothing (49.5 MiB buffer) |
-| Azgaar import (1878 x 921, 5,663 cells) | 14,722 | 5120 x 2560 | 80 s | nothing (50.0 MiB buffer) |
+| Azgaar import (1878 x 921, 5,663 cells) | 13,947 | 5632 x 2304 | 45 s | nothing (49.5 MiB buffer) |
 | 30k | 30,129 | 8448 x 3072 | 57 s | `large_map`, `province_limit` |
 | 90k | 89,981 | 14592 x 5376 | 199 s (validation 63 s of it) | `large_map`, `province_limit` |
 

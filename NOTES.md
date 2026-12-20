@@ -12699,12 +12699,35 @@ pattern, the per-neighbour entries half-way to the shared border.
   smooth domes, so hills ringed every range evenly; the hill and mountain thresholds now vary with
   noise (hills by up to about 50%).
 - Map size: 15k provinces at Azgaar's aspect rounded to 5376 x 2560 (52.5 MiB, needs `large_map`).
-  `config.derive` now takes the largest size near the aspect that fits the 50 MiB buffer when the
-  rounding alone pushed it over: 5120 x 2560, exactly 50 MiB (the buffer holds width x height x 4 bytes,
-  T8; the 16 MB texture file limit is not reached: heightmap 13.1 MB).
-- Result (seed 5, 15k): 14,722 provinces (10,413 land, 4,031 sea, 278 lake), 1,166 states, 29 countries,
-  1,442 railway lines (29 from roads at level 2), 86 naval bases, 134 urban provinces; validator 0
-  errors, 0 warnings; 80 s. The import is also tested through the page.
+  `config.derive` now takes the largest size near the aspect that stays below the 50 MiB buffer when the
+  rounding alone pushed it to or over it (the buffer holds width x height x 4 bytes, T8; the 16 MB
+  texture file limit is not reached).
+- **A map of exactly 50 MiB crashes.** The first fit allowed equality: 5120 x 2560 (52,428,800 bytes, the
+  buffer's size exactly). In game (1.20.2.1, no loader) it crashed 16 s after start, during the database
+  load (after the state categories), `EXCEPTION_INT_DIVIDE_BY_ZERO` at PHYSFS_swapULE64+21208028, called
+  from a worker thread; error.log had nothing. Bisected: without the new ideology files it still crashed;
+  the random 4k map from the same code reached the main menu; the same import at 4864 x 2560 (one step
+  smaller, same content) reached the main menu and played. Above the buffer a map only stops at
+  "Executing History" (V-part 7168 x 2048), so equality is a case of its own. The fit, the estimate and
+  the validator now need width x height x 4 < 50 MiB; Isabelaña's derived size is 5632 x 2304 (49.5 MiB;
+  the extra width is ocean at the sides). Not looked into further (address for orientation only).
+- In game (the 4864 x 2560 copy, then the user's mod regenerated at 5632 x 2304): the bookmark lists the
+  Azgaar states by full name ("Thearchy of Malmia", "Rainaldienese Trade Company"); Malmia shows
+  ideology Theocracy, its icon, ruling party Theocracy and Anarchy in the popularity list; the capital
+  Passagem is urban with VP 15; Azgaar's province names on the states (Urseira, Herdade de Rodrigo);
+  rivers, railways (level 2 in the capital state), infrastructure 4, a resource; five months at speed 5
+  in a minute with the AI deploying. error.log: only vanilla scripts about missing countries (PRC
+  decisions) and the known `Failed allocate data buffer` pair (T-part).
+- Two fixes from the test: leader names had digits ("Fa77a Sha78a"): the name maker appended a number
+  once a culture's one-syllable words were used up (29 countries x 20 first names); it now takes a
+  syllable more instead (maps that never ran out keep their names). The group descriptions (`<group>_desc`,
+  shown as Government) were sentences and overflowed the panel; vanilla has a short regime name there
+  ("Totalitarian Regime"): now "Stateless Communes" and "Clerical Regime", the sentences on the leader
+  types.
+- Result (seed 5, 15k, at the first fit's 5120 x 2560): 14,722 provinces (10,413 land, 4,031 sea, 278
+  lake), 1,166 states, 29 countries, 1,442 railway lines (29 from roads at level 2), 86 naval bases, 134
+  urban provinces; validator 0 errors, 0 warnings; 80 s. The import is also tested through the page. At
+  5632 x 2304 (the user's settings): 13,947 provinces, 45 s.
 - Resources (every map): vanilla 1.20's totals per land province and share of states that have each
   (history/states: steel 2,622 in 170 states, chromium 1,435 / 95, coal 1,466 / 153, tungsten 1,357 / 84,
   aluminium 1,205 / 96, oil 1,213 / 85, rubber 1,034 / 45), placed by terrain weights times clusters
