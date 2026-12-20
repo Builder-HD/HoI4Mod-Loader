@@ -632,7 +632,8 @@ ANCHOR(kAnchorConvertHeader, "PRODUCTION_LINE_CONVERT_HEADER")
 ANCHOR(kAnchorConvertOrderEntry, "PRODUCTION_LINE_CONVERT_ORDER_OF_CONVERSION_ENTRY")
 static const size_t kConvOrderEntryNameBefore = 0x180, kConvOrderEntryNameAfter = 0x200;
 static const size_t kConvTooltipAnchorWithin = 0x100, kConvTooltipAppendWithin = 0x300;
-SIG(kSigConversionCost,"4C 89 4C 24 20 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 49 8B F9 4D 8B F8 4C 8B E2 4C 8B E9 33 F6 89 74 24 ?? 48 89 32 48 8D 4A 08 E8 ?? ?? ?? ?? C7 44 24 ?? 01 00 00 00 48 89 75 ?? 4C 8D 45 ?? BA 4D 00 00 00 49 8B CF E8")
+// ConversionCost; the edx constant (BA ??) is 0x4D up to 1.20.1 and 0x4E on 1.20.2.
+SIG(kSigConversionCost,"4C 89 4C 24 20 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 49 8B F9 4D 8B F8 4C 8B E2 4C 8B E9 33 F6 89 74 24 ?? 48 89 32 48 8D 4A 08 E8 ?? ?? ?? ?? C7 44 24 ?? 01 00 00 00 48 89 75 ?? 4C 8D 45 ?? BA ?? 00 00 00 49 8B CF E8")
 
 // --- Attention areas (attention_area, NOTES.md Part M; addresses 1.19.4.2) --------------------
 // Camera LookAt(const float pos[3]): both targets (+0x698 eye, +0x6a4 look-at) keeping the tilt.
@@ -1533,8 +1534,8 @@ static const size_t kSigEvNavalLeadersDisp = 0x17, kSigEvNavalLeaderCountDisp = 
 SIG(kSigEvLeaderCountry, "41 B0 01 48 8B D3 48 8D 4D ?? E8 ?? ?? ?? ?? 48 8D 4C 24 30 E8 ?? ?? ?? ?? 90 48 8D 93 ?? ?? ?? ?? 41 B0 01 48 8D 4C 24 30 E8")
 static const size_t kSigEvLeaderTagDisp = 0x1d;
 // A ship sunk, FUN_140dde4a0(ship, ?, ?, const int* sinkerTag, ?, reason) (start); fires vanilla's
-// on_pride_of_the_fleet_sunk.
-SIG(kSigEvShipSunk, "48 89 5C 24 20 4C 89 44 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 20 FF FF FF 48 81 EC E0 01 00 00 4D 8B F1 4D 8B E0 48")
+// on_pride_of_the_fleet_sunk. The byte after 4D 8B is E0 (r12) up to 1.20.1, E8 (r13) on 1.20.2.
+SIG(kSigEvShipSunk, "48 89 5C 24 20 4C 89 44 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 20 FF FF FF 48 81 EC E0 01 00 00 4D 8B F1 4D 8B ?? 48")
 // A national focus completed: the focus progress's complete, FUN_1402e7d00(progress, focus, const int*
 // tag, info) (start). The daily progress (0x1402e8bd0) and complete_national_focus (through
 // 0x14072c6d0) both end here; it marks the focus done, runs its reward (focus vtable slot 10) and

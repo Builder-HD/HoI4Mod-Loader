@@ -54,6 +54,7 @@ Addresses below are for orientation in the named build only. Code uses the signa
 | **1.19.5** | **vanilla (`v1.19.5.0.7c6c`), Steam update of 2026-11-12** | `709f916afbebcfe64a26678702691aeb40945d206074c2a80de8e9d601fce148` |
 | **1.20** | **vanilla (`v1.20.0.0.8873`), Steam update of 2026-11-19** | `1beb2a38fe2d747e5b7adb9b9648e350b0b851845dd228ffb87d2d2ac1b63a9f` |
 | **1.20.1** | **vanilla (`v1.20.1.0.0fd1`), Steam update of 2026-11-26** | `b6eac19f0ebf966a2bf2025c0fd1baa187468e4078ad15bcfbb712a26f65e432` |
+| **1.20.2** | **vanilla (`v1.20.2.0.25c1`), exe dated 2026-12-10** | `7c0be4eabf7dff4b9f0196850587325668f383180ae27a6d50623ce307683ecf` |
 
 **What changed from 1.19.4.2 to 1.19.5 (compared 2026-11-13):**
 - No checksum patch (`E8 ?? ?? ?? ?? 31 C0 0F 94 C3`: 0 matches), so vanilla.
@@ -91,6 +92,26 @@ Addresses below are for orientation in the named build only. Code uses the signa
 - The vanilla files patched at load still carry the file date 2026-10-15, so they are unchanged.
 - Listed as `1.20.1_vanilla`; not run in game yet. With identical code, the 1.20 in-game test
   above carries over.
+
+**What changed from 1.20.1 to 1.20.2 (checked 2026-12-14):**
+- No checksum patch (`E8 ?? ?? ?? ?? 31 C0 0F 94 C3`: 0 matches), so vanilla.
+- 56,600,184 bytes (43,520 more than 1.20.1). A code update. Not diffed byte-for-byte against
+  1.20.1 (no 1.20.1 copy at hand).
+- `tools/check_signatures.py`: 187/189 at first. Two failed with 0 matches; both functions are
+  still there, each with one byte changed:
+  - `kSigConversionCost` (`0x140c2dc60`): `BA 4D 00 00 00` became `BA 4E 00 00 00` (`mov edx,
+    0x4E`, an index passed to the callee after `lea r8`). Most likely an enum gained an entry
+    before it. The loader only calls this function, so the value itself does not matter to it;
+    the byte is now `??`. **Not checked:** whether any index the loader hardcodes from the same
+    enum also shifted.
+  - `kSigEvShipSunk` (`0x140de38f0`): `4D 8B E0` (`mov r12, r8`) became `4D 8B E8` (`mov r13,
+    r8`), a register allocation change. Prologue, frame size (`0x1e0`) and argument use (`r9` to
+    `r14`) are unchanged, so the start-of-function hook is unaffected; the byte is now `??`.
+- With those two widened: signatures and anchors 189/189 match exactly once; code shapes 107/107
+  ok (including `kCodeConvCostChassis` at `0x140c2dea6`). The widened patterns were not re-run on
+  older builds (no copies); a wildcard only adds matches, and the old exact patterns were unique.
+- The vanilla files patched at load still carry the file date 2026-10-15, so they are unchanged.
+- Listed as `1.20.2_vanilla`; not run in game yet.
 
 **Vanilla 1.19.3 verified (2026-10-12 23:01):**
 - After Steam's "Verify integrity", `hoi4.exe` is `v1.19.3.0.c01a`, the same size as the

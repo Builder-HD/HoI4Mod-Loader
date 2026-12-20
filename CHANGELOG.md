@@ -6,6 +6,14 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Game 1.20.2** (`v1.20.2.0.25c1`, Steam update, exe dated 2026-12-10) is listed in
+  `loader_config.ini`. A code update: two signatures no longer matched and are widened by one
+  wildcard byte each (NOTES.md "What changed from 1.20.1 to 1.20.2"). `kSigConversionCost`
+  (`equipment_conversion`): a constant passed to a callee went from `0x4D` to `0x4E`.
+  `kSigEvShipSunk` (`engine_on_actions`): the compiler keeps the third argument in `r13`
+  instead of `r12`. With that, every signature and anchor (189/189) and every code shape
+  (107/107) matches on a copy. The vanilla files the loader patches are unchanged. Not yet
+  tested in game.
 - **Province building removal opt-in** (`province_building_removal`; NOTES.md I5). The state view
   stays vanilla until a mod sets the global flag `hoi4_loader_province_building_dismantling`:
   without it there is no removal cross on province buildings. **Players:** install the mod
