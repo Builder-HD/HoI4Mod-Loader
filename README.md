@@ -21,9 +21,9 @@ Take the `hoi4_loader-v….zip` file under **Assets**, not "Source code".
 
 ## Supported game version
 
-- **Hearts of Iron IV 1.20.2** (Steam), as distributed.
-- Also 1.20.1, 1.20, 1.19.5 and 1.19.4.2 ("Operation Postern") as distributed, and 1.19.3 as
-  distributed or after the universal checksum patcher.
+- **Hearts of Iron IV 1.20.2.1** (Steam), as distributed or after the universal checksum patcher.
+- Also 1.20.2, 1.20.1, 1.20, 1.19.5 and 1.19.4.2 ("Operation Postern") as distributed, and 1.19.3
+  as distributed or after the universal checksum patcher.
 - The loader knows these builds by the SHA-256 of `hoi4.exe`, listed in `loader_config.ini`.
 
 ## Install
