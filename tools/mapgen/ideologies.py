@@ -12,7 +12,7 @@ from . import dds
 
 EXTRA = {
     "anarchy": {
-        "name": "Anarchy", "noun": "Anarchy",
+        "name": "Anarchy", "noun": "Anarchy", "regime": "Stateless Communes",
         "desc": "No state above the people: communes, councils and free associations run their own affairs.",
         "types": {"council_anarchism": "Council Anarchism", "anarcho_collectivism": "Anarcho-Collectivism"},
         "colour": (40, 40, 40), "faction": "Free Communes",
@@ -21,7 +21,7 @@ EXTRA = {
         "ai": "ai_neutral = yes",
     },
     "theocracy": {
-        "name": "Theocracy", "noun": "Theocracy",
+        "name": "Theocracy", "noun": "Theocracy", "regime": "Clerical Regime",
         "desc": "The faith rules: priests and their councils hold the power of the state.",
         "types": {"clerical_rule": "Clerical Rule", "divine_mandate": "Divine Mandate"},
         "colour": (150, 110, 30), "faction": "Holy League",
@@ -70,7 +70,7 @@ def write(out, game, used, write_text, write_bytes):
         sprites.append("\tspriteType = {\n\t\tname = \"GFX_ideology_%s_group\"\n\t\ttexturefile = \"%s\"\n\t}\n"
                        % (i, e["icon"]))
         loc += [' %s:0 "%s"' % (i, e["name"]), ' %s_noun:0 "%s"' % (i, e["noun"]),
-                ' %s_desc:0 "%s"' % (i, e["desc"]), ' FACTION_NAME_%s_1:0 "%s"' % (i.upper(), e["faction"])]
+                ' %s_desc:0 "%s"' % (i, e["regime"]), ' FACTION_NAME_%s_1:0 "%s"' % (i.upper(), e["faction"])]
         for t, name in e["types"].items():
             loc += [' %s:0 "%s"' % (t, name), ' %s_desc:0 "%s"' % (t, e["desc"])]
     write_text(os.path.join(out, "common", "ideologies", "mapgen_ideologies.txt"),

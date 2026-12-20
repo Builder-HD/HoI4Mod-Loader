@@ -116,8 +116,8 @@ def run(root, game, progress=print):
     rep.note("map %d x %d" % (w, h))
     if w % 256 or h % 256:
         rep.warn("map size %d x %d is not a multiple of 256" % (w, h))
-    if w * h * 4 > MAP_SCRATCH:
-        rep.note("the map needs more than vanilla's 50 MiB map buffer: needs the loader's large_map")
+    if w * h * 4 >= MAP_SCRATCH:
+        rep.note("the map does not fit below vanilla's 50 MiB map buffer (exactly 50 MiB crashes): needs the loader's large_map")
     counts = {}
     for c, rgb in img.getcolors(1 << 24):
         counts[rgb] = c

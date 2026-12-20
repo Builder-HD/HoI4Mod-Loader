@@ -128,6 +128,7 @@ def continent_key(c):
 SEA_NODE_LIMIT = 65534           # the loader's naval distances (NOTES.md V14): node numbers uint16, 0xffff = none
 PROVINCE_LIMIT_VANILLA = 65535   # above this the loader's province_limit is needed (NOTES.md Part V)
 MAP_SCRATCH_VANILLA = 50 * 1024 * 1024  # the engine's map scratch buffer: 4 bytes a pixel (NOTES.md T8)
+# A map must stay below it: exactly 50 MiB (5120 x 2560) crashes at start with a division by zero (NOTES.md W8).
 
 
 class SettingsError(ValueError):
@@ -202,10 +203,10 @@ def derive(s):
         w = round256(need / h)
         # Rounding to 256 can push a map that would fit the game's map buffer just past it (then it needs the
         # loader's large_map): take the largest size near the aspect that still fits.
-        if w * h * 4 > MAP_SCRATCH_VANILLA and need * 4 <= MAP_SCRATCH_VANILLA * 1.1:
+        if w * h * 4 >= MAP_SCRATCH_VANILLA and need * 4 <= MAP_SCRATCH_VANILLA * 1.1:
             best = None
             for hh in range(max(512, h - 512), h + 257, 256):
-                ww = min(round256(need / hh), (MAP_SCRATCH_VANILLA // (4 * hh)) // 256 * 256)
+                ww = min(round256(need / hh), ((MAP_SCRATCH_VANILLA - 1) // (4 * hh)) // 256 * 256)
                 if ww < 512:
                     continue
                 score = (abs(math.log(ww / float(hh) / aspect)) > 0.25, -ww * hh)
@@ -279,8 +280,8 @@ def sea_node_notes(nodes, provinces, area):
         need.append("province_limit (more than 65,535 provinces)")
     elif provinces > 21000:
         need.append("province_limit (borders: more than about 21,000 provinces)")
-    if area * 4 > MAP_SCRATCH_VANILLA:
-        need.append("large_map (map larger than 50 MB at 4 bytes a pixel)")
+    if area * 4 >= MAP_SCRATCH_VANILLA:
+        need.append("large_map (map of 50 MiB or more at 4 bytes a pixel)")
     if nodes > 46340 or nodes > 32767:
         need.append("province_limit (naval distances: more than 32,767 sea nodes)")
     return {"warnings": warn, "loader": need}

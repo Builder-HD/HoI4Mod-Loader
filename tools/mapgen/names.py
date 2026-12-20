@@ -27,8 +27,10 @@ class Namer:
     def word(self, culture, syll=None, ending=True):
         c = CULTURES[culture % len(CULTURES)]
         r = self.rng
-        for _ in range(200):
+        for k in range(400):
             n = syll or r.choice((1, 2, 2, 3))
+            if syll and k >= 200:                       # the short words are used up: one syllable more
+                n = syll + 1
             w = ""
             for i in range(n):
                 w += r.choice(c["on"]) + r.choice(c["v"])
