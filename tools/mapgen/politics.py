@@ -171,13 +171,9 @@ def partition(rng, comp, near, pos, geo, target, lloyd=1):
     return [g for g in groups if g]
 
 
-def build(s, d, prov, pairs, cent, progress=None):
-    """States, countries, continents, regions. Returns a dict (all ids from 1)."""
-    rng = config.sub_rng(s, "politics")
+def graphs(prov, pairs):
+    """Land, sea and lake provinces, and the land-land and sea-sea neighbours."""
     n, pcls = prov["n"], prov["pcls"]
-    geo = Geo(cent, d["w"])
-    dist = geo.dist
-    ppos = lambda p: cent[p]
     land = [p for p in range(1, n + 1) if pcls[p] == LAND]
     sea = [p for p in range(1, n + 1) if pcls[p] == SEA]
     lakes = [p for p in range(1, n + 1) if pcls[p] == LAKE]
@@ -190,6 +186,15 @@ def build(s, d, prov, pairs, cent, progress=None):
         elif pcls[a] == SEA and pcls[b] == SEA:
             snear[a].add(b)
             snear[b].add(a)
+    return land, sea, lakes, lnear, snear
+
+
+def build(s, d, prov, pairs, cent, progress=None):
+    """States, countries, continents, regions. Returns a dict (all ids from 1)."""
+    rng = config.sub_rng(s, "politics")
+    geo = Geo(cent, d["w"])
+    ppos = lambda p: cent[p]
+    land, sea, lakes, lnear, snear = graphs(prov, pairs)
 
     # States: each landmass split into groups of about provinces_per_state.
     lcomps = graph_components(land, lnear)
@@ -258,9 +263,40 @@ def build(s, d, prov, pairs, cent, progress=None):
         capitals.append(max(g, key=lambda st: (len(states[st]), -geo.dist_xy(scent[st], mid))))
     if progress:
         progress("politics: %d countries" % len(countries))
+    return finish(s, rng, geo, cent, pairs, prov, states, countries, capitals, (land, sea, lakes, lnear, snear),
+                  int(s["continents"]), progress)
+
+
+def finish(s, rng, geo, cent, pairs, prov, states, countries, capitals, graph, continents, progress=None):
+    """Continents and strategic regions for given states ([None, [provinces]...]), countries ([[states]...])
+    and capitals (a state per country). Returns politics' dict."""
+    land, sea, lakes, lnear, snear = graph
+    pcls = prov["pcls"]
+    ppos = lambda p: cent[p]
+    lcomps = graph_components(land, lnear)
+    lcomps.sort(key=len, reverse=True)
+    state_of = {}
+    for k in range(1, len(states)):
+        for p in states[k]:
+            state_of[p] = k
+    ns = len(states) - 1
+    country_of = {}
+    for j, g in enumerate(countries):
+        for st in g:
+            country_of[st] = j
+    snear_st = [set() for _ in range(ns + 1)]
+    for a in land:
+        for b in lnear[a]:
+            sa, sb = state_of[a], state_of[b]
+            if sa != sb:
+                snear_st[sa].add(sb)
+    scent = [None] + [(sum(cent[p][0] for p in g) / len(g), sum(cent[p][1] for p in g) / len(g)) for g in states[1:]]
+    spos = lambda a: scent[a]
+    scomps = graph_components(range(1, ns + 1), snear_st)
+    scomps.sort(key=len, reverse=True)
 
     # Continents: the biggest landmasses; the rest join the nearest.
-    nc = max(1, min(int(s["continents"]), len(lcomps)))
+    nc = max(1, min(continents, len(lcomps)))
     cont_of = {}
     mids = []
     for i, comp in enumerate(lcomps[:nc]):
@@ -305,4 +341,4 @@ def build(s, d, prov, pairs, cent, progress=None):
     return {"states": states, "state_of": state_of, "countries": countries, "country_of": country_of,
             "capitals": capitals, "continents": nc, "continent_of": cont_of, "regions": regions,
             "region_of": region_of, "state_near": snear_st, "land_near": lnear, "sea_near": snear,
-            "state_centre": scent, "geo": geo}
+            "state_centre": scent, "geo": geo, "landmasses": lcomps}

@@ -11,6 +11,8 @@ VANILLA_LAND_PX = 400
 VANILLA_SEA_PX = 2400
 
 DEFAULTS = {
+    # Source: a map from Azgaar's Fantasy Map Generator (its full JSON export); empty: a generated world
+    "azgaar": "",
     # World
     "seed": 1,
     "provinces": 15000,          # target number of provinces, land + sea + lakes (approximate)
@@ -51,6 +53,10 @@ DEFAULTS = {
 # The settings as the browser interface shows them (group, label, kind, range, help). Kinds: int, float,
 # bool, text, path, date; "terrain" is the terrain mix (one slider per terrain).
 PARAMS = [
+    ("Source", "azgaar", "Azgaar map (.json)", "path", None, None, None,
+     "Empty: a generated world. Else the path of a full JSON export of Azgaar's Fantasy Map Generator "
+     "(Export > JSON, Full): its land, heights, biomes, rivers, countries, provinces, towns and roads. Then the "
+     "Land, Terrain and Countries settings are not used, and land share and aspect come from the export."),
     ("World", "seed", "Seed", "int", 0, 2 ** 31 - 1, 1, "Same seed and settings, same map. Each stage has its own random stream."),
     ("World", "provinces", "Provinces", "int", 100, 400000, 100, "Target number of provinces (land, sea and lakes). Vanilla: 13,413."),
     ("World", "land_share", "Land share", "float", 0.02, 0.95, 0.01, "Share of the map that is land. Vanilla: about 0.35."),
@@ -165,10 +171,25 @@ def round256(v):
     return max(256, int(round(v / 256.0)) * 256)
 
 
+def source(s):
+    """The imported map (azgaar.AzMap), or None for a generated world."""
+    path = (s.get("azgaar") or "").strip().strip('"').strip()
+    if not path:
+        return None
+    from . import azgaar
+    return azgaar.load(path)
+
+
+def land_share(s):
+    az = source(s)
+    return az.land_share() if az else float(s["land_share"])
+
+
 def derive(s):
     """The map's size and the province sizes in pixels: {w, h, land_px, sea_px}."""
     n = float(s["provinces"])
-    land = min(0.95, max(0.02, float(s["land_share"])))
+    az = source(s)
+    land = min(0.95, max(0.02, az.land_share() if az else float(s["land_share"])))
     lpx, spx = float(s["land_province_px"]), float(s["sea_province_px"])
     need = n / (land / lpx + (1 - land) / spx)          # pixels for n provinces at these sizes
     w, h = int(s["width"]), int(s["height"])
@@ -176,9 +197,22 @@ def derive(s):
         f = (w * h) / need                              # a given size: the province sizes follow
         lpx, spx = lpx * f, spx * f
     else:
-        aspect = float(s["aspect"])
+        aspect = az.aspect() if az else float(s["aspect"])
         h = round256(math.sqrt(need / aspect))
         w = round256(need / h)
+        # Rounding to 256 can push a map that would fit the game's map buffer just past it (then it needs the
+        # loader's large_map): take the largest size near the aspect that still fits.
+        if w * h * 4 > MAP_SCRATCH_VANILLA and need * 4 <= MAP_SCRATCH_VANILLA * 1.1:
+            best = None
+            for hh in range(max(512, h - 512), h + 257, 256):
+                ww = min(round256(need / hh), (MAP_SCRATCH_VANILLA // (4 * hh)) // 256 * 256)
+                if ww < 512:
+                    continue
+                score = (abs(math.log(ww / float(hh) / aspect)) > 0.25, -ww * hh)
+                if best is None or score < best[0]:
+                    best = (score, ww, hh)
+            if best:
+                w, h = best[1], best[2]
         f = (w * h) / need
         lpx, spx = lpx * f, spx * f
     return {"w": w, "h": h, "land_px": lpx, "sea_px": spx}
@@ -213,7 +247,7 @@ def estimate(s):
     """What the settings will roughly give (before generating): sizes, counts, memory, loader features."""
     d = derive(s)
     area = d["w"] * d["h"]
-    land = area * float(s["land_share"])
+    land = area * land_share(s)
     land_n = land / d["land_px"]
     sea_n = (area - land) / d["sea_px"]
     coastal = 0.23 * land_n                             # vanilla: 2,362 of 10,154 land provinces
@@ -227,6 +261,10 @@ def estimate(s):
         "warnings": [], "loader": [],
     }
     out.update(sea_node_notes(nodes, land_n + sea_n, area))
+    az = source(s)
+    if az:
+        out["source"] = "%s (Azgaar): %d countries, %d provinces, %d towns, %d rivers" % (
+            az.name, len(az.states), len(az.provinces), len(az.burgs), len(az.rivers))
     return out
 
 

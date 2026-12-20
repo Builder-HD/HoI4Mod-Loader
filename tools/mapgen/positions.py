@@ -67,9 +67,10 @@ def interior_points(pts, prov, geo_cells, warp, scale, deepest, progress=None):
     return out
 
 
-def build(s, d, prov, pol, pairs, near, pts, inner, rng):
+def build(s, d, prov, pol, pairs, near, pts, inner, rng, vp_given=None, rails=None):
     """The text of buildings.txt, unitstacks.txt, weatherpositions.txt, supply_nodes.txt, railways.txt,
-    and the victory point province of each state."""
+    and the victory point province of each state. vp_given: per state a province (None: the default);
+    rails(vp) -> railway lines (default: railways())."""
     pcls = prov["pcls"]
     states = pol["states"]
     # The coast: per land province its longest border with a sea province (pixels on both sides).
@@ -84,7 +85,10 @@ def build(s, d, prov, pol, pairs, near, pts, inner, rng):
     vp = [None]
     for k in range(1, len(states)):
         mid = pol["state_centre"][k]
-        vp.append(min(states[k], key=lambda p: geo.dist_xy(inner[p], mid)))
+        if vp_given and vp_given[k] in states[k]:
+            vp.append(vp_given[k])
+        else:
+            vp.append(min(states[k], key=lambda p: geo.dist_xy(inner[p], mid)))
 
     lines = []
     for k in range(1, len(states)):
@@ -162,7 +166,7 @@ def build(s, d, prov, pol, pairs, near, pts, inner, rng):
 
     # Supply nodes at every state's victory point; railways from each state's to its country's capital.
     supply = ["1 %d" % vp[k] for k in range(1, len(states))]
-    rails = railways(pol, vp)
+    rails = rails(vp) if rails else railways(pol, vp)
     return {"buildings": buildings, "unitstacks": stacks, "weather": weather, "supply": supply,
             "railways": rails, "vp": vp, "coast": coast}
 

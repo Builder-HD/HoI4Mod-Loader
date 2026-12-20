@@ -2,6 +2,7 @@
 import heapq
 import math
 from array import array
+from collections import deque
 
 from PIL import Image
 
@@ -153,6 +154,44 @@ def merge_small(cw, ch, cls, lab, nlab, min_cells):
                 lab[i] = target[v]
 
 
+def zone_keys(cw, ch, cls, zone, min_land):
+    """Growth keys: class, land cls + 4 * zone. Land without a zone (land made by clean_classes) takes its
+    neighbours' zone; a piece of a zone too small for a province joins the land zone it touches most."""
+    n = cw * ch
+    q = deque(i for i in range(n) if cls[i] == LAND and zone[i])
+    while q:
+        i = q.popleft()
+        x = i % cw
+        for j in (i - cw, i + cw, i - 1 if x > 0 else -1, i + 1 if x < cw - 1 else -1):
+            if 0 <= j < n and cls[j] == LAND and not zone[j]:
+                zone[j] = zone[i]
+                q.append(j)
+    for i in range(n):
+        if cls[i] != LAND:
+            zone[i] = 0
+    for _ in range(3):
+        key = array("i", (c + 4 * z for c, z in zip(cls, zone)))
+        comp, comps = components(cw, ch, key)
+        changed = False
+        for k, (kv, cells) in enumerate(comps):
+            if kv % 4 != LAND or len(cells) >= min_land:
+                continue
+            touch = {}
+            for i in cells:
+                x = i % cw
+                for j in (i - cw, i + cw, i - 1 if x > 0 else -1, i + 1 if x < cw - 1 else -1):
+                    if 0 <= j < n and cls[j] == LAND and comp[j] != k:
+                        touch[zone[j]] = touch.get(zone[j], 0) + 1
+            if touch:
+                z = max(touch, key=touch.get)
+                for i in cells:
+                    zone[i] = z
+                changed = True
+        if not changed:
+            break
+    return array("i", (c + 4 * z for c, z in zip(cls, zone)))
+
+
 def build(s, d, geo, progress=None):
     """Coarse labels -> provinces. Returns a dict with the coarse labels and per province its class."""
     cw, ch, cls = geo["cw"], geo["ch"], geo["cls"]
@@ -163,11 +202,18 @@ def build(s, d, geo, progress=None):
     sea_cells = d["sea_px"] / cell_px
     min_cells = {LAND: max(3, int(land_cells * 0.2)), SEA: max(3, int(sea_cells * 0.08)), LAKE: max(3, int(land_cells * 0.2))}
     clean_classes(cw, ch, cls, min_cells)
-    comp, comps = components(cw, ch, cls)
+    # Zones (an imported map's provinces): land provinces grow inside their zone only. The growth runs on
+    # keys class + 4 * zone, so key % 4 is the class.
+    key = cls
+    if geo.get("zone") is not None:
+        key = zone_keys(cw, ch, cls, geo["zone"], min_cells[LAND])
+        min_cells = {k: min_cells[k % 4] for k in set(key)}
+    comp, comps = components(cw, ch, key)
     field = noise.to_array(noise.fbm(rng, cw, ch, 12, octaves=4))
     var = float(s["size_variation"])
     seeds = []
     for c, cells in comps:
+        c %= 4
         per = land_cells if c == LAND else sea_cells if c == SEA else land_cells
         count = max(1, int(round(len(cells) / per)))
         seeds.extend(place_seeds(rng, cw, ch, cells, count, var, field))
@@ -178,8 +224,8 @@ def build(s, d, geo, progress=None):
     jitter = array("f", (v * 3.0 * rough for v in jit))
     if progress:
         progress("provinces: growing %d" % len(seeds))
-    lab = grow(cw, ch, cls, seeds, jitter)
-    merge_small(cw, ch, cls, lab, len(seeds), min_cells)
+    lab = grow(cw, ch, key, seeds, jitter)
+    merge_small(cw, ch, key, lab, len(seeds), min_cells)
     # Renumber: land first, then sea, then lakes, each in order of first cell (ids 1..N).
     first = {}
     for i, v in enumerate(lab):

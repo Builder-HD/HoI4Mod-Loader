@@ -24,12 +24,17 @@ def tga(w, h, pixel):
     return struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, 32, 8) + bytes(px)
 
 
-def flag_painter(rng, colour):
-    """A simple flag: stripes (horizontal or vertical), a cross, or a disc on a field."""
-    r, g, b = colour
+def safe_file(name):
+    """A name as part of a file name: characters Windows refuses dropped."""
+    return "".join(ch for ch in name if ch not in '<>:"/\\|?*' and ord(ch) >= 32).strip() or "state"
+
+
+def flag_painter(rng, colour, given=None):
+    """A simple flag: stripes (horizontal or vertical), a cross, or a disc on a field. given: its three
+    colours (else the colour and two random ones)."""
     other = [tuple(rng.randrange(30, 240) for _ in range(3)) for _ in range(2)]
     style = rng.choice(("h3", "v3", "cross", "disc", "h2"))
-    cols = [colour] + other
+    cols = list(given) if given else [colour] + other
 
     def paint(x, y, w, h):
         u, v = (x + 0.5) / w, (y + 0.5) / h
@@ -57,6 +62,14 @@ def write(out, game, s, prov, pol, pos, names, tags, write_text, write_bytes, rn
     capitals = pol["capitals"]
     date = s["start_date"]
     year = date.split(".")[0]
+    # Optional, from an imported map: victory points [(province, value, name, ...)], ports [(province, level)],
+    # state data (manpower, category, buildings) per state; per country long names, file names, flag colours.
+    given_vps = names.get("vps")
+    given_ports = names.get("ports")
+    given_data = names.get("state_data")
+    res_of = names.get("resources")
+    files = names.get("files") or names["countries"]
+    ideos = IDEOLOGIES + tuple(sorted(set(names["ideology"]) - set(IDEOLOGIES)))
 
     # States.
     ports = {}  # country -> [(naval base level, province, state)]
@@ -74,6 +87,10 @@ def write(out, game, s, prov, pol, pos, names, tags, write_text, write_bytes, rn
         infra = 3 if is_cap else rng.choice((1, 2, 2, 3))
         ind = (3 if is_cap else rng.choice((0, 0, 1, 1, 2)))
         arms = (2 if is_cap else rng.choice((0, 0, 0, 1)))
+        if given_data:
+            g = given_data[k]
+            man, cat, infra = g["manpower"], g["category"], g["infrastructure"]
+            ind, arms = g["industrial_complex"], g["arms_factory"]
         b = ["\t\t\tinfrastructure = %d" % infra]
         if ind:
             b.append("\t\t\tindustrial_complex = %d" % ind)
@@ -81,18 +98,34 @@ def write(out, game, s, prov, pol, pos, names, tags, write_text, write_bytes, rn
             b.append("\t\t\tarms_factory = %d" % arms)
         if is_cap:
             b.append("\t\t\tair_base = 3")
-        port = vp[k] if vp[k] in coast else next((p for p in provs if p in coast), None)
-        if port is not None and (is_cap or rng.random() < 0.3):
-            level = 3 if is_cap else 1
-            b.append("\t\t\t%d = {\n\t\t\t\tnaval_base = %d\n\t\t\t}" % (port, level))
-            ports.setdefault(c, []).append((level, port, k))
-        text = ("state={\n\tid=%d\n\tname=\"STATE_%d\"\n\tmanpower = %d\n\tstate_category = %s\n\n\thistory={\n"
-                "\t\towner = %s\n\t\tadd_core_of = %s\n\t\tvictory_points = { %d %d }\n\t\tbuildings = {\n%s\n\t\t}\n\t}\n\n"
+        if given_ports is not None:
+            for port, level in given_ports[k]:
+                b.append("\t\t\t%d = {\n\t\t\t\tnaval_base = %d\n\t\t\t}" % (port, level))
+                ports.setdefault(c, []).append((level, port, k))
+        else:
+            port = vp[k] if vp[k] in coast else next((p for p in provs if p in coast), None)
+            if port is not None and (is_cap or rng.random() < 0.3):
+                level = 3 if is_cap else 1
+                b.append("\t\t\t%d = {\n\t\t\t\tnaval_base = %d\n\t\t\t}" % (port, level))
+                ports.setdefault(c, []).append((level, port, k))
+        if given_vps is None:
+            points = [(vp[k], vpv, names["cities"][k])]
+        elif given_vps[k]:
+            points = [(p, v, nm) for p, v, nm, *_ in given_vps[k]]
+        else:  # an imported map's state without a town: a small victory point after the state
+            points = [(vp[k], 1, names["cities"][k])]
+        res = ""
+        if res_of and res_of[k]:
+            res = "\tresources={\n%s\t}\n\n" % "".join("\t\t%s=%d\n" % (r, a) for r, a in sorted(res_of[k].items()))
+        text = ("state={\n\tid=%d\n\tname=\"STATE_%d\"\n\tmanpower = %d\n\tstate_category = %s\n\n%s\thistory={\n"
+                "\t\towner = %s\n\t\tadd_core_of = %s\n%s\t\tbuildings = {\n%s\n\t\t}\n\t}\n\n"
                 "\tprovinces={\n\t\t%s\n\t}\n\n\tlocal_supplies=0.0\n}\n"
-                % (k, k, man, cat, tag, tag, vp[k], vpv, "\n".join(b), " ".join(str(p) for p in provs)))
-        write_text(os.path.join(out, "history", "states", "%d-%s.txt" % (k, names["states"][k])), text)
+                % (k, k, man, cat, res, tag, tag, "".join("\t\tvictory_points = { %d %d }\n" % (p, v) for p, v, _ in points),
+                   "\n".join(b), " ".join(str(p) for p in provs)))
+        write_text(os.path.join(out, "history", "states", "%d-%s.txt" % (k, safe_file(names["states"][k]))), text)
         loc_replace.append(' STATE_%d:0 "%s"' % (k, names["states"][k]))
-        loc_replace.append(' VICTORY_POINTS_%d:0 "%s"' % (vp[k], names["cities"][k]))
+        for p, _, nm in points:
+            loc_replace.append(' VICTORY_POINTS_%d:0 "%s"' % (p, nm))
 
     # Countries.
     techs = starting_techs(game)
@@ -101,16 +134,16 @@ def write(out, game, s, prov, pol, pos, names, tags, write_text, write_bytes, rn
     names_txt = []
     by_size = sorted(range(len(countries)), key=lambda c: -len(countries[c]))
     for c, g in enumerate(countries):
-        tag, name = tags[c], names["countries"][c]
+        tag, name, fname = tags[c], names["countries"][c], files[c]
         col = names["colours"][c]
-        tag_lines.append('%s = "countries/%s.txt"' % (tag, name))
-        write_text(os.path.join(out, "common", "countries", name + ".txt"),
+        tag_lines.append('%s = "countries/%s.txt"' % (tag, fname))
+        write_text(os.path.join(out, "common", "countries", fname + ".txt"),
                    "graphical_culture = western_european_gfx\ngraphical_culture_2d = western_european_2d\n"
                    "color = { %d %d %d }\n" % col)
         ideology = names["ideology"][c]
-        pops = {i: 5 for i in IDEOLOGIES}
-        pops[ideology] = 85
-        write_text(os.path.join(out, "history", "countries", "%s - %s.txt" % (tag, name)),
+        pops = {i: 5 for i in ideos}
+        pops[ideology] = 100 - 5 * (len(ideos) - 1)
+        write_text(os.path.join(out, "history", "countries", "%s - %s.txt" % (tag, fname)),
                    "capital = %d\noob = \"%s_%s\"\nset_research_slots = 3\nset_convoys = 20\n"
                    "set_technology = {\n%s}\n"
                    "set_politics = {\n\truling_party = %s\n\tlast_election = \"%d.1.1\"\n"
@@ -118,7 +151,7 @@ def write(out, game, s, prov, pol, pos, names, tags, write_text, write_bytes, rn
                    "set_popularities = {\n%s}\n%s"
                    % (capitals[c], tag, year, "".join("\t%s = 1\n" % t for t in techs), ideology, int(year) - 4,
                       "yes" if ideology == "democratic" else "no",
-                      "".join("\t%s = %d\n" % (i, pops[i]) for i in IDEOLOGIES),
+                      "".join("\t%s = %d\n" % (i, pops[i]) for i in ideos),
                       navy(out, tag, year, c, g, ports, names, write_text)))
         cap_vp = vp[capitals[c]]
         ndiv = max(2, min(24, len(g) // 2 + 2))
@@ -130,12 +163,14 @@ def write(out, game, s, prov, pol, pos, names, tags, write_text, write_bytes, rn
                    "division_template = {\n\tname = \"Infantry Division\"\n\tregiments = {\n%s\t}\n}\n"
                    "units = {\n%s}\n" % (regs, divs))
         adj = names["adjectives"][c]
-        for suffix, text in (("", name), ("_DEF", name), ("_ADJ", adj)):
+        long = (names.get("long") or names["countries"])[c]
+        the = "the " + long if long != name else long
+        for suffix, text in (("", long), ("_DEF", the), ("_ADJ", adj)):
             loc.append(' %s%s:0 "%s"' % (tag, suffix, text))
-            for ideo in IDEOLOGIES:
+            for ideo in ideos:
                 loc.append(' %s_%s%s:0 "%s"' % (tag, ideo, suffix, text))
-        loc.append(' %s_MAPGEN_DESC:0 "%s, %d states."' % (tag, name, len(g)))
-        paint = flag_painter(rng, col)
+        loc.append(' %s_MAPGEN_DESC:0 "%s, %d states."' % (tag, long, len(g)))
+        paint = flag_painter(rng, col, (names.get("flags") or [None] * len(countries))[c])
         for size, (fw, fh) in (("", (82, 52)), ("medium", (41, 26)), ("small", (10, 7))):
             write_bytes(os.path.join(out, "gfx", "flags", size, tag + ".tga"), tga(fw, fh, lambda x, y: paint(x, y, fw, fh)))
         names_txt.append("%s = {\n\tmale = { names = { %s } }\n\tfemale = { names = { %s } }\n\tsurnames = { %s }\n"
@@ -153,6 +188,8 @@ def write(out, game, s, prov, pol, pos, names, tags, write_text, write_bytes, rn
                "\t\tdate = %s\n\t\tpicture = \"GFX_select_date_1936\"\n\t\tdefault_country = \"%s\"\n\t\tdefault = yes\n%s"
                "\t\t\"---\" = {\n\t\t\thistory = \"MAPGEN_BOOKMARK_DESC\"\n\t\t}\n\t}\n}\n"
                % (date, tags[by_size[0]], "".join(bookmark)))
+    from . import ideologies
+    loc.extend(ideologies.write(out, game, set(ideos) - set(IDEOLOGIES), write_text, write_bytes))
     loc.append(' MAPGEN_BOOKMARK_NAME:0 "%s"' % names["world"])
     loc.append(' MAPGEN_BOOKMARK_DESC:0 "A generated world: %d countries, %d states."' % (len(countries), len(states) - 1))
 

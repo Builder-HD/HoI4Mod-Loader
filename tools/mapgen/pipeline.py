@@ -6,7 +6,8 @@ import shutil
 import sys
 import time
 
-from . import adjacencies, config, geography, graph, history, names, politics, positions, provinces, textures, validate
+from . import (adjacencies, azgaar, config, geography, graph, history, names, politics, positions, provinces, resources,
+               textures, validate)
 from .geography import LAKE, LAND, SEA, TERRAINS
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -97,7 +98,8 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
     scale = coarse_scale(d)
     step("map %d x %d, land provinces about %d px, sea %d px, coarse grid 1:%d" % (d["w"], d["h"], d["land_px"], d["sea_px"], scale))
 
-    geo = geography.generate(s, d, scale, step)
+    az = config.source(s)
+    geo = azgaar.geography(az, s, d, scale, step) if az else geography.generate(s, d, scale, step)
     step("geography done")
     prov = provinces.build(s, d, geo, step)
     n = prov["n"]
@@ -118,6 +120,9 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
             best[v] = (c, t)
     prov["terrain"] = [None] + [TERRAINS[best[v][1]] if pcls[v] == LAND else ("ocean" if pcls[v] == SEA else "lakes")
                                 for v in range(1, n + 1)]
+    if az:
+        for p in azgaar.urban_provinces(geo, prov):
+            prov["terrain"][p] = "urban"
     rng = config.sub_rng(s, "colours")
     cols = provinces.colours(rng, n)
     warp = provinces.make_warp(s, d, scale)
@@ -143,7 +148,13 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
         elif pcls[p] == SEA:
             coastal[p] = any(pcls[q] == LAND for q in near[p])
     cent = politics.centroids(lab, cw, ch, n, scale)
-    pol = politics.build(s, d, prov, pairs, cent, step)
+    det = None
+    if az:
+        pol = azgaar.politics(az, s, d, prov, pairs, cent, geo, step)
+        pol["_prov_feature"] = azgaar.province_features(az, prov, geo)
+        det = azgaar.details(az, s, prov, pol, geo, coastal, history.TERRAIN_MANPOWER)
+    else:
+        pol = politics.build(s, d, prov, pairs, cent, step)
     deepest = politics.deepest_cells(lab, cw, ch, n)
 
     summary = {"width": d["w"], "height": d["h"], "provinces": n,
@@ -172,7 +183,11 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
     height.load()
     pts = positions.Points(img, cols, height)
     inner = positions.interior_points(pts, prov, geo, warp, scale, deepest)
-    pos = positions.build(s, d, prov, pol, pairs, near, pts, inner, config.sub_rng(s, "positions"))
+    if az:
+        pos = positions.build(s, d, prov, pol, pairs, near, pts, inner, config.sub_rng(s, "positions"),
+                              vp_given=azgaar.main_vp(pol, det), rails=lambda vp: azgaar.railways(az, geo, prov, pol, vp))
+    else:
+        pos = positions.build(s, d, prov, pol, pairs, near, pts, inner, config.sub_rng(s, "positions"))
     step("positions")
 
     # definition.csv
@@ -203,7 +218,12 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
     step("map files")
 
     namer = names.Namer(config.sub_rng(s, "names"))
-    nm = history.make_names(config.sub_rng(s, "names2"), s, pol, namer)
+    if az:
+        nm = azgaar.make_names(az, s, pol, det, namer, config.sub_rng(s, "names2"))
+        nm.update(vps=det["vps"], ports=det["ports"], state_data=det["state_data"])
+    else:
+        nm = history.make_names(config.sub_rng(s, "names2"), s, pol, namer)
+    nm["resources"] = resources.assign(config.sub_rng(s, "resources"), pol, prov["terrain"], det["anchors"] if det else None)
     tags = names.make_tags(nm["countries"], vanilla_tags(game))
     history.write(out, game, s, prov, pol, pos, nm, tags, write_text, write_bytes, config.sub_rng(s, "history"))
     step("history and countries")

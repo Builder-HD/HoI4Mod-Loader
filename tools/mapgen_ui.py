@@ -247,7 +247,7 @@ button:hover { border-color:var(--acc); }
 button.primary { background:var(--acc); color:#1a1a1a; border-color:var(--acc); font-weight:600; }
 button:disabled { opacity:.45; cursor:default; }
 .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-.est { display:grid; grid-template-columns: 1fr auto; gap:2px 14px; }
+.est { display:grid; grid-template-columns: max-content minmax(0, 1fr); gap:2px 14px; }
 .est div:nth-child(odd) { color:var(--dim); }
 .msg { margin-top:8px; overflow-wrap:anywhere; }
 .est div { overflow-wrap:anywhere; }
@@ -269,6 +269,7 @@ pre#log { background:#0f1215; border:1px solid var(--line); border-radius:6px; p
 <div>
   <section>
     <h2>Estimate</h2>
+    <div class="help" id="src" style="margin-bottom:8px"></div>
     <div class="est" id="est"></div>
     <div class="msg" id="estmsg"></div>
   </section>
@@ -319,6 +320,7 @@ function control(p) {
   const [group, key, label, kind, min, max, step, help] = p;
   const row = document.createElement("div");
   row.className = "row" + (["text","path","date","bool"].includes(kind) ? " wide" : "");
+  row.dataset.key = key;
   const id = "f_" + key;
   if (kind === "terrain") {
     row.className = "";
@@ -344,6 +346,7 @@ function control(p) {
 function slider(label, id, min, max, step, get, set, kind, help, key) {
   const row = document.createElement("div"); row.className = "row";
   const lab = document.createElement("label"); lab.textContent = label; lab.htmlFor = id; row.appendChild(lab);
+  if (key) row.dataset.key = key;
   const r = document.createElement("input"); r.type = "range"; r.min = min; r.max = Math.min(max, kind === "int" && max > 100000 ? 400000 : max); r.step = step;
   const n = document.createElement("input"); n.type = "number"; n.id = id; n.min = min; n.max = max; n.step = step;
   const sync = v => { r.value = v; n.value = v; };
@@ -369,11 +372,22 @@ function buildForm() {
   }
 }
 
-function changed() { clearTimeout(estTimer); estTimer = setTimeout(runEstimate, 250); }
+// Settings an imported (Azgaar) map does not use: dimmed while one is given.
+const IMPORT_UNUSED = ["land_share", "aspect", "continents", "continent_size_variation", "islands", "lakes",
+                       "polar_ocean", "seam_ocean", "terrain", "countries", "country_size_variation"];
+function dimUnused() {
+  const on = String(S.azgaar || "").trim() !== "";
+  for (const k of IMPORT_UNUSED) for (const el of document.querySelectorAll('[data-key="' + k + '"]')) {
+    el.style.opacity = on ? "0.4" : ""; el.title = on ? "Not used: the Azgaar map gives this" : "";
+  }
+}
+
+function changed() { dimUnused(); clearTimeout(estTimer); estTimer = setTimeout(runEstimate, 250); }
 
 async function runEstimate() {
   const e = await api("/api/estimate", {settings:S}).catch(err => ({errors:[err.message]}));
   const rows = [];
+  $("src").textContent = e.source ? "Source: " + e.source : "";
   if (e.width) {
     rows.push(["Map", fmt(e.width) + " × " + fmt(e.height) + " px"]);
     rows.push(["Land provinces", "≈ " + fmt(e.land_provinces) + " (" + e.land_province_px + " px)"]);
@@ -463,7 +477,7 @@ async function init() {
   META = await api("/api/meta");
   S = JSON.parse(JSON.stringify(META.defaults));
   S.seed = Math.floor(Math.random() * 2147483647);
-  buildForm(); runEstimate();
+  buildForm(); dimUnused(); runEstimate();
   $("go").onclick = generate;
   $("cancel").onclick = () => api("/api/cancel", {});
   $("save").onclick = download;
