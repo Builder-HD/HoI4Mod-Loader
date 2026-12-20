@@ -14,6 +14,11 @@ A–F; NOTES.md has the findings and test results behind each.
   loader features needed), generates with progress and cancel, and shows the validation and previews.
   `--validate` checks a generated mod or the game's own map. A 7168 x 1792 map (wider than vanilla)
   loads and plays on 1.20.2.1 without the loader. Not part of the DLL.
+  Imports maps from Azgaar's Fantasy Map Generator (its full JSON export, setting `azgaar`): land,
+  heights, biomes, lakes, rivers, countries, provinces (as states), towns (victory points, cities,
+  ports, factories), population, roads (railways), deposits and names, with HoI4 provinces cut inside
+  Azgaar's province borders; anarchy and theocracy become ideologies of their own. Every map gets
+  resources in vanilla's amounts.
 - **`province_limit` (engine tier, work in progress)** (NOTES.md V6, V8, V9). The border builder and
   renderer keep area labels, chain slots, border record numbers and the records' province ids in 32
   bits (94 changes, up to 2,097,151 border records), on every map: a map can pass 65,535 border records

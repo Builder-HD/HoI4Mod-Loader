@@ -12678,3 +12678,40 @@ pattern, the per-neighbour entries half-way to the shared border.
 - Geography takes 7.8 s instead of 5.6 s on the 15k grid (2816 x 1152). 15k and two 4k maps validate
   with no errors. In game (15k, no loader): the map loads and plays; desert, forest, plains, urban and
   rivers show; error.log has nothing about the map.
+
+## W8: importing Azgaar maps; resources; anarchy and theocracy (2026-12-20)
+
+- Azgaar's Fantasy Map Generator 1.163 full JSON export (`pack`, `grid`, `nameBases`): the owner's map
+  Isabelaña, 1878 x 921, 5,663 pack cells (4,075 land), 29 states, 199 provinces (1 to 234 cells,
+  median 13), 828 burgs (29 capitals, 66 cities, 515 towns, 216 villages, 2 forts), 205 rivers as cell
+  lists, 700 routes (23 roads, 483 trails, 194 sea routes), 71 goods of which deposits in 114 cells (oil
+  3, iron 3, coal 4, clay 6, tin 2, copper 2), development 0..45 per cell. Heights 0..100, land from 20,
+  metres (h - 18)^2. Only 19 land cells are unowned.
+- The cells are too coarse for provinces (4,075 land cells against vanilla's 10,154 land provinces), so
+  the cells are drawn onto the coarse grid (ImageDraw polygons on an 'I' image, then a mesh warp of half
+  a cell) and provinces are grown as for a generated map, but on keys class + 4 x zone (zone = Azgaar
+  province): no province crosses an Azgaar province border, and the HoI4 states (partitions of each
+  Azgaar province by `provinces_per_state`) follow Azgaar's borders exactly. Zone pieces smaller than a
+  province join the zone they touch most.
+- Heights: the first mapping (elev = metres / 3000) gave mountains a mean heightmap value of 170
+  (vanilla 129). Piecewise now: 0..400 m to 0..0.1, 400..1,100 m to 0.1..0.2, above that 1/9000 per metre.
+  Isabelaña at 15k: plains 101, hills 114, mountains 134 (vanilla 102, 115, 129). Azgaar's relief is
+  smooth domes, so hills ringed every range evenly; the hill and mountain thresholds now vary with
+  noise (hills by up to about 50%).
+- Map size: 15k provinces at Azgaar's aspect rounded to 5376 x 2560 (52.5 MiB, needs `large_map`).
+  `config.derive` now takes the largest size near the aspect that fits the 50 MiB buffer when the
+  rounding alone pushed it over: 5120 x 2560, exactly 50 MiB (the buffer holds width x height x 4 bytes,
+  T8; the 16 MB texture file limit is not reached: heightmap 13.1 MB).
+- Result (seed 5, 15k): 14,722 provinces (10,413 land, 4,031 sea, 278 lake), 1,166 states, 29 countries,
+  1,442 railway lines (29 from roads at level 2), 86 naval bases, 134 urban provinces; validator 0
+  errors, 0 warnings; 80 s. The import is also tested through the page.
+- Resources (every map): vanilla 1.20's totals per land province and share of states that have each
+  (history/states: steel 2,622 in 170 states, chromium 1,435 / 95, coal 1,466 / 153, tungsten 1,357 / 84,
+  aluminium 1,205 / 96, oil 1,213 / 85, rubber 1,034 / 45), placed by terrain weights times clusters
+  times a random factor; an import's deposits always get theirs. Isabelaña: steel 2,828 in 197 states
+  for 10,920 land provinces.
+- Ideologies: vanilla has an `anarchism` leader type under neutrality, so the new groups are `anarchy`
+  and `theocracy`, each with two leader types, `ai_neutral`, written only when a country has one. The
+  icon sprites are `GFX_ideology_<group>_group`; anarchy points at vanilla's anarchism.dds, theocracy at
+  a 68 x 64 BGRA picture drawn over vanilla's non-aligned badge. Popularities: ruling party
+  100 - 5 x (ideologies - 1), the others 5.

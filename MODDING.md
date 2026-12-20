@@ -2966,6 +2966,7 @@ game-derived data: share the settings file, not the mod.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
+| `azgaar` | "" | a path | Empty: a generated world. Else a full JSON export of Azgaar's Fantasy Map Generator (below). |
 | `seed` | 1 | 0 to 2147483647 | Same seed and settings, same map. Each stage has its own random stream. |
 | `provinces` | 15000 | 100 to 400000 | Target number of provinces (land, sea and lakes). Vanilla: 13,413. |
 | `land_share` | 0.35 | 0.02 to 0.95 | Share of the map that is land. Vanilla: about 0.35. |
@@ -2997,7 +2998,9 @@ game-derived data: share the settings file, not the mod.
 | `game` | the Steam folder |  | Hearts of Iron IV's folder (read only). |
 
 The map's size comes from `provinces`, `land_share`, the province sizes and `aspect`, rounded to
-multiples of 256; give `width` and `height` to fix it, and the province sizes follow.
+multiples of 256; give `width` and `height` to fix it, and the province sizes follow. When the rounding
+alone would take a map past the game's 50 MiB map buffer, the largest size near the aspect that still
+fits is taken (the provinces get a little smaller), so such a map needs no loader.
 
 ### What a map needs from the loader
 
@@ -3038,6 +3041,39 @@ engine tier is off until the port (branch `port/1.20.2.1`) is merged, so maps th
 - Rivers, lakes, straits (`adjacencies.csv`, type `sea`) and impassable mountain borders.
 - Pixel corners: two provinces that touch only at a pixel corner are joined along a side (HoI4 counts a
   corner as contact; a land province that touches the sea only at a corner crashes the game at the start).
+- Resources (steel, coal, chromium, tungsten, aluminium, oil, rubber) in vanilla's amounts per land
+  province and in about vanilla's share of states: ores in hills and mountains, oil in deserts, marshes
+  and plains, rubber in jungles, gathered in a few clusters per resource.
+
+### Importing a map from Azgaar's Fantasy Map Generator
+
+Set `azgaar` (in the page: Source, at the top) to a map made at azgaar.github.io and saved with
+Export > JSON, **Full**. The import keeps Azgaar's world and still cuts its own HoI4 provinces at the
+`provinces` count, because Azgaar's cells are too coarse (a 1878 x 921 map has about 4,000 land cells):
+
+| From Azgaar | In HoI4 |
+|---|---|
+| cell polygons, lakes | land, sea and lakes (the cell edges bent a little; ocean added at the sides, since HoI4 joins the map's east and west edges) |
+| heights | the heightmap, smoothed; hills from 400 m, mountains from 1,100 m (edges varied); scaled so the mean heights per terrain are vanilla's |
+| biomes | terrain: wetland marsh, deserts desert, tropical forests jungle, other forests forest, grassland, savanna and tundra plains, glacier mountain |
+| rivers | carved into the heights, so the river drawer follows them |
+| states | countries: name, full name ("Grand Duchy of ..."), colour, flag colours from the coat of arms |
+| provinces | one or more HoI4 states each (split by `provinces_per_state`); no HoI4 province crosses an Azgaar province border. The part with the province's town keeps its name; the others take their largest town's name or one from the culture's name list. Unowned land joins its neighbours. |
+| burgs (towns) | a victory point each (value from population, capitals at least 15) with the town's name; capitals; cities drawn urban; ports with a naval base; factories by urban population (within the state category's slots); state categories |
+| population, development | manpower (vanilla-like totals shared by population), infrastructure |
+| deposits (goods) | resources: oil and tar oil, iron steel, coal coal, clay aluminium, tin tungsten, copper and silver chromium; the rest filled as for a generated map |
+| roads, trails | railways (level 2 and 1); every state then joined to its country's network |
+| forms of government | ideologies: republic democratic, monarchy and union non-aligned, theocracy and anarchy ideologies of their own |
+| landmasses, waters | continents and sea regions with Azgaar's names; the bookmark has the map's name |
+
+Not used: markers (dungeons, taverns, ...), religions, cultures beyond names, markets, military,
+alliances and wars. The settings an import does not use (land share, aspect, continents, islands, lakes,
+the edges, terrain mix, countries) are greyed out in the page.
+
+Anarchy and theocracy are written as ideology groups of their own (`common/ideologies`, each with two
+leader types; vanilla already has an `anarchism` leader type under non-aligned, so the groups are named
+`anarchy` and `theocracy`), with icons (anarchy uses vanilla's anarchism picture, theocracy a picture
+drawn from vanilla's non-aligned badge) and localisation; only when a country has one.
 
 ### Validator
 
@@ -3055,6 +3091,7 @@ Errors are what crashes the game or stops it loading; warnings are inconsistenci
 |---|---|---|---|---|
 | spike | 4,022 | 7168 x 1792 | 24 s | nothing |
 | default | 15,103 | 5632 x 2304 | 50 s | nothing (49.5 MiB buffer) |
+| Azgaar import (1878 x 921, 5,663 cells) | 14,722 | 5120 x 2560 | 80 s | nothing (50.0 MiB buffer) |
 | 30k | 30,129 | 8448 x 3072 | 57 s | `large_map`, `province_limit` |
 | 90k | 89,981 | 14592 x 5376 | 199 s (validation 63 s of it) | `large_map`, `province_limit` |
 
