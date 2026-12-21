@@ -103,7 +103,8 @@ def fix_corners(img, ids, kind, counts, progress=None):
     stride = w * 3
     data = bytearray(img.tobytes())
     changed = []
-    for _ in range(20):
+    tries = {}   # block -> times fixed: a block that comes back takes its next option (two fixes can undo each other)
+    for _ in range(40):
         fixed = 0
         for y in range(h - 1):
             top = bytes(data[y * stride:(y + 1) * stride])
@@ -117,19 +118,20 @@ def fix_corners(img, ids, kind, counts, progress=None):
                 col = {k: bytes(data[(yy * w + xx) * 3:(yy * w + xx) * 3 + 3]) for k, (xx, yy) in at.items()}
                 if col["a"] == col["b"] or col["a"] == col["c"] or col["e"] == col["b"] or col["e"] == col["c"]:
                     continue  # an earlier fix in this row pass already joined it
-                best = None
+                options = []
                 for k, srcs in (("c", "ae"), ("b", "ae"), ("a", "bc"), ("e", "bc")):
                     old = ids[col[k]]
                     if counts[old] <= 4:
                         continue
                     for s in srcs:
                         new = ids[col[s]]
-                        score = (kind[new] == kind[old], counts[old])
-                        if best is None or score > best[0]:
-                            best = (score, k, s)
-                if best is None:
+                        options.append(((kind[new] == kind[old], counts[old]), k, s))
+                if not options:
                     continue
-                _, k, s = best
+                options.sort(key=lambda o: o[0], reverse=True)
+                n_tried = tries.get((p, y), 0)
+                tries[(p, y)] = n_tried + 1
+                _, k, s = options[n_tried % len(options)]
                 xx, yy = at[k]
                 o = (yy * w + xx) * 3
                 counts[ids[col[k]]] -= 1
@@ -142,7 +144,7 @@ def fix_corners(img, ids, kind, counts, progress=None):
         if not fixed:
             break
     else:
-        raise RuntimeError("corner contacts left after 20 passes")
+        raise RuntimeError("corner contacts left after 40 passes")
     img.frombytes(bytes(data))
     return changed
 
