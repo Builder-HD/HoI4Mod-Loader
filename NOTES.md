@@ -12798,3 +12798,40 @@ countries under the main menu's title band, province borders too sharp.
   is unchanged, so maps without such a pair stay the same), up to 40 passes: 576, 9, 1, 0.
 - Times: default random 15k 100 s (was 50; provinces growth and the rivers' tracing), Isabelaña 100 s.
   Default map: 15,097 provinces, 151 rivers, validator 0 errors, 0 warnings.
+
+## W10: smoothed import coasts and borders, island states, lakes as seas, hand edits (2026-12-21)
+
+The owner in game: "the border still look too artificial"; a channel (part of the big lake
+Iztatezcapan) with shores in right angles; islands (provinces 9198; 9009 and 8987; 8743 and 8731) part
+of mainland states; three straits to remove (Sainte-Jeanne - Terre-Neuve, and the two islands'); a new
+state of 5622, 5699 and 5623; the big lakes their own seas; smaller states and provinces.
+
+- Cause of the right angles: Azgaar's cells are Voronoi cells of a jittered square grid, so their edges
+  run mostly horizontal and vertical; every coast and border along them is a staircase about a cell
+  (about 50 px here) per step. The two bends (half a cell, a sixth) moved the steps but kept the corners.
+- Tried, in order (each judged on the lake and on country borders):
+  1. Mode filter over 0.6 of a cell on the cells (colours that differ within two steps of the cell graph,
+     so the colour names one neighbour): corners rounded, the staircase stays (steps longer than the
+     window). Kept for all edges.
+  2. Shores: land mask blurred by 0.4 of a cell, cut at half, cores kept. Smooth but blobby.
+  3. Fractal noise on the cut: ragged, but long straight runs stayed: the cores (a square MinFilter of
+     the mask) fixed the shore within about 4 px. A round core (blur > 80%) did the same and lost
+     single-cell islands. Now: a disc round each cell's centre (0.22 cell) plus a line to each neighbour
+     on the same side (0.3 cell wide); the shore between is free, noise amplitude 600 on 0..255 (about
+     half a cell). Without the lines, a one-cell channel of the lake broke into a string of small lakes.
+  4. Borders between Azgaar provinces: mode filter over 0.9 of a cell on province colours (two-step
+     distinct), changed pixels take the nearest cell of their new province. Long borders came out
+     straight lines (a smoothed staircase in one direction): a broad bend first (1.2 cells, 0.3 of it).
+- The islands: a zone's land pieces smaller than a third of provinces_per_state were added to the
+  nearest state, across water. Now each connected piece is split on its own (19 one-province states
+  on Isabelaña, all islands).
+- Lakes as seas: `lake_seas` (default 3 sea provinces' area): connected lake cells of that size become
+  sea before the provinces are made; sea regions are per body of water, so they get their own.
+  Isabelaña: Iztatezcapan and Tonalan; Degebe (about 2) stays a lake.
+- Hand edits: ids change with every generation (smaller provinces renumber all), so `edits` keeps them
+  by position: the state as 66 points 4 px apart over the three provinces (now 5 smaller provinces),
+  the straits as centroid pairs with 80 px radius. With the new coasts two of the three straits are
+  made and left out; the third (island 8743) is not made at all.
+- Smaller: 20,000 provinces at a fixed 5632 x 2304 (at the derived size it grew to 6144 x 3072, past
+  the 50 MiB buffer) and provinces_per_state 7: 18,305 provinces (land about 278 px, was 371), 1,829
+  states (was 1,073). Validator 0 errors, 0 warnings; 62 s.

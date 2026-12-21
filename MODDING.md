@@ -2981,8 +2981,10 @@ game-derived data: share the settings file, not the mod.
 | `continent_size_variation` | 0.5 | 0.0 to 1.5 | 0: continents of similar size. |
 | `islands` | 0.3 | 0.0 to 1.0 | How broken up coasts are, and how many islands. |
 | `lakes` | 0.2 | 0.0 to 1.0 | At 1 about one lake per 40 land provinces (plus small enclosed seas). |
+| `lake_seas` | 3.0 | 0.0 to 1000.0 | Lakes of at least this many sea provinces' area become seas (ships, ports, sea regions of their own); 0: all stay lakes. |
 | `rivers` | 0.5 | 0.0 to 1.0 | River density; 0: no rivers. |
 | `straits` | 1.0 | 0.0 to 3.0 | Straits join landmasses up to this many x 2.5 land province widths apart; 0: none. |
+| `edits` | none | | Hand edits by map position, kept when the map is generated again (province ids change): new states from an area, straits left out. Not on the page; see below. |
 | `impassable` | 0.0 | 0.0 to 1.0 | Share of borders between mountain provinces made impassable (never cutting land apart). |
 | `polar_ocean` | true | true / false | Water along the top and bottom edges. |
 | `seam_ocean` | true | true / false | Water at the east-west edge, where the map wraps. |
@@ -3058,6 +3060,24 @@ engine tier is off until the port (branch `port/1.20.2.1`) is merged, so maps th
   amounts per land province, in that share of vanilla's share of states: ores in hills and mountains,
   oil in deserts, marshes and plains, rubber in jungles, gathered in a few clusters per resource.
 
+### Hand edits that survive a new generation
+
+Province ids change whenever a map is generated again, so hand edits are kept by map position in the
+setting `edits` (in the mod's `mapgen_settings.json`; the page keeps it when a mod's settings are loaded):
+
+```json
+"edits": {
+  "states": [{"size": [5632, 2304], "spacing": 4, "points": [[1660, 996], [1664, 996]]}],
+  "no_straits": [{"size": [5632, 2304], "a": [2838, 831], "b": [2841, 872], "radius": 80}]
+}
+```
+
+- `states`: a new state of the land provinces in an area, given by points `spacing` px apart over it
+  (on a map of `size`; another size is scaled). A province is in it when it holds at least half the
+  points its area would hold. The provinces leave their states (an emptied state goes); the new state
+  belongs to the country most of them did.
+- `no_straits`: no strait between a province within `radius` px of `a` and one within `radius` px of `b`.
+
 ### Importing a map from Azgaar's Fantasy Map Generator
 
 Set `azgaar` (in the page: Source, at the top) to a map made at azgaar.github.io and saved with
@@ -3066,12 +3086,12 @@ Export > JSON, **Full**. The import keeps Azgaar's world and still cuts its own 
 
 | From Azgaar | In HoI4 |
 |---|---|
-| cell polygons, lakes | land, sea and lakes (the cell edges bent twice, a coarse and a fine bend; ocean added at the sides, since HoI4 joins the map's east and west edges, and 2% of the height at the top and bottom) |
+| cell polygons, lakes | land, sea and lakes. Azgaar's cells lie on a jittered square grid, so lines along their edges are staircases of right angles; they are smoothed: shores at the scale of a cell (the land blurred and cut, with fractal noise; a disc round each cell's centre and a line to each neighbour on the same side stay, so single cells, one-cell channels and isthmuses keep), borders between Azgaar's provinces by a mode filter over a cell, every edge's corners over 0.6 of a cell; then three bends, each finer. Ocean added at the sides, since HoI4 joins the map's east and west edges, and 2% of the height at the top and bottom. Big lakes become seas (`lake_seas`). |
 | heights | the heightmap, smoothed; hills from 400 m, mountains from 1,100 m (edges varied); scaled so the mean heights per terrain are vanilla's |
 | biomes | terrain, with ragged edges (each spot takes the biome of a point moved by noise): wetland marsh, deserts desert, tropical forests jungle, other forests forest, grassland, savanna and tundra plains, glacier mountain |
 | rivers | carved into the heights, so the river drawer follows them |
 | states | countries: name, full name ("Grand Duchy of ..."), colour, flag colours from the coat of arms |
-| provinces | one or more HoI4 states each (split by `provinces_per_state`); no HoI4 province crosses an Azgaar province border. The part with the province's town keeps its name; the others take their largest town's name or one from the culture's name list. Unowned land joins its neighbours. |
+| provinces | one or more HoI4 states each (split by `provinces_per_state`; each island or exclave on its own); no HoI4 province crosses an Azgaar province border. The part with the province's town keeps its name; the others take their largest town's name or one from the culture's name list. Unowned land joins its neighbours. |
 | burgs (towns) | a victory point each (value from population, capitals at least 15) with the town's name; capitals; cities and the larger towns drawn urban, by population, in irregular shapes; ports with a naval base; factories by urban population (within the state category's slots); state categories |
 | population, development | manpower (vanilla-like totals shared by population), infrastructure |
 | deposits (goods) | resources: oil and tar oil, iron steel, coal coal, clay aluminium, tin tungsten, copper and silver chromium; the rest filled as for a generated map |
