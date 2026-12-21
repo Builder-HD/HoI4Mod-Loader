@@ -3108,7 +3108,7 @@ with the closest names.
 | `opinions` | an opinion modifier (`common/opinion_modifiers`); `from` countries get it towards `to` countries, both ways with `mutual` |
 | `spirits` | a national spirit (`common/ideas`, `picture` without `GFX_idea_`), given in the countries' history |
 | `state_modifiers` | a dynamic modifier (`common/dynamic_modifiers`) added in the states' history |
-| `cores`, `claims` | cores removed or added, claims added, in the states' history |
+| `cores`, `claims` | cores removed or added, claims added, in the states' history; a removed core is also removed at the start (`on_startup`), since the game gives the owner a core on a state nobody has one on. The owner then holds it as a colony state (2% of its manpower, fewer resources and factories). |
 
 Names get the key `mapgen_` plus the name in lower case (localisation in `mapgen_scenario_l_english.yml`).
 

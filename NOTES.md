@@ -12871,3 +12871,15 @@ owner left the crown's name to me: the Kastron Crown, after Kastron in Hesiodia)
 - A run crashed twice with random errors (an `int` compared with a `cell`, an `int` subscripted) in
   untouched code: stale `__pycache__` after files were rewritten within the same second. Clearing it fixed it.
 - Isabelaña: validator 0 errors, 0 warnings; the scenario lines in the history checked by hand.
+- In game (1915 start, as Hesiodia, then Utbachland): the bookmark says 1 January 1915; Split Monarchy
+  shows its four modifiers and text; Hesiodia's opinion of Bandaganda is -55 (-45 Competing for the
+  Kastron Crown, -10 ideology), so `add_opinion_modifier` in a country's history is that country's
+  opinion of the target; both factions stand with their members; Terra Tilosa has a very bad opinion of
+  Heria; Vicus Metellus shows the Amilian modifier and Terra Tilosa's claim. But Heria still had its
+  core although the history no longer gave it: the game gives the owner a core on a state nobody has one
+  on (vanilla's Raj states have no add_core_of either). The scenario now also removes it in on_startup;
+  then the state is a colony state of Heria (2% manpower, -65% resources, -75% factories).
+- Provinces without a victory point of ours showed vanilla's city of the same id ("Chengdu"): the game
+  falls back to vanilla's VICTORY_POINTS_<id>. The mod now has its own victory_points_l_english.yml (it
+  replaces vanilla's file): vanilla's other keys, none of its province names. In game: "Province: Forest".
+- error.log: nothing from the mod.
