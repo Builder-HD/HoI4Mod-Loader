@@ -12738,3 +12738,58 @@ pattern, the per-neighbour entries half-way to the shared border.
   icon sprites are `GFX_ideology_<group>_group`; anarchy points at vanilla's anarchism.dds, theocracy at
   a 68 x 64 BGRA picture drawn over vanilla's non-aligned badge. Popularities: ruling party
   100 - 5 x (ideologies - 1), the others 5.
+
+## W9: less like a grid: borders, rivers, relief, trees, cities; fewer resources (2026-12-21)
+
+The owner's look at Isabelaña in game (screenshots): rivers straight or in right angles, cities all
+round, a forest ending in a straight line, no trees on open land, the map flat, too many resources,
+countries under the main menu's title band, province borders too sharp.
+
+- Province borders: growth counted 4-neighbour steps (plus integrated jitter), so borders were the
+  straight and 45-degree runs of the L1 metric. `provinces.grow` now gives each cell the seed nearest in
+  straight line in a space bent by noise (`bent_positions`: cell positions moved by 5 octaves, about a
+  third of a province at roughness 0.5); labels still spread through 4-neighbours, so a province stays
+  connected and inside its class and zone. Azgaar's straight cell edges get a second, finer bend (a
+  third of the first tile).
+- Rivers: the lattice lines (step 5 px) were drawn as they are. Now the lattice is coarser (step
+  sqrt(land px) / 2, at least 8: 10 px), each river (main stems from the water up, then tributaries,
+  downstream first) is a curve: lattice points smoothed (1-2-1 three times), Catmull-Rom every half
+  pixel, a sideways offset of two waves (amplitude 0.25 to 0.38 of a step, wavelength 2 to 3.2 steps),
+  traced into a 4-connected line with loops and touching bends cut out. It ends at the water, or joins
+  the first river it touches: through a pixel beside exactly one river pixel (with at most two river
+  neighbours, not a marker), or for a diagonal first contact through one connector pixel. A tributary
+  whose main river meandered away is led straight to the nearest river pixel within 2.5 steps. Others
+  are left out. Isabelaña's test copy: 191 courses, 155 drawn (77 to the water, 78 joins); first try
+  98 (85 ended dry, 46 diagonal contacts refused because the connector check counted the target river's
+  own diagonal pixels). One join marker touched the tributary's own line (the connector did not check
+  it); the validator found it.
+- Relief, measured (`|height - 16 px box blur|` mean, per terrain; world_normal R std on land):
+
+  | | plains | forest | hills | mountains | normal map |
+  |---|---|---|---|---|---|
+  | vanilla | 1.77 | 1.28 | 3.05 | 3.70 | 17.3 |
+  | before | 0.28 | 0.23 | 0.38 | 0.71 | 2.4 |
+  | now | 1.33 | 1.30 | 2.73 | 4.36 | 17.2 |
+
+  The heightmap adds fbm bumps (6 octaves from w / 40 cells) and ridged noise, both scaled by a
+  per-terrain roughness (plains 100 of 255 ... mountains 255); the normal map's slope factor is 11 (was 4
+  in effect). The detail pushed some land below the floor, which a hard cut left as flat patches that
+  looked like lakes: hollows below 99 are now compressed to a quarter (no land pixel below 96).
+- Trees: vanilla's trees.bmp has on forest 6 (64%), 5 (16%), 28 and 29 (7% each), none 6%; on plains
+  0.3% clumps (3, 5, 2). Now forests 6 and 5 with about 15% gaps, jungles 28 and 29, and clumps on 3.5% of
+  plains, 3% of hills, 6% of marshes. Azgaar biome edges are ragged: a cell takes the biome of a point
+  moved by noise (up to 1.6 Azgaar cells).
+- Cities: discs before. Now lobes (two or three sine terms of the angle) and a noise edge, by
+  population; capitals, cities and the largest fifth of the towns (all towns gave hundreds of spots).
+- Resources: setting `resources`, default 0.35 (amounts and the number of states both times it).
+  Isabelaña: 177 of 966 states have any.
+- Title band: the import's ocean margin is 8% of the height at the top, 4% at the bottom (was 2% each).
+  With it the derived size needed up to 1.3 times the 50 MiB buffer, past the fit's 1.1 limit: it came
+  out 5120 x 2816 (57.7 MB, needs `large_map`). The fit now takes up to 1.3 times (provinces up to about
+  25% smaller): 5632 x 2304, 13,398 provinces, land provinces about 356 px.
+- The default random map (seed 1) then failed: "corner contacts left after 20 passes", 2 fixed in every
+  pass. Two neighbouring 2 x 2 blocks undid each other's fix, each pass the same choice. `fix_corners`
+  now counts how often a block was fixed and takes its next option when it comes back (the first choice
+  is unchanged, so maps without such a pair stay the same), up to 40 passes: 576, 9, 1, 0.
+- Times: default random 15k 100 s (was 50; provinces growth and the rivers' tracing), Isabelaña 100 s.
+  Default map: 15,097 provinces, 151 rivers, validator 0 errors, 0 warnings.

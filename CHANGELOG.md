@@ -18,7 +18,9 @@ A–F; NOTES.md has the findings and test results behind each.
   heights, biomes, lakes, rivers, countries, provinces (as states), towns (victory points, cities,
   ports, factories), population, roads (railways), deposits and names, with HoI4 provinces cut inside
   Azgaar's province borders; anarchy and theocracy become ideologies of their own. Every map gets
-  resources in vanilla's amounts.
+  resources (setting `resources`, by default 0.35 of vanilla's amounts). Maps look less like a grid:
+  curved province borders, meandering rivers, relief and shading like vanilla's, ragged forest edges,
+  trees on open land, cities of varied size and shape.
 - **`province_limit` (engine tier, work in progress)** (NOTES.md V6, V8, V9). The border builder and
   renderer keep area labels, chain slots, border record numbers and the records' province ids in 32
   bits (94 changes, up to 2,097,151 border records), on every map: a map can pass 65,535 border records

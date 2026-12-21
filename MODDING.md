@@ -2992,6 +2992,7 @@ game-derived data: share the settings file, not the mod.
 | `provinces_per_state` | 9 | 1 to 60 | Vanilla: 9.4. |
 | `states_per_region` | 5 | 1 to 40 | Land strategic regions. Vanilla: about 4.4. |
 | `sea_provinces_per_region` | 50 | 2 to 400 | Vanilla: about 50. |
+| `resources` | 0.35 | 0.0 to 2.0 | Strategic resources as a share of vanilla's amount per land province; fewer states get them too. 1: vanilla. |
 | `start_date` | 1936.1.1.12 |  | The bookmark's date, as in history files (1936.1.1.12). |
 | `mod_name` | "" |  | Shown in the launcher. Must differ from every other mod's name (HoI4 loads none if two match). |
 | `out` | "" |  | Where to write the mod; its .mod file goes next to it. Empty: <mod folder>/<name>. |
@@ -3039,12 +3040,20 @@ engine tier is off until the port (branch `port/1.20.2.1`) is merged, so maps th
   from the west between them) and lose it with distance and where the land rises, so interiors and
   the lee of ranges are dry. Deserts go where it is warm and dry, jungle where it is hot and wet,
   marsh on low wet ground, forest where it is wet enough. The `terrain` shares are met exactly.
-- Rivers, lakes, straits (`adjacencies.csv`, type `sea`) and impassable mountain borders.
+- Province borders curved: each coarse cell goes to the nearest seed in straight line, measured in a
+  space bent by noise (`border_roughness`), so borders have no long straight or diagonal runs.
+- Rivers that meander: their courses follow the downhill flow on a lattice; each is drawn as a smoothed
+  curve bent to and fro, in vanilla's pixel rules (a source marker, a join marker where a tributary
+  meets its river, no other contact between rivers), wider downstream.
+- Relief like vanilla's: the heightmap gets detail by terrain (rolling on plains, ridged in hills and
+  mountains), about vanilla's local variation, and the normal map follows it.
+- Trees: forests and jungles thick with gaps and mixed kinds, a few clumps on plains, hills and marshes.
+- Lakes, straits (`adjacencies.csv`, type `sea`) and impassable mountain borders.
 - Pixel corners: two provinces that touch only at a pixel corner are joined along a side (HoI4 counts a
   corner as contact; a land province that touches the sea only at a corner crashes the game at the start).
-- Resources (steel, coal, chromium, tungsten, aluminium, oil, rubber) in vanilla's amounts per land
-  province and in about vanilla's share of states: ores in hills and mountains, oil in deserts, marshes
-  and plains, rubber in jungles, gathered in a few clusters per resource.
+- Resources (steel, coal, chromium, tungsten, aluminium, oil, rubber): `resources` times vanilla's
+  amounts per land province, in that share of vanilla's share of states: ores in hills and mountains,
+  oil in deserts, marshes and plains, rubber in jungles, gathered in a few clusters per resource.
 
 ### Importing a map from Azgaar's Fantasy Map Generator
 
@@ -3054,13 +3063,13 @@ Export > JSON, **Full**. The import keeps Azgaar's world and still cuts its own 
 
 | From Azgaar | In HoI4 |
 |---|---|
-| cell polygons, lakes | land, sea and lakes (the cell edges bent a little; ocean added at the sides, since HoI4 joins the map's east and west edges) |
+| cell polygons, lakes | land, sea and lakes (the cell edges bent twice, a coarse and a fine bend; ocean added at the sides, since HoI4 joins the map's east and west edges, and at the top, 8% of the height, under the main menu's title band, and 4% at the bottom) |
 | heights | the heightmap, smoothed; hills from 400 m, mountains from 1,100 m (edges varied); scaled so the mean heights per terrain are vanilla's |
-| biomes | terrain: wetland marsh, deserts desert, tropical forests jungle, other forests forest, grassland, savanna and tundra plains, glacier mountain |
+| biomes | terrain, with ragged edges (each spot takes the biome of a point moved by noise): wetland marsh, deserts desert, tropical forests jungle, other forests forest, grassland, savanna and tundra plains, glacier mountain |
 | rivers | carved into the heights, so the river drawer follows them |
 | states | countries: name, full name ("Grand Duchy of ..."), colour, flag colours from the coat of arms |
 | provinces | one or more HoI4 states each (split by `provinces_per_state`); no HoI4 province crosses an Azgaar province border. The part with the province's town keeps its name; the others take their largest town's name or one from the culture's name list. Unowned land joins its neighbours. |
-| burgs (towns) | a victory point each (value from population, capitals at least 15) with the town's name; capitals; cities drawn urban; ports with a naval base; factories by urban population (within the state category's slots); state categories |
+| burgs (towns) | a victory point each (value from population, capitals at least 15) with the town's name; capitals; cities and the larger towns drawn urban, by population, in irregular shapes; ports with a naval base; factories by urban population (within the state category's slots); state categories |
 | population, development | manpower (vanilla-like totals shared by population), infrastructure |
 | deposits (goods) | resources: oil and tar oil, iron steel, coal coal, clay aluminium, tin tungsten, copper and silver chromium; the rest filled as for a generated map |
 | roads, trails | railways (level 2 and 1); every state then joined to its country's network |
@@ -3091,8 +3100,8 @@ Errors are what crashes the game or stops it loading; warnings are inconsistenci
 | Map | Provinces | Size | Generation (validation included) | Needs |
 |---|---|---|---|---|
 | spike | 4,022 | 7168 x 1792 | 24 s | nothing |
-| default | 15,103 | 5632 x 2304 | 50 s | nothing (49.5 MiB buffer) |
-| Azgaar import (1878 x 921, 5,663 cells) | 13,947 | 5632 x 2304 | 45 s | nothing (49.5 MiB buffer) |
+| default | 15,097 | 5632 x 2304 | 100 s | nothing (49.5 MiB buffer) |
+| Azgaar import (1878 x 921, 5,663 cells) | 13,398 | 5632 x 2304 | 100 s | nothing (49.5 MiB buffer) |
 | 30k | 30,129 | 8448 x 3072 | 57 s | `large_map`, `province_limit` |
 | 90k | 89,981 | 14592 x 5376 | 199 s (validation 63 s of it) | `large_map`, `province_limit` |
 
