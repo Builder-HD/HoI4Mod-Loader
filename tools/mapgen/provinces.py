@@ -87,8 +87,10 @@ def place_seeds(rng, cw, ch, cells, count, var, field):
     return seeds or [cells[len(cells) // 2]]
 
 
-def grow(cw, ch, cls, seeds, jitter):
-    """Multi-source growth (Dijkstra) from seeds, each label staying in its seed's class. Returns labels."""
+def grow(cw, ch, cls, seeds, wx, wy):
+    """Multi-source growth from seeds, each label staying in its seed's class and connected. A cell goes to
+    the seed nearest in straight line in a bent space (cell i at (wx[i], wy[i])): borders are curved, not the
+    straight and diagonal runs of step-counting growth. Returns labels."""
     n = cw * ch
     lab = array("i", [-1]) * n
     dist = array("f", [1e30]) * n
@@ -98,6 +100,8 @@ def grow(cw, ch, cls, seeds, jitter):
         heap.append((0.0, i, k))
     heapq.heapify(heap)
     pop, push = heapq.heappop, heapq.heappush
+    sx = [wx[i] for i in seeds]
+    sy = [wy[i] for i in seeds]
     while heap:
         dd, i, k = pop(heap)
         if lab[i] >= 0:
@@ -105,13 +109,26 @@ def grow(cw, ch, cls, seeds, jitter):
         lab[i] = k
         c = cls[i]
         x = i % cw
+        ax, ay = sx[k], sy[k]
         for j in (i - cw, i + cw, i - 1 if x > 0 else -1, i + 1 if x < cw - 1 else -1):
             if 0 <= j < n and lab[j] < 0 and cls[j] == c:
-                nd = dd + 1.0 + jitter[j]
+                ex, ey = wx[j] - ax, wy[j] - ay
+                nd = ex * ex + ey * ey
                 if nd < dist[j]:
                     dist[j] = nd
                     push(heap, (nd, j, k))
     return lab
+
+
+def bent_positions(rng, cw, ch, spacing, rough):
+    """Cell positions moved by smooth noise of a few octaves (about a third of a province at roughness 0.5)."""
+    amp = spacing * 1.4 * rough
+    cells = max(2.0, cw / (spacing * 2.5))
+    fx = noise.to_array(noise.fbm(rng, cw, ch, cells, octaves=5, persistence=0.6))
+    fy = noise.to_array(noise.fbm(rng, cw, ch, cells, octaves=5, persistence=0.6))
+    wx = array("f", ((i % cw) + (fx[i] - 0.5) * 2.0 * amp for i in range(cw * ch)))
+    wy = array("f", ((i // cw) + (fy[i] - 0.5) * 2.0 * amp for i in range(cw * ch)))
+    return wx, wy
 
 
 def merge_small(cw, ch, cls, lab, nlab, min_cells):
@@ -219,12 +236,11 @@ def build(s, d, geo, progress=None):
         seeds.extend(place_seeds(rng, cw, ch, cells, count, var, field))
         if progress and len(seeds) % 1000 < count:
             progress("provinces: %d seeds" % len(seeds))
-    jit = noise.to_array(noise.fbm(rng, cw, ch, max(8, cw // 6), octaves=3))
-    rough = float(s["border_roughness"])
-    jitter = array("f", (v * 3.0 * rough for v in jit))
+    wx, wy = bent_positions(rng, cw, ch, math.sqrt(land_cells), float(s["border_roughness"]))
     if progress:
         progress("provinces: growing %d" % len(seeds))
-    lab = grow(cw, ch, key, seeds, jitter)
+    lab = grow(cw, ch, key, seeds, wx, wy)
+    del wx, wy
     merge_small(cw, ch, key, lab, len(seeds), min_cells)
     # Renumber: land first, then sea, then lakes, each in order of first cell (ids 1..N).
     first = {}
