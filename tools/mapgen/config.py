@@ -31,6 +31,7 @@ DEFAULTS = {
     "lakes": 0.2,                # 0..1
     "lake_seas": 3.0,            # lakes of at least this many sea provinces' area become seas; 0: none
     "edits": {},                 # hand edits by map position (edits.py): {"states": [...], "no_straits": [...]}
+    "scenario": {},              # hand-written politics by name (scenario.py): factions, opinions, spirits, ...
     "polar_ocean": True,         # keep the top and bottom rows water
     "seam_ocean": True,          # keep water at the east-west seam (the map wraps there)
     # Climate and terrain (shares of land provinces; normalised)
@@ -239,6 +240,11 @@ def check(s):
             errs.append("%s: 0 (derived) or a multiple of 256, at least 512" % k)
     if bool(int(s["width"])) != bool(int(s["height"])):
         errs.append("width and height: both given or both 0")
+    if not re.fullmatch(r"\d{4}\.\d{1,2}\.\d{1,2}(\.\d{1,2})?", str(s["start_date"])) or \
+            not 1800 <= int(str(s["start_date"]).split(".")[0]) <= 1948:
+        errs.append("start_date: a date as in history files, 1800 to 1948 (1936.1.1.12)")
+    if not isinstance(s.get("scenario"), dict):
+        errs.append("scenario: a dict (see scenario.py)")
     if int(s["countries"]) < 1:
         errs.append("countries: at least 1")
     if errs:

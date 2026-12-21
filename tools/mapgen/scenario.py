@@ -1,0 +1,188 @@
+"""Hand-written politics for a generated world, kept in the settings (setting "scenario") and written
+again with every generation. Countries and states are named, not numbered (ids change when the map is
+generated again): a country by its name, its full name or its tag; a state by its name or the name of
+a victory point in it.
+
+  "scenario": {
+    "factions": [{"name": "Treaty of the West Duchies", "members": ["Duchy of Dotenland", "Duchy of Ulrichland"]}],
+    "opinions": [{"name": "Humiliation of 1908", "value": -60, "from": ["Terra Tilosa"], "to": ["Heria"],
+                  "mutual": false}],
+    "spirits": [{"name": "Split Monarchy", "desc": "...", "picture": "generic_disjointed_gov",
+                 "countries": ["Hesiodia"], "modifiers": {"stability_factor": -0.1}}],
+    "state_modifiers": [{"name": "Suppressed Minority", "desc": "...", "states": ["Saltus Vulpium"],
+                         "modifiers": {"resistance_target": 0.15}}],
+    "cores": [{"states": ["Saltus Vulpium"], "remove": ["Heria"], "add": []}],
+    "claims": [{"states": ["Saltus Vulpium"], "countries": ["Terra Tilosa"]}]
+  }
+
+factions: the first member leads (made from a faction template of its own). opinions: what "from" thinks
+of "to" (both ways if mutual), a lasting opinion modifier. spirits: national spirits from the start.
+state_modifiers: dynamic modifiers on states from the start.
+"""
+import difflib
+import glob
+import os
+import re
+
+KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims")
+
+
+class ScenarioError(ValueError):
+    pass
+
+
+def key(name):
+    return "mapgen_" + (re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "x")
+
+
+def _num(v):
+    return ("%.3f" % v).rstrip("0").rstrip(".") if isinstance(v, float) else str(v)
+
+
+def _norm(t):
+    t = t.strip().lower()
+    return t[4:] if t.startswith("the ") else t
+
+
+class Resolver:
+    def __init__(self, names, tags):
+        self.country = {}
+        for c, tag in enumerate(tags):
+            for n in (names["countries"][c], (names.get("long") or names["countries"])[c], tag):
+                self.country.setdefault(_norm(n), tag)
+        self.state = {}
+        for k in range(1, len(names["states"])):
+            if names["states"][k]:
+                self.state.setdefault(_norm(names["states"][k]), k)
+        for k, vps in enumerate(names.get("vps") or []):
+            for v in vps or []:
+                if len(v) > 2 and v[2]:
+                    self.state.setdefault(_norm(v[2]), k)
+
+    def _find(self, table, what, name):
+        n = _norm(str(name))
+        if n in table:
+            return table[n]
+        near = difflib.get_close_matches(n, list(table), 3, 0.75)
+        raise ScenarioError("scenario: no %s called %r%s" % (what, name, (" (did you mean %s?)" % ", ".join(near)) if near else ""))
+
+    def countries(self, items):
+        return [self._find(self.country, "country", x) for x in items]
+
+    def states(self, items):
+        return [self._find(self.state, "state", x) for x in items]
+
+
+def check(sc):
+    if not isinstance(sc, dict):
+        raise ScenarioError("scenario: a dict")
+    for k in sc:
+        if k not in KINDS:
+            raise ScenarioError("scenario: unknown part %r (%s)" % (k, ", ".join(KINDS)))
+
+
+def write(out, sc, names, tags, write_text):
+    """Writes the scenario's files and changes the written history. Returns a short summary."""
+    if not sc:
+        return ""
+    check(sc)
+    R = Resolver(names, tags)
+    loc = []
+    country_add = {}        # tag -> [lines for its history]
+    state_hist = {}         # state -> [lines for its history block]
+    core_drop = {}          # state -> {tags}
+    templates, opinions, ideas, dyn = [], [], [], []
+    count = dict.fromkeys(KINDS, 0)
+
+    for f in sc.get("factions", []):
+        members = R.countries(f["members"])
+        k = key(f["name"])
+        loc.append((k, f["name"]))
+        templates.append("faction_template_%s = {\n\tname = %s\n\tmanifest = faction_manifest_strength_in_unity\n"
+                         "\ticon = %s\n\tvisible = { always = no }\n\tgoals = {\n\t\tfaction_goal_a_military_base\n"
+                         "\t\tfaction_goal_the_atomic_race\n\t}\n\tdefault_rules = {\n\t\tjoining_rule_has_no_offensive_war\n"
+                         "\t\tdismissal_rule_offensive_war\n\t\tchange_leader_rule_manpower\n\t}\n}\n"
+                         % (k, k, f.get("icon", "GFX_faction_logo_generic")))
+        lines = ["create_faction_from_template = faction_template_%s" % k]
+        lines += ["add_to_faction = %s" % t for t in members[1:] if t != members[0]]
+        country_add.setdefault(members[0], []).extend(lines)
+        count["factions"] += 1
+
+    for o in sc.get("opinions", []):
+        k = key(o["name"])
+        loc.append((k, o["name"]))
+        opinions.append("\t%s = {\n\t\tvalue = %s\n\t}\n" % (k, _num(o["value"])))
+        src, dst = R.countries(o["from"]), R.countries(o["to"])
+        pairs = [(a, b) for a in src for b in dst if a != b]
+        if o.get("mutual"):
+            pairs += [(b, a) for a, b in pairs]
+        for a, b in pairs:
+            country_add.setdefault(a, []).append("add_opinion_modifier = { target = %s modifier = %s }" % (b, k))
+        count["opinions"] += 1
+
+    for sp in sc.get("spirits", []):
+        k = key(sp["name"])
+        loc.append((k, sp["name"]))
+        if sp.get("desc"):
+            loc.append((k + "_desc", sp["desc"]))
+        mods = "".join("\t\t\t\t%s = %s\n" % (m, _num(v)) for m, v in sp.get("modifiers", {}).items())
+        ideas.append("\t\t%s = {\n\t\t\tpicture = %s\n\t\t\tallowed = { always = no }\n\t\t\tremoval_cost = -1\n"
+                     "\t\t\tmodifier = {\n%s\t\t\t}\n\t\t}\n" % (k, sp.get("picture", "generic_disjointed_gov"), mods))
+        for t in R.countries(sp["countries"]):
+            country_add.setdefault(t, []).append("add_ideas = %s" % k)
+        count["spirits"] += 1
+
+    for sm in sc.get("state_modifiers", []):
+        k = key(sm["name"])
+        loc.append((k, sm["name"]))
+        if sm.get("desc"):
+            loc.append((k + "_desc", sm["desc"]))
+        mods = "".join("\t%s = %s\n" % (m, _num(v)) for m, v in sm.get("modifiers", {}).items())
+        dyn.append("%s = {\n\ticon = %s\n%s}\n" % (k, sm.get("icon", "GFX_modifiers_generic_military_plans"), mods))
+        for st in R.states(sm["states"]):
+            state_hist.setdefault(st, []).append("add_dynamic_modifier = { modifier = %s }" % k)
+        count["state_modifiers"] += 1
+
+    for c in sc.get("cores", []):
+        sts = R.states(c["states"])
+        for st in sts:
+            core_drop.setdefault(st, set()).update(R.countries(c.get("remove", [])))
+            state_hist.setdefault(st, []).extend("add_core_of = %s" % t for t in R.countries(c.get("add", [])))
+        count["cores"] += 1
+
+    for c in sc.get("claims", []):
+        for st in R.states(c["states"]):
+            state_hist.setdefault(st, []).extend("add_claim_by = %s" % t for t in R.countries(c["countries"]))
+        count["claims"] += 1
+
+    # Files of their own.
+    if templates:
+        write_text(os.path.join(out, "common", "factions", "templates", "mapgen_scenario.txt"), "".join(templates))
+    if opinions:
+        write_text(os.path.join(out, "common", "opinion_modifiers", "mapgen_scenario.txt"),
+                   "opinion_modifiers = {\n%s}\n" % "".join(opinions))
+    if ideas:
+        write_text(os.path.join(out, "common", "ideas", "mapgen_scenario.txt"),
+                   "ideas = {\n\tcountry = {\n%s\t}\n}\n" % "".join(ideas))
+    if dyn:
+        write_text(os.path.join(out, "common", "dynamic_modifiers", "mapgen_scenario.txt"), "".join(dyn))
+    if loc:
+        write_text(os.path.join(out, "localisation", "english", "mapgen_scenario_l_english.yml"),
+                   "l_english:\n" + "".join(' %s:0 "%s"\n' % (k, v.replace('"', "'")) for k, v in loc), bom=True)
+
+    # The written history, changed in place.
+    for tag, lines in country_add.items():
+        path = glob.glob(os.path.join(out, "history", "countries", "%s - *.txt" % tag))[0]
+        with open(path, encoding="utf-8-sig") as f:
+            text = f.read()
+        write_text(path, text.rstrip("\n") + "\n\n# Scenario (setting \"scenario\")\n" + "".join(l + "\n" for l in lines))
+    for st in set(state_hist) | set(core_drop):
+        path = glob.glob(os.path.join(out, "history", "states", "%d-*.txt" % st))[0]
+        with open(path, encoding="utf-8-sig") as f:
+            text = f.read()
+        for t in core_drop.get(st, ()):
+            text = re.sub(r"\n\s*add_core_of\s*=\s*%s\b[^\n]*" % t, "", text)
+        add = "".join("\t\t%s\n" % l for l in state_hist.get(st, []))
+        text = re.sub(r"(history\s*=\s*\{\n)", lambda m: m.group(1) + add, text, count=1)
+        write_text(path, text)
+    return ", ".join("%d %s" % (n, k.replace("_", " ")) for k, n in count.items() if n)
