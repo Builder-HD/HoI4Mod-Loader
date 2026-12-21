@@ -9,13 +9,14 @@ Not used: markers, religions, markets, military, zones, notes."""
 import json
 import math
 import os
+import re
 import unicodedata
 from array import array
 from collections import deque
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
 
-from . import config, noise
+from . import config, edits, noise
 from .geography import LAKE, LAND, SEA, T_INDEX
 from .provinces import Warp
 
@@ -216,6 +217,196 @@ def _smooth(im, r):
     return small.resize((w, h), Image.Resampling.BILINEAR)
 
 
+def _round_cells(az, img, tc, w, h, cell_px):
+    """Rounds the corners of the cells drawn in img ("I", cell + 1, 0 outside). Azgaar's cells come from a
+    jittered square grid, so coasts and borders along them are staircases of near right angles. A mode
+    filter over about 0.6 of a cell rounds them (single cells stay). It runs on colours that differ within
+    two steps of the cell graph, so the colour a pixel gets names one cell next to its own."""
+    n = az.n
+    col = [0] * n
+    for i in range(n):
+        used = set()
+        for j in az.near[i]:
+            if 0 <= j < n:
+                used.add(col[j])
+                used.update(col[k] for k in az.near[j] if 0 <= k < n)
+        c = 1
+        while c in used:
+            c += 1
+        if c > 255:
+            return img            # not colourable in a byte: left as drawn
+        col[i] = c
+    cim = Image.new("L", (w, h), 0)
+    dr = ImageDraw.Draw(cim)
+    for i, poly in enumerate(az.poly):
+        if len(poly) >= 3:
+            dr.polygon([tc(p) for p in poly], fill=col[i])
+    size = max(3, int(cell_px * 0.6) | 1)
+    mode = cim.filter(ImageFilter.ModeFilter(size))
+    diff = ImageChops.difference(cim, mode).tobytes()
+    mb = mode.tobytes()
+    lab = array("i")
+    lab.frombytes(img.tobytes())
+    old = array("i", lab)
+    r = size // 2
+    for m in re.finditer(rb"[^\x00]", diff):
+        q = m.start()
+        c = mb[q]
+        if c == 0:
+            lab[q] = 0
+            continue
+        o = old[q] - 1
+        new = -1
+        if o >= 0:
+            for j in az.near[o]:
+                if 0 <= j < n and col[j] == c:
+                    new = j
+                    break
+            else:
+                for j in az.near[o]:
+                    if 0 <= j < n:
+                        new = next((k for k in az.near[j] if 0 <= k < n and col[k] == c), -1)
+                        if new >= 0:
+                            break
+        else:                     # outside the cells: the cell of that colour nearby
+            x, y = q % w, q // w
+            for dy in range(-r, r + 1, 2):
+                for dx in range(-r, r + 1, 2):
+                    xx, yy = x + dx, y + dy
+                    if 0 <= xx < w and 0 <= yy < h:
+                        k = old[yy * w + xx] - 1
+                        if k >= 0 and col[k] == c:
+                            new = k
+                            break
+                if new >= 0:
+                    break
+        if new >= 0:
+            lab[q] = new + 1
+    return Image.frombytes("I", (w, h), lab.tobytes())
+
+
+def _smooth_coasts(az, img, w, h, cell_px, rng, tc):
+    """Smooths the line between land and water at the scale of a cell (the staircase of cell edges is a
+    cell long): the land mask blurred by 0.4 of a cell and cut at half, keeping a disc round every cell's
+    centre (a fifth of a cell) and a line to each neighbour on the same side (0.3 of a cell wide) on
+    its side, so single-cell islands and lakes stay. The cut is moved by
+    fractal noise (ragged shores). A pixel that changes side takes the cell of the nearest pixel on its
+    new side."""
+    n = az.n
+    lab = array("i")
+    lab.frombytes(img.tobytes())
+    is_land = bytes([0]) + bytes(255 if az.land[c] else 0 for c in range(n))
+    lm = bytes(is_land[v] for v in lab)
+    land = Image.frombytes("L", (w, h), lm)
+    # Cores: a disc round each cell's centre stays on the cell's side (single cells survive; the
+    # shore between centres is free).
+    core_land, core_water = Image.new("L", (w, h), 0), Image.new("L", (w, h), 0)
+    dl, dw = ImageDraw.Draw(core_land), ImageDraw.Draw(core_water)
+    r = max(1.0, cell_px * 0.22)
+    lw = max(1, int(round(cell_px * 0.3)))
+    for i in range(n):
+        if len(az.poly[i]) >= 3:
+            x, y = tc(az.centre[i])
+            dr = dl if az.land[i] else dw
+            dr.ellipse((x - r, y - r, x + r, y + r), fill=255)
+            for j in az.near[i]:    # and a line to each neighbour on the same side: one-cell channels
+                if i < j < n and len(az.poly[j]) >= 3 and az.land[j] == az.land[i]:   # and isthmuses hold
+                    x2, y2 = tc(az.centre[j])
+                    if abs(x2 - x) < w / 2:
+                        dr.line((x, y, x2, y2), fill=255, width=lw)
+    core_land = ImageChops.darker(core_land, land)          # only where the cell was drawn
+    core_water = ImageChops.darker(core_water, ImageChops.invert(land))
+    blur = land.filter(ImageFilter.GaussianBlur(max(1.0, cell_px * 0.4)))
+    rough = noise.fbm(rng, w, h, max(8, int(w / (cell_px * 0.8))), octaves=5, persistence=0.6)
+    soft = ImageMath.lambda_eval(lambda a: (a["b"] > 127.5 + (a["n"] - 0.5) * 600) * 255,
+                                 b=blur.convert("F"), n=rough).convert("L")
+    new = ImageChops.lighter(core_land, ImageChops.darker(soft, ImageChops.invert(core_water)))
+    nb = new.tobytes()
+    changed = [m.start() for m in re.finditer(rb"[^\x00]", ImageChops.difference(new, land).tobytes())]
+    _fill_from_side(lab, w, h, changed, nb.__getitem__, nb)
+    return Image.frombytes("I", (w, h), lab.tobytes())
+
+
+def _fill_from_side(lab, w, h, changed, side_of, target):
+    """Gives each changed pixel (lab -1 meanwhile) the cell of the nearest pixel that is not changed and
+    whose side_of equals the pixel's target (4-neighbour spread). Pixels left unreached keep old."""
+    todo = set(changed)
+    old = {q: lab[q] for q in changed}
+    for q in changed:
+        lab[q] = -1
+    frontier = deque()
+    for q in changed:
+        x = q % w
+        for r in (q - 1 if x > 0 else -1, q + 1 if x < w - 1 else -1, q - w, q + w):
+            if 0 <= r < w * h and r not in todo and side_of(r) == target[q]:
+                lab[q] = lab[r]
+                frontier.append(q)
+                break
+    while frontier:
+        q = frontier.popleft()
+        x = q % w
+        for r in (q - 1 if x > 0 else -1, q + 1 if x < w - 1 else -1, q - w, q + w):
+            if 0 <= r < w * h and lab[r] == -1 and target[r] == target[q]:
+                lab[r] = lab[q]
+                frontier.append(r)
+    for q in changed:
+        if lab[q] == -1:
+            lab[q] = old[q]
+
+
+def _smooth_zones(az, img, w, h, cell_px):
+    """Smooths the borders between Azgaar's provinces (states and countries follow them; they are cell
+    edges, so staircases): a mode filter over 0.9 of a cell on the land, on colours that differ between
+    provinces up to two steps apart. A pixel that changes province takes the nearest cell of it."""
+    n = az.n
+    zn = az.zone
+    nz = max(zn) + 1 if n else 1
+    zadj = [set() for _ in range(nz)]
+    for i in range(n):
+        a = zn[i]
+        if a and az.land[i]:
+            for j in az.near[i]:
+                if 0 <= j < n and az.land[j] and zn[j] and zn[j] != a:
+                    zadj[a].add(zn[j])
+    col = [0] * nz
+    for z in range(1, nz):
+        used = set()
+        for y in zadj[z]:
+            used.add(col[y])
+            used.update(col[k] for k in zadj[y])
+        c = 1
+        while c in used:
+            c += 1
+        if c > 255:
+            return img
+        col[z] = c
+    lab = array("i")
+    lab.frombytes(img.tobytes())
+    zcol = bytes([0]) + bytes(col[zn[c]] if az.land[c] and zn[c] else 0 for c in range(n))
+    cb = bytes(zcol[v] for v in lab)
+    mode = Image.frombytes("L", (w, h), cb).filter(ImageFilter.ModeFilter(max(3, int(cell_px * 0.9) | 1)))
+    mb = mode.tobytes()
+    zone_at = lambda q: zn[lab[q] - 1] if lab[q] > 0 and az.land[lab[q] - 1] else 0
+    target, changed = {}, []
+    for m in re.finditer(rb"[^\x00]", ImageChops.difference(Image.frombytes("L", (w, h), cb), mode).tobytes()):
+        q = m.start()
+        if cb[q] == 0 or mb[q] == 0:
+            continue                  # water, or land the filter would make water: as drawn
+        z = zone_at(q)
+        t = next((y for y in zadj[z] if col[y] == mb[q]), 0)
+        if t:
+            target[q] = t
+            changed.append(q)
+    _fill_from_side(lab, w, h, changed, zone_at, _Target(target))
+    return Image.frombytes("I", (w, h), lab.tobytes())
+
+
+class _Target(dict):
+    """target zone per changed pixel; other pixels: none."""
+    def __missing__(self, key):
+        return None
+
+
 def geography(az, s, d, scale, progress=None):
     """The coarse grid from the export: like geography.generate's dict, plus zone (Azgaar province per land
     cell), cell (Azgaar cell per coarse cell, -1 outside) and burg (coarse cell per burg)."""
@@ -233,18 +424,22 @@ def geography(az, s, d, scale, progress=None):
     for i, poly in enumerate(az.poly):
         if len(poly) >= 3:
             dr.polygon([tc(p) for p in poly], fill=i + 1)
-    # Bend the cells' straight edges (coasts and borders): a warp of about half a cell.
     cell_px = math.sqrt(az.W * az.H / max(1, az.n)) * ks
+    img = _round_cells(az, img, tc, w, h, cell_px)
+    img = _smooth_coasts(az, img, w, h, cell_px, rng, tc)
+    img = _smooth_zones(az, img, w, h, cell_px)
+    # Bend the cells' straight edges (coasts and borders): a warp of about half a cell.
     tile = max(2, int(cell_px / 2))
     while tile > 2 and (w % tile or h % tile):
         tile -= 1
-    # Two bends, the second finer: one alone leaves long straight runs between its kinks.
+    # Three bends, each finer: a broad one (over a cell and more) so long smoothed borders and coasts
+    # wander, then two that roughen them (one alone leaves long straight runs between its kinks).
     bend = min(1.0, 0.4 + float(s["border_roughness"]))
-    for t in (tile, max(2, tile // 3)):
+    for t, f in ((max(2, int(cell_px * 1.2)), 0.3), (tile, 0.45), (max(2, tile // 3), 0.45)):
         while t > 2 and (w % t or h % t):
             t -= 1
         if w % t == 0 and h % t == 0:
-            warp = Warp(rng, w, h, t, t * 0.45 * bend)
+            warp = Warp(rng, w, h, t, t * f * bend)
             img = img.transform((w, h), Image.Transform.MESH, warp.mesh(1), resample=Image.Resampling.NEAREST)
     cell = array("i")
     cell.frombytes(img.tobytes())
@@ -394,8 +589,9 @@ def urban_provinces(geo, prov):
     return {bp[bi] for bi, b in enumerate(az.burgs) if bp[bi] and (b.get("capital") or b.get("group") in ("city", "capital"))}
 
 
-def politics(az, s, d, prov, pairs, cent, geo, progress=None):
-    """Countries from Azgaar's states, states from its provinces (split by provinces_per_state)."""
+def politics(az, s, d, prov, pairs, cent, geo, progress=None, extra_states=None):
+    """Countries from Azgaar's states, states from its provinces (each connected piece split by
+    provinces_per_state; islands and exclaves are states of their own)."""
     from . import politics as pl
     rng = config.sub_rng(s, "politics")
     G = pl.Geo(cent, d["w"])
@@ -416,20 +612,16 @@ def politics(az, s, d, prov, pairs, cent, geo, progress=None):
         provs = by_zone[z]
         znear = {p: [q for q in lnear[p] if pz[q] == z] for p in provs}
         comps = sorted(pl.graph_components(provs, znear), key=len, reverse=True)
-        main = [c for c in comps if len(c) >= max(1.0, pps / 3.0)] or comps[:1]
+        # Each connected piece of the province is split on its own: an island or an exclave is never
+        # part of a state on another piece of land.
         groups = []
-        for c in main:
-            groups.extend(pl.partition(rng, c, znear, ppos, G, pps))
-        mids = [(sum(cent[p][0] for p in g) / len(g), sum(cent[p][1] for p in g) / len(g)) for g in groups]
         for c in comps:
-            if c in main:
-                continue
-            m = (sum(cent[p][0] for p in c) / len(c), sum(cent[p][1] for p in c) / len(c))
-            j = min(range(len(groups)), key=lambda j: G.dist_xy(m, mids[j]))
-            groups[j].extend(c)
+            groups.extend(pl.partition(rng, c, znear, ppos, G, pps))
         for g in groups:
             states.append(g)
             state_zone.append(z)
+    states, origin = edits.carve(states, extra_states)
+    state_zone = [None] + [state_zone[o] for o in origin[1:]]
     if progress:
         progress("azgaar: %d states from %d provinces" % (len(states) - 1, len(by_zone)))
     # Countries: Azgaar's states, in their order.
