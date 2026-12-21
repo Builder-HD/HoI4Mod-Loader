@@ -21,7 +21,7 @@ from .provinces import Warp
 
 MARGIN_X = 0.04        # ocean added left and right (the map wraps east-west), share of Azgaar's width
 # Ocean at the top and bottom: more at the top, where the main menu's title band covers the map.
-MARGIN_TOP, MARGIN_BOTTOM = 0.08, 0.04
+MARGIN_TOP, MARGIN_BOTTOM = 0.02, 0.02   # ocean above and below (the logo frame sits above the top edge)
 SEA_LEVEL = 20         # Azgaar's heights: 0..100, land from 20; metres = (h - 18) ** heightExponent
 HILLS_M, MOUNTAIN_M = 400.0, 1100.0
 # Metres to the generator's elev (heightmap = 96 + 130 elev), so the terrains' mean heights come out near

@@ -209,9 +209,11 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
     write_text(os.path.join(omap, "adjacencies.csv"), "\n".join(adj_lines) + "\n")
     write_text(os.path.join(omap, "adjacency_rules.txt"), "# No adjacency rules on this map (written by the map generator).\n")
     vmap = os.path.join(game, "map")
-    for fname in ("default.map", "seasons.txt", "ambient_object.txt", "cities.txt", "colors.txt", "positions.txt"):
+    for fname in ("default.map", "seasons.txt", "cities.txt", "colors.txt", "positions.txt"):
         with open(os.path.join(vmap, fname), "rb") as f:
             write_bytes(os.path.join(omap, fname), f.read())
+    write_text(os.path.join(omap, "ambient_object.txt"), ambient_objects(read_text(os.path.join(vmap, "ambient_object.txt")),
+                                                                         d["w"], d["h"]))
     write_text(os.path.join(omap, "supplyareas", "1-SupplyArea.txt"),
                "supply_area={\n\tid=1\n\tname=\"SUPPLYAREA_1\"\n\tvalue=10\n\tstates={\n\t\t1\n\t}\n}\n")
     write_regions(omap, game, pol, inner, pcls, near, d)
@@ -315,6 +317,27 @@ def weather_templates(game):
         lat = -60.0 + 142.0 * z[rid] / 2048.0   # vanilla's map: 60 S to 82 N
         out.append((lat, "naval_terrain" in text, "\tweather=" + text[j:k + 1]))
     return out
+
+
+def ambient_objects(text, w, h):
+    """Vanilla's ambient_object.txt for a map of w x h: the frame with the game's logo sits above the
+    map's top edge (vanilla's at z 2190 and 2130, 142 and 82 above its 2048 rows, logo at x 3000 of
+    5632), so on a taller map it would cover the northern land. Those are moved by the size; the
+    ambient water objects stand at vanilla's seas, which are land here, so they are left out."""
+    out, i = [], 0
+    blocks = re.findall(r"type=\{.*?\n\}", text, re.S)
+    for blk in blocks:
+        kind = re.search(r'type="([^"]+)"', blk).group(1)
+        if not kind.startswith("frame_border"):
+            continue
+        def move(m):
+            x, y, z = (float(v) for v in m.group(1).split())
+            if z > 1024:                       # the top frame and logo: same distance above the top edge
+                z += h - 2048
+            x = x * w / 5632.0
+            return "position={\n\t\t\t%g %g %g \n\t\t}" % (x, y, z)
+        out.append(re.sub(r"position=\{\s*([-\d.\s]+?)\s*\}", move, blk))
+    return "\n".join(out) + "\n"
 
 
 def write_regions(omap, game, pol, inner, pcls, near, d):
