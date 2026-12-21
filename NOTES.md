@@ -12841,4 +12841,5 @@ top speed, no map errors in error.log); coasts, lake seas and borders look natur
 the urban shape was cut by its square window (radius 1.9 r, while lobes and noise reach about 3.4 r);
 the window is now 2.7 r with noise 0.6 instead of 1.1, so the shapes are whole. In game a box of
 city sprawl stays round each province with terrain urban in definition.csv (about one province's
-size, reaching past the urban land of terrain.bmp): drawn by the game itself; not yet looked into.
+size, reaching past the urban land of terrain.bmp): drawn by the game itself; the owner finds the
+cities good as they are, so it stays.
