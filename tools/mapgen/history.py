@@ -62,6 +62,11 @@ def write(out, game, s, prov, pol, pos, names, tags, write_text, write_bytes, rn
     capitals = pol["capitals"]
     date = s["start_date"]
     year = date.split(".")[0]
+    if date != "1936.1.1.12":
+        # The game starts no earlier than its START_DATE (and a bookmark before it does not start): move it.
+        write_text(os.path.join(out, "common", "defines", "mapgen_defines.lua"),
+                   "-- Written by the map generator: the start date of this world.\n"
+                   "NDefines.NGame.START_DATE = \"%s\"\n" % date)
     # Optional, from an imported map: victory points [(province, value, name, ...)], ports [(province, level)],
     # state data (manpower, category, buildings) per state; per country long names, file names, flag colours.
     given_vps = names.get("vps")
@@ -314,4 +319,5 @@ def make_names(rng, s, pol, namer):
     for c in range(pol["continents"]):
         out["continents"].append(namer.word(rng.randrange(len(CULTURES)), 2))
     out["world"] = namer.word(rng.randrange(len(CULTURES)), 2)
+    out["culture"] = culture
     return out

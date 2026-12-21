@@ -853,6 +853,44 @@ def _flag_colours(coa, fallback):
     return cols[:3]
 
 
+def sea_namers(az, pol, nm, namer, rng):
+    """For seanames.name_seas: a new name of the culture of the state's people, and the water's own name
+    (Azgaar's name of a lake or sea that is not an ocean)."""
+    used = set(nm["states"][1:]) | set(nm["cities"][1:])
+    pools = {}
+
+    def word_near(k):
+        culture = 0
+        if k:
+            culture = az.states.get(az.zone_state(pol["state_zone"][k]), {}).get("culture", 0)
+        pool = pools.get(culture)
+        if pool is None:
+            pool = [x for x in az.name_list(culture) if x not in used and len(x) <= 16]
+            rng.shuffle(pool)
+            pools[culture] = pool
+        while pool:
+            x = pool.pop()
+            if x not in used:
+                used.add(x)
+                return x
+        return namer.word(hash_culture(culture))
+
+    def body_name(provs):
+        votes = {}
+        for p in provs:
+            f = pol.get("_prov_feature", {}).get(p)
+            if f:
+                votes[f] = votes.get(f, 0) + 1
+        if not votes:
+            return None
+        f = az.features.get(max(votes, key=votes.get), {})
+        if f.get("type") == "ocean" or not f.get("name"):
+            return None
+        return f["name"]
+
+    return word_near, body_name
+
+
 def _sea_name(az, pol, reg):
     """The Azgaar water most of the region's provinces lie in, by name and kind ('North Ocean')."""
     votes = {}

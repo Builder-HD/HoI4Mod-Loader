@@ -7,7 +7,7 @@ import sys
 import time
 
 from . import (adjacencies, azgaar, config, edits, geography, graph, history, names, politics, positions, provinces,
-               resources, textures, validate)
+               resources, scenario, seanames, textures, validate)
 from .geography import LAKE, LAND, SEA, TERRAINS
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -232,10 +232,22 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
         nm.update(vps=det["vps"], ports=det["ports"], state_data=det["state_data"])
     else:
         nm = history.make_names(config.sub_rng(s, "names2"), s, pol, namer)
+    sea_rng = config.sub_rng(s, "seanames")
+    if az:
+        word_near, body_name = azgaar.sea_namers(az, pol, nm, namer, sea_rng)
+    else:
+        cu = nm["culture"]
+        word_near = lambda k: namer.word(cu[pol["country_of"][k]] if k in pol["country_of"] else 0)
+        body_name = None
+    for r, sea_nm in seanames.name_seas(pol, pcls, pairs, nm["states"], word_near, sea_rng, body_name).items():
+        nm["regions"][r] = sea_nm
     nm["resources"] = resources.assign(config.sub_rng(s, "resources"), pol, prov["terrain"], det["anchors"] if det else None,
                                          float(s["resources"]))
     tags = names.make_tags(nm["countries"], vanilla_tags(game))
     history.write(out, game, s, prov, pol, pos, nm, tags, write_text, write_bytes, config.sub_rng(s, "history"))
+    done = scenario.write(out, s.get("scenario"), nm, tags, write_text)
+    if done:
+        step("scenario: " + done)
     step("history and countries")
 
     write_tutorial(out, game, pol, coastal)
