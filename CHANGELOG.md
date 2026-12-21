@@ -24,7 +24,9 @@ A–F; NOTES.md has the findings and test results behind each.
   the northern land on maps taller than vanilla's. Imported coasts and borders are smoothed (Azgaar's
   cells made them staircases); islands and exclaves are states of their own; big lakes can become seas
   (`lake_seas`); hand edits by map position (`edits`: new states, straits left out) survive a new
-  generation.
+  generation. Sea regions are named by their shape and coast (gulfs, straits, seas off a coast, deeps in
+  the open ocean). Politics by name (`scenario`: factions, opinions, national spirits, state modifiers,
+  cores and claims) are written into the history; a start date before 1936 moves the game's own.
 - **`province_limit` (engine tier, work in progress)** (NOTES.md V6, V8, V9). The border builder and
   renderer keep area labels, chain slots, border record numbers and the records' province ids in 32
   bits (94 changes, up to 2,097,151 border records), on every map: a map can pass 65,535 border records

@@ -12843,3 +12843,31 @@ the window is now 2.7 r with noise 0.6 instead of 1.1, so the shapes are whole. 
 city sprawl stays round each province with terrain urban in definition.csv (about one province's
 size, reaching past the urban land of terrain.bmp): drawn by the game itself; the owner finds the
 cities good as they are, so it stays.
+
+## W11: sea names, politics by name (scenario), an earlier start date (2026-12-21)
+
+The owner: name the oceans nicely; two factions (Treaty of the West Duchies: Dotenland, Ulrichland; The
+Federation of Free Duchies: Heria, Boziya, Koskymaa, Adnania); a state modifier "Suppressed Amilian
+Minority" on four states of Heria, uncored from Heria and claimed by Terra Tilosa; opinion -60 from
+Terra Tilosa to the Federation ("Humiliation of 1908") and -45 between Bandaganda and Hesiodia (the
+owner left the crown's name to me: the Kastron Crown, after Kastron in Hesiodia); a national spirit
+"Split Monarchy" for both; start in 1915; remove "the Panama canal".
+
+- Sea names: every sea region was "North Ocean N" or "Outer Ocean N" (Azgaar's ocean name, else a
+  fallback) up to 67. seanames.py names a region by its shape and coast: closed in by land (land contact
+  over half its outer edge) a gulf or bay, between two landmasses (the second at least a fifth of the
+  first's contact) a strait or sound, off an open coast a sea or banks, after the coast's largest state;
+  without coast a deep, basin or expanse after a new place name of the nearest coast's culture; inland
+  seas after their own water's name. Random maps use the same with their made-up words.
+- Start date: setting `start_date` set only the bookmark; a bookmark before the game's START_DATE
+  (1936.1.1.12) does not start, so a date other than vanilla's writes `common/defines/mapgen_defines.lua`.
+  Technologies, OOB names and the last election follow the year already.
+- Factions: 1.20 makes them from templates (`create_faction_from_template`), so the scenario writes a
+  template per faction (manifest strength in unity, hidden from the faction menu) and the leader's
+  history creates it. Opinions with `add_opinion_modifier` in the country history (as vanilla's Austria).
+  The state modifier as a dynamic modifier in the state history (as vanilla's Ethiopia).
+- The canal: no canal, adjacency rule or canal building is in the generated files, and no narrow water
+  channel through an isthmus stood out on the map; asked the owner where it is.
+- A run crashed twice with random errors (an `int` compared with a `cell`, an `int` subscripted) in
+  untouched code: stale `__pycache__` after files were rewritten within the same second. Clearing it fixed it.
+- Isabelaña: validator 0 errors, 0 warnings; the scenario lines in the history checked by hand.

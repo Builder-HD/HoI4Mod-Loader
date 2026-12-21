@@ -2985,6 +2985,7 @@ game-derived data: share the settings file, not the mod.
 | `rivers` | 0.5 | 0.0 to 1.0 | River density; 0: no rivers. |
 | `straits` | 1.0 | 0.0 to 3.0 | Straits join landmasses up to this many x 2.5 land province widths apart; 0: none. |
 | `edits` | none | | Hand edits by map position, kept when the map is generated again (province ids change): new states from an area, straits left out. Not on the page; see below. |
+| `scenario` | none | | Hand-written politics by name (factions, opinions, national spirits, state modifiers, cores, claims), written again with every generation. Not on the page; see below. |
 | `impassable` | 0.0 | 0.0 to 1.0 | Share of borders between mountain provinces made impassable (never cutting land apart). |
 | `polar_ocean` | true | true / false | Water along the top and bottom edges. |
 | `seam_ocean` | true | true / false | Water at the east-west edge, where the map wraps. |
@@ -2995,7 +2996,7 @@ game-derived data: share the settings file, not the mod.
 | `states_per_region` | 5 | 1 to 40 | Land strategic regions. Vanilla: about 4.4. |
 | `sea_provinces_per_region` | 50 | 2 to 400 | Vanilla: about 50. |
 | `resources` | 0.35 | 0.0 to 2.0 | Strategic resources as a share of vanilla's amount per land province; fewer states get them too. 1: vanilla. |
-| `start_date` | 1936.1.1.12 |  | The bookmark's date, as in history files (1936.1.1.12). |
+| `start_date` | 1936.1.1.12 | 1800 to 1948 | The bookmark's date, as in history files (1936.1.1.12). Another date also moves the game's own `START_DATE` (`common/defines/mapgen_defines.lua`): the game starts no earlier than that. Technologies stay those of 1936. |
 | `mod_name` | "" |  | Shown in the launcher. Must differ from every other mod's name (HoI4 loads none if two match). |
 | `out` | "" |  | Where to write the mod; its .mod file goes next to it. Empty: <mod folder>/<name>. |
 | `game` | the Steam folder |  | Hearts of Iron IV's folder (read only). |
@@ -3077,6 +3078,39 @@ setting `edits` (in the mod's `mapgen_settings.json`; the page keeps it when a m
   points its area would hold. The provinces leave their states (an emptied state goes); the new state
   belongs to the country most of them did.
 - `no_straits`: no strait between a province within `radius` px of `a` and one within `radius` px of `b`.
+
+### Politics by name: the scenario
+
+The setting `scenario` (also kept by the page) adds politics to the generated history. Countries are
+named by their name, full name or tag; states by their name or the name of a victory point in them, so
+the scenario still applies after a new generation. A name that matches nothing stops the generation
+with the closest names.
+
+```json
+"scenario": {
+  "factions": [{"name": "Treaty of the West Duchies", "members": ["Duchy of Dotenland", "Duchy of Ulrichland"]}],
+  "opinions": [{"name": "Humiliation of 1908", "value": -60, "from": ["Terra Tilosa"], "to": ["Heria"]},
+               {"name": "Competing for the Kastron Crown", "value": -45, "from": ["Bandaganda"],
+                "to": ["Hesiodia"], "mutual": true}],
+  "spirits": [{"name": "Split Monarchy", "desc": "...", "picture": "generic_disjointed_gov",
+               "countries": ["Bandaganda", "Hesiodia"],
+               "modifiers": {"stability_factor": -0.1, "political_power_factor": -0.35}}],
+  "state_modifiers": [{"name": "Suppressed Amilian Minority", "icon": "GFX_modifiers_generic_resistance",
+                       "states": ["Saltus Vulpium"], "modifiers": {"resistance_target": 0.15}}],
+  "cores": [{"states": ["Saltus Vulpium"], "remove": ["Grand Duchy of Heria"], "add": []}],
+  "claims": [{"states": ["Saltus Vulpium"], "countries": ["Terra Tilosa"]}]
+}
+```
+
+| Part | Written as |
+|---|---|
+| `factions` | a faction template of its own (`common/factions/templates/mapgen_scenario.txt`); the first member creates it, the others join (`add_to_faction`) |
+| `opinions` | an opinion modifier (`common/opinion_modifiers`); `from` countries get it towards `to` countries, both ways with `mutual` |
+| `spirits` | a national spirit (`common/ideas`, `picture` without `GFX_idea_`), given in the countries' history |
+| `state_modifiers` | a dynamic modifier (`common/dynamic_modifiers`) added in the states' history |
+| `cores`, `claims` | cores removed or added, claims added, in the states' history |
+
+Names get the key `mapgen_` plus the name in lower case (localisation in `mapgen_scenario_l_english.yml`).
 
 ### Importing a map from Azgaar's Fantasy Map Generator
 
