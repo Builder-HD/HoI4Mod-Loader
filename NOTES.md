@@ -12835,3 +12835,10 @@ state of 5622, 5699 and 5623; the big lakes their own seas; smaller states and p
 - Smaller: 20,000 provinces at a fixed 5632 x 2304 (at the derived size it grew to 6144 x 3072, past
   the 50 MiB buffer) and provinces_per_state 7: 18,305 provinces (land about 278 px, was 371), 1,829
   states (was 1,073). Validator 0 errors, 0 warnings; 62 s.
+
+Follow-up, in game (2026-12-21): the 18,305-province map loads and runs (about four months in 45 s at
+top speed, no map errors in error.log); coasts, lake seas and borders look natural. Cities were boxes:
+the urban shape was cut by its square window (radius 1.9 r, while lobes and noise reach about 3.4 r);
+the window is now 2.7 r with noise 0.6 instead of 1.1, so the shapes are whole. In game a box of
+city sprawl stays round each province with terrain urban in definition.csv (about one province's
+size, reaching past the urban land of terrain.bmp): drawn by the game itself; not yet looked into.

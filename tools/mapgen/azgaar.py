@@ -534,7 +534,7 @@ def geography(az, s, d, scale, progress=None):
         x0, y0 = i % w, i // w
         p1, p2, p3 = rng.uniform(0, 6.3), rng.uniform(0, 6.3), rng.uniform(0, 6.3)
         k1 = rng.choice((2, 3, 3, 4))
-        ri = int(r * 1.9) + 1
+        ri = int(r * 2.7) + 2       # the shape's reach: lobes up to 1.63 x (1 + the noise's 0.6) x r
         for yy in range(max(0, y0 - ri), min(h, y0 + ri + 1)):
             for xx in range(max(0, x0 - ri), min(w, x0 + ri + 1)):
                 j = yy * w + xx
@@ -543,7 +543,7 @@ def geography(az, s, d, scale, progress=None):
                 dx, dy = xx - x0, yy - y0
                 a = math.atan2(dy, dx)
                 lobe = 1.0 + 0.35 * math.sin(k1 * a + p1) + 0.18 * math.sin((k1 + 2) * a + p2) + 0.1 * math.sin(a + p3)
-                score = math.sqrt(dx * dx + dy * dy) / (r * lobe) - 1.1 * (ufield[j] - 0.5) * 2.0
+                score = math.sqrt(dx * dx + dy * dy) / (r * lobe) - 0.6 * (ufield[j] - 0.5) * 2.0
                 if score < 1.0 or (dx == 0 and dy == 0):
                     terr[j] = urban
     if progress:
