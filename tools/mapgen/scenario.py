@@ -90,6 +90,7 @@ def write(out, sc, names, tags, write_text):
     loc = []
     country_add = {}        # tag -> [lines for its history]
     state_hist = {}         # state -> [lines for its history block]
+    startup = []            # effects at the game's start
     core_drop = {}          # state -> {tags}
     templates, opinions, ideas, dyn = [], [], [], []
     count = dict.fromkeys(KINDS, 0)
@@ -146,7 +147,11 @@ def write(out, sc, names, tags, write_text):
     for c in sc.get("cores", []):
         sts = R.states(c["states"])
         for st in sts:
-            core_drop.setdefault(st, set()).update(R.countries(c.get("remove", [])))
+            gone = R.countries(c.get("remove", []))
+            core_drop.setdefault(st, set()).update(gone)
+            # The game gives the owner a core on a state nobody has one on (as vanilla's Raj): remove it at
+            # the start as well.
+            startup.extend("%d = { remove_core_of = %s }" % (st, t) for t in gone)
             state_hist.setdefault(st, []).extend("add_core_of = %s" % t for t in R.countries(c.get("add", [])))
         count["cores"] += 1
 
@@ -166,6 +171,10 @@ def write(out, sc, names, tags, write_text):
                    "ideas = {\n\tcountry = {\n%s\t}\n}\n" % "".join(ideas))
     if dyn:
         write_text(os.path.join(out, "common", "dynamic_modifiers", "mapgen_scenario.txt"), "".join(dyn))
+    if startup:
+        write_text(os.path.join(out, "common", "on_actions", "mapgen_scenario_on_actions.txt"),
+                   "on_actions = {\n\ton_startup = {\n\t\teffect = {\n%s\t\t}\n\t}\n}\n"
+                   % "".join("\t\t\t%s\n" % l for l in startup))
     if loc:
         write_text(os.path.join(out, "localisation", "english", "mapgen_scenario_l_english.yml"),
                    "l_english:\n" + "".join(' %s:0 "%s"\n' % (k, v.replace('"', "'")) for k, v in loc), bom=True)

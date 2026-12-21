@@ -251,6 +251,7 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
     step("history and countries")
 
     write_tutorial(out, game, pol, coastal)
+    write_vp_names(out, game)
 
     rp = ("history/states", "map/strategicregions", "common/bookmarks", "map/supplyareas")
     desc = 'version="1"\nname="%s"\nsupported_version="1.20.*"\n%s' % (name, "".join('replace_path="%s"\n' % p for p in rp))
@@ -265,6 +266,18 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
     summary["seconds"] = round(time.time() - t0, 1)
     step("done: %s" % out)
     return summary
+
+
+def write_vp_names(out, game):
+    """The game names a province after vanilla's VICTORY_POINTS_<id> when the map gives it no name of its
+    own, so provinces of a new map showed vanilla's cities ("Chengdu"). A file of the same name replaces
+    vanilla's whole victory_points_l_english.yml: its other keys are kept, its province names left out."""
+    path = os.path.join(game, "localisation", "english", "victory_points_l_english.yml")
+    if not os.path.isfile(path):
+        return
+    keep = [l for l in read_text(path).splitlines()[1:] if "VICTORY_POINTS_" not in l]
+    write_text(os.path.join(out, "localisation", "english", "victory_points_l_english.yml"),
+               "l_english:\n" + "\n".join(keep) + "\n", bom=True)
 
 
 def big_lakes_to_sea(geo, min_cells):
