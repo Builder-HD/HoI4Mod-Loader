@@ -29,6 +29,8 @@ DEFAULTS = {
     "continent_size_variation": 0.5,
     "islands": 0.3,              # 0..1
     "lakes": 0.2,                # 0..1
+    "lake_seas": 3.0,            # lakes of at least this many sea provinces' area become seas; 0: none
+    "edits": {},                 # hand edits by map position (edits.py): {"states": [...], "no_straits": [...]}
     "polar_ocean": True,         # keep the top and bottom rows water
     "seam_ocean": True,          # keep water at the east-west seam (the map wraps there)
     # Climate and terrain (shares of land provinces; normalised)
@@ -72,6 +74,7 @@ PARAMS = [
     ("Land", "continent_size_variation", "Continent size variation", "float", 0.0, 1.5, 0.05, "0: continents of similar size."),
     ("Land", "islands", "Islands", "float", 0.0, 1.0, 0.05, "How broken up coasts are, and how many islands."),
     ("Land", "lakes", "Lakes", "float", 0.0, 1.0, 0.05, "At 1 about one lake per 40 land provinces (plus small enclosed seas)."),
+    ("Land", "lake_seas", "Big lakes as seas", "float", 0.0, 1000.0, 0.5, "Lakes of at least this many sea provinces' area become seas (ships, ports, sea regions of their own); 0: all stay lakes."),
     ("Land", "rivers", "Rivers", "float", 0.0, 1.0, 0.05, "River density; 0: no rivers."),
     ("Land", "straits", "Straits", "float", 0.0, 3.0, 0.1, "Straits join landmasses up to this many x 2.5 land province widths apart; 0: none."),
     ("Land", "impassable", "Impassable mountains", "float", 0.0, 1.0, 0.05, "Share of borders between mountain provinces made impassable (never cutting land apart)."),

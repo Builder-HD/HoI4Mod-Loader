@@ -3,7 +3,7 @@ import heapq
 import math
 from collections import deque
 
-from . import config
+from . import config, edits
 from .geography import LAKE, LAND, SEA
 
 
@@ -189,8 +189,9 @@ def graphs(prov, pairs):
     return land, sea, lakes, lnear, snear
 
 
-def build(s, d, prov, pairs, cent, progress=None):
-    """States, countries, continents, regions. Returns a dict (all ids from 1)."""
+def build(s, d, prov, pairs, cent, progress=None, extra_states=None):
+    """States, countries, continents, regions. Returns a dict (all ids from 1). extra_states: groups of
+    provinces that are made states of their own (hand edits, edits.state_groups)."""
     rng = config.sub_rng(s, "politics")
     geo = Geo(cent, d["w"])
     ppos = lambda p: cent[p]
@@ -202,11 +203,11 @@ def build(s, d, prov, pairs, cent, progress=None):
     states = []
     for comp in lcomps:
         states.extend(partition(rng, comp, lnear, ppos, geo, float(s["provinces_per_state"])))
+    states, _ = edits.carve([None] + states, extra_states)
     state_of = {}
-    for k, g in enumerate(states):
-        for p in g:
-            state_of[p] = k + 1
-    states = [None] + states
+    for k in range(1, len(states)):
+        for p in states[k]:
+            state_of[p] = k
     ns = len(states) - 1
     if progress:
         progress("politics: %d states" % ns)

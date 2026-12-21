@@ -6,8 +6,8 @@ import shutil
 import sys
 import time
 
-from . import (adjacencies, azgaar, config, geography, graph, history, names, politics, positions, provinces, resources,
-               textures, validate)
+from . import (adjacencies, azgaar, config, edits, geography, graph, history, names, politics, positions, provinces,
+               resources, textures, validate)
 from .geography import LAKE, LAND, SEA, TERRAINS
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -100,7 +100,8 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
 
     az = config.source(s)
     geo = azgaar.geography(az, s, d, scale, step) if az else geography.generate(s, d, scale, step)
-    step("geography done")
+    seas = big_lakes_to_sea(geo, float(s["lake_seas"]) * d["sea_px"] / scale ** 2)
+    step("geography done%s" % (", %d big lakes made seas" % seas if seas else ""))
     prov = provinces.build(s, d, geo, step)
     n = prov["n"]
     step("provinces: %d (land %d, sea %d, lakes %d)" % (n, sum(1 for c in prov["pcls"][1:] if c == LAND),
@@ -148,13 +149,16 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
         elif pcls[p] == SEA:
             coastal[p] = any(pcls[q] == LAND for q in near[p])
     cent = politics.centroids(lab, cw, ch, n, scale)
+    extra = edits.state_groups(s, d, img, ids, counts, pcls)
+    if extra:
+        step("edits: %d states by hand (%d provinces)" % (len(extra), sum(len(g) for g in extra)))
     det = None
     if az:
-        pol = azgaar.politics(az, s, d, prov, pairs, cent, geo, step)
+        pol = azgaar.politics(az, s, d, prov, pairs, cent, geo, step, extra)
         pol["_prov_feature"] = azgaar.province_features(az, prov, geo)
         det = azgaar.details(az, s, prov, pol, geo, coastal, history.TERRAIN_MANPOWER)
     else:
-        pol = politics.build(s, d, prov, pairs, cent, step)
+        pol = politics.build(s, d, prov, pairs, cent, step, extra)
     deepest = politics.deepest_cells(lab, cw, ch, n)
 
     summary = {"width": d["w"], "height": d["h"], "provinces": n,
@@ -205,6 +209,9 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
                "continents = {\n%s}\n" % "".join("\t%s\n" % config.continent_key(c) for c in
                                                    range(1, max(pol["continents"], len(config.VANILLA_CONTINENTS)) + 1)))
     adj_lines, adj_count = adjacencies.build(s, d, prov, pol, pairs, lab, geo["elev"])
+    adj_lines, dropped = edits.drop_straits(s, d, adj_lines, cent)
+    if dropped:
+        step("edits: %d straits left out" % dropped)
     summary.update(adj_count)
     write_text(os.path.join(omap, "adjacencies.csv"), "\n".join(adj_lines) + "\n")
     write_text(os.path.join(omap, "adjacency_rules.txt"), "# No adjacency rules on this map (written by the map generator).\n")
@@ -246,6 +253,36 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
     summary["seconds"] = round(time.time() - t0, 1)
     step("done: %s" % out)
     return summary
+
+
+def big_lakes_to_sea(geo, min_cells):
+    """Lakes of at least min_cells coarse cells become sea: navigable, with ports and sea regions of
+    their own (regions are made per body of water). Returns how many."""
+    if min_cells <= 0:
+        return 0
+    cls, cw = geo["cls"], geo["cw"]
+    n = len(cls)
+    seen = bytearray(n)
+    made = 0
+    for i in range(n):
+        if cls[i] != LAKE or seen[i]:
+            continue
+        comp = [i]
+        seen[i] = 1
+        k = 0
+        while k < len(comp):
+            q = comp[k]
+            k += 1
+            x = q % cw
+            for r in (q - 1 if x > 0 else q - 1 + cw, q + 1 if x < cw - 1 else q + 1 - cw, q - cw, q + cw):
+                if 0 <= r < n and not seen[r] and cls[r] == LAKE:
+                    seen[r] = 1
+                    comp.append(r)
+        if len(comp) >= min_cells:
+            for q in comp:
+                cls[q] = SEA
+            made += 1
+    return made
 
 
 def political_image(cw, ch, lab, pcls, pol, colours, width=1600):
