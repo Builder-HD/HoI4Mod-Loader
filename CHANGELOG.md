@@ -20,7 +20,8 @@ A–F; NOTES.md has the findings and test results behind each.
   Azgaar's province borders; anarchy and theocracy become ideologies of their own. Every map gets
   resources (setting `resources`, by default 0.35 of vanilla's amounts). Maps look less like a grid:
   curved province borders, meandering rivers, relief and shading like vanilla's, ragged forest edges,
-  trees on open land, cities of varied size and shape.
+  trees on open land, cities of varied size and shape. The logo frame at the top no longer covers
+  the northern land on maps taller than vanilla's.
 - **`province_limit` (engine tier, work in progress)** (NOTES.md V6, V8, V9). The border builder and
   renderer keep area labels, chain slots, border record numbers and the records' province ids in 32
   bits (94 changes, up to 2,097,151 border records), on every map: a map can pass 65,535 border records

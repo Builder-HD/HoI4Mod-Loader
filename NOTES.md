@@ -12783,10 +12783,15 @@ countries under the main menu's title band, province borders too sharp.
   population; capitals, cities and the largest fifth of the towns (all towns gave hundreds of spots).
 - Resources: setting `resources`, default 0.35 (amounts and the number of states both times it).
   Isabelaña: 177 of 966 states have any.
-- Title band: the import's ocean margin is 8% of the height at the top, 4% at the bottom (was 2% each).
-  With it the derived size needed up to 1.3 times the 50 MiB buffer, past the fit's 1.1 limit: it came
-  out 5120 x 2816 (57.7 MB, needs `large_map`). The fit now takes up to 1.3 times (provinces up to about
-  25% smaller): 5632 x 2304, 13,398 provinces, land provinces about 356 px.
+- Title band: first tried as more ocean at the top (8% of the height, 4% at the bottom). With it the
+  derived size needed up to 1.3 times the 50 MiB buffer, past the fit's 1.1 limit: it came out 5120 x
+  2816 (57.7 MB, needs `large_map`); the fit now takes up to 1.3 times (provinces up to about 25%
+  smaller). In game the band still covered the north: it is the `frame_border_entity` and
+  `frame_border_logo_entity` of `map/ambient_object.txt`, which the generator copied from vanilla, at
+  z 2190 and 2130 (142 and 82 above vanilla's 2048 rows). On the 2304-row map they stood 114 rows inside
+  it. The generator now writes them at the map's height plus vanilla's distance (x scaled by width / 5632,
+  ambient water objects dropped: they stand at vanilla's seas) and the margins are 2% again. In game the
+  frame is above the map with ocean below it. Isabelaña: 13,913 provinces, 134 rivers, 58 s.
 - The default random map (seed 1) then failed: "corner contacts left after 20 passes", 2 fixed in every
   pass. Two neighbouring 2 x 2 blocks undid each other's fix, each pass the same choice. `fix_corners`
   now counts how often a block was fixed and takes its next option when it comes back (the first choice

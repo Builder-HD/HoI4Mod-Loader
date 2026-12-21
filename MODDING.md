@@ -3049,6 +3049,9 @@ engine tier is off until the port (branch `port/1.20.2.1`) is merged, so maps th
   mountains), about vanilla's local variation, and the normal map follows it.
 - Trees: forests and jungles thick with gaps and mixed kinds, a few clumps on plains, hills and marshes.
 - Lakes, straits (`adjacencies.csv`, type `sea`) and impassable mountain borders.
+- The frame with the game's logo above the map's top edge: `ambient_object.txt` is vanilla's with the
+  frame moved to the map's height (vanilla places it for 2048 rows, so on a taller map it covered the
+  northern land), without vanilla's ambient water objects.
 - Pixel corners: two provinces that touch only at a pixel corner are joined along a side (HoI4 counts a
   corner as contact; a land province that touches the sea only at a corner crashes the game at the start).
 - Resources (steel, coal, chromium, tungsten, aluminium, oil, rubber): `resources` times vanilla's
@@ -3063,7 +3066,7 @@ Export > JSON, **Full**. The import keeps Azgaar's world and still cuts its own 
 
 | From Azgaar | In HoI4 |
 |---|---|
-| cell polygons, lakes | land, sea and lakes (the cell edges bent twice, a coarse and a fine bend; ocean added at the sides, since HoI4 joins the map's east and west edges, and at the top, 8% of the height, under the main menu's title band, and 4% at the bottom) |
+| cell polygons, lakes | land, sea and lakes (the cell edges bent twice, a coarse and a fine bend; ocean added at the sides, since HoI4 joins the map's east and west edges, and 2% of the height at the top and bottom) |
 | heights | the heightmap, smoothed; hills from 400 m, mountains from 1,100 m (edges varied); scaled so the mean heights per terrain are vanilla's |
 | biomes | terrain, with ragged edges (each spot takes the biome of a point moved by noise): wetland marsh, deserts desert, tropical forests jungle, other forests forest, grassland, savanna and tundra plains, glacier mountain |
 | rivers | carved into the heights, so the river drawer follows them |
@@ -3101,7 +3104,7 @@ Errors are what crashes the game or stops it loading; warnings are inconsistenci
 |---|---|---|---|---|
 | spike | 4,022 | 7168 x 1792 | 24 s | nothing |
 | default | 15,097 | 5632 x 2304 | 100 s | nothing (49.5 MiB buffer) |
-| Azgaar import (1878 x 921, 5,663 cells) | 13,398 | 5632 x 2304 | 100 s | nothing (49.5 MiB buffer) |
+| Azgaar import (1878 x 921, 5,663 cells) | 13,913 | 5632 x 2304 | 60 s | nothing (49.5 MiB buffer) |
 | 30k | 30,129 | 8448 x 3072 | 57 s | `large_map`, `province_limit` |
 | 90k | 89,981 | 14592 x 5376 | 199 s (validation 63 s of it) | `large_map`, `province_limit` |
 
