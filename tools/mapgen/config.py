@@ -43,6 +43,7 @@ DEFAULTS = {
     "provinces_per_state": 9,
     "states_per_region": 5,
     "sea_provinces_per_region": 50,
+    "resources": 0.35,           # strategic resources as a share of vanilla's per land province (1: vanilla)
     "start_date": "1936.1.1.12",
     # Output
     "mod_name": "",
@@ -82,6 +83,7 @@ PARAMS = [
     ("Politics", "provinces_per_state", "Provinces per state", "float", 1, 60, 0.5, "Vanilla: 9.4."),
     ("Politics", "states_per_region", "States per strategic region", "float", 1, 40, 0.5, "Land strategic regions. Vanilla: about 4.4."),
     ("Politics", "sea_provinces_per_region", "Sea provinces per sea region", "float", 2, 400, 1, "Vanilla: about 50."),
+    ("Politics", "resources", "Resources", "float", 0.0, 2.0, 0.05, "Strategic resources as a share of vanilla's amount per land province; fewer states get them too. 1: vanilla."),
     ("Politics", "start_date", "Start date", "date", None, None, None, "The bookmark's date, as in history files (1936.1.1.12)."),
     ("Output", "mod_name", "Mod name", "text", None, None, None, "Shown in the launcher. Must differ from every other mod's name (HoI4 loads none if two match)."),
     ("Output", "out", "Mod folder", "path", None, None, None, "Where to write the mod; its .mod file goes next to it. Empty: <mod folder>/<name>."),
@@ -203,7 +205,7 @@ def derive(s):
         w = round256(need / h)
         # Rounding to 256 can push a map that would fit the game's map buffer just past it (then it needs the
         # loader's large_map): take the largest size near the aspect that still fits.
-        if w * h * 4 >= MAP_SCRATCH_VANILLA and need * 4 <= MAP_SCRATCH_VANILLA * 1.1:
+        if w * h * 4 >= MAP_SCRATCH_VANILLA and need * 4 <= MAP_SCRATCH_VANILLA * 1.3:
             best = None
             for hh in range(max(512, h - 512), h + 257, 256):
                 ww = min(round256(need / hh), ((MAP_SCRATCH_VANILLA - 1) // (4 * hh)) // 256 * 256)

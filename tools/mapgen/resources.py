@@ -25,14 +25,15 @@ WEIGHT = {
 }
 
 
-def assign(rng, pol, terrain, anchors=None):
+def assign(rng, pol, terrain, anchors=None, factor=1.0):
     """Per state (index 1..) a dict resource -> amount. terrain: per province its terrain name.
-    anchors: {state: {resource: deposits}} that must get the resource."""
+    anchors: {state: {resource: deposits}} that must get the resource. factor: share of vanilla's amounts
+    (and of the states that have each)."""
     states = pol["states"]
     geo, scent = pol["geo"], pol["state_centre"]
     ns = len(states) - 1
     out = [None] + [{} for _ in range(ns)]
-    if ns == 0:
+    if ns == 0 or factor <= 0:
         return out
     anchors = anchors or {}
     nland = sum(len(states[k]) for k in range(1, ns + 1))
@@ -40,7 +41,7 @@ def assign(rng, pol, terrain, anchors=None):
         wt = WEIGHT[res]
         base = [0.0] + [sum(wt.get(terrain[p], 0.0) for p in states[k]) for k in range(1, ns + 1)]
         # Clusters: a few centres; a state's factor falls off with distance to the nearest.
-        nclus = max(2, int(round(ns * STATE_SHARE[res] / 4.0)))
+        nclus = max(2, int(round(ns * STATE_SHARE[res] * min(1.0, factor) / 4.0)))
         cand = [k for k in range(1, ns + 1) if base[k] > 0]
         if not cand and not any(res in a for a in anchors.values()):
             continue
@@ -52,13 +53,13 @@ def assign(rng, pol, terrain, anchors=None):
             score[k] = base[k] * (0.25 + math.exp(-(near / reach) ** 2)) * rng.uniform(0.5, 1.5)
             if res in anchors.get(k, {}):
                 score[k] = max(score[k], 1.0) * (2.0 + anchors[k][res])
-        want = max(1, int(round(ns * STATE_SHARE[res])))
+        want = max(1, int(round(ns * STATE_SHARE[res] * factor)))
         forced = [k for k in range(1, ns + 1) if res in anchors.get(k, {})]
         rest = sorted((k for k in range(1, ns + 1) if score[k] > 0 and k not in forced), key=lambda k: -score[k])
         pick = forced + rest[:max(0, want - len(forced))]
         if not pick:
             continue
-        total = PER_PROVINCE[res] * nland
+        total = PER_PROVINCE[res] * nland * factor
         ssum = sum(score[k] for k in pick) or 1.0
         for k in pick:
             amt = int(round(total * score[k] / ssum))

@@ -20,7 +20,8 @@ from .geography import LAKE, LAND, SEA, T_INDEX
 from .provinces import Warp
 
 MARGIN_X = 0.04        # ocean added left and right (the map wraps east-west), share of Azgaar's width
-MARGIN_Y = 0.02        # and top and bottom
+# Ocean at the top and bottom: more at the top, where the main menu's title band covers the map.
+MARGIN_TOP, MARGIN_BOTTOM = 0.08, 0.04
 SEA_LEVEL = 20         # Azgaar's heights: 0..100, land from 20; metres = (h - 18) ** heightExponent
 HILLS_M, MOUNTAIN_M = 400.0, 1100.0
 # Metres to the generator's elev (heightmap = 96 + 130 elev), so the terrains' mean heights come out near
@@ -178,15 +179,16 @@ class AzMap:
         return self.provinces[i].get("state", 0) if kind == "p" else i
 
     def aspect(self):
-        return self.W * (1 + 2 * MARGIN_X) / (self.H * (1 + 2 * MARGIN_Y))
+        return self.W * (1 + 2 * MARGIN_X) / (self.H * (1 + MARGIN_TOP + MARGIN_BOTTOM))
 
     def land_share(self):
-        return self.land_area / (self.W * self.H * (1 + 2 * MARGIN_X) * (1 + 2 * MARGIN_Y))
+        return self.land_area / (self.W * self.H * (1 + 2 * MARGIN_X) * (1 + MARGIN_TOP + MARGIN_BOTTOM))
 
     def frame(self, w, h):
         """(k, ox, oy): map pixel = (ox + x * k, oy + y * k) for Azgaar's (x, y)."""
-        k = min(w / (self.W * (1 + 2 * MARGIN_X)), h / (self.H * (1 + 2 * MARGIN_Y)))
-        return k, (w - self.W * k) / 2.0, (h - self.H * k) / 2.0
+        my = 1 + MARGIN_TOP + MARGIN_BOTTOM
+        k = min(w / (self.W * (1 + 2 * MARGIN_X)), h / (self.H * my))
+        return k, (w - self.W * k) / 2.0, (h - self.H * k * my) / 2.0 + self.H * k * MARGIN_TOP
 
     def name_list(self, culture):
         """Place names of a culture's name base (Azgaar's own lists), or []."""
@@ -236,9 +238,14 @@ def geography(az, s, d, scale, progress=None):
     tile = max(2, int(cell_px / 2))
     while tile > 2 and (w % tile or h % tile):
         tile -= 1
-    if w % tile == 0 and h % tile == 0:
-        warp = Warp(rng, w, h, tile, tile * 0.45 * min(1.0, 0.4 + float(s["border_roughness"])))
-        img = img.transform((w, h), Image.Transform.MESH, warp.mesh(1), resample=Image.Resampling.NEAREST)
+    # Two bends, the second finer: one alone leaves long straight runs between its kinks.
+    bend = min(1.0, 0.4 + float(s["border_roughness"]))
+    for t in (tile, max(2, tile // 3)):
+        while t > 2 and (w % t or h % t):
+            t -= 1
+        if w % t == 0 and h % t == 0:
+            warp = Warp(rng, w, h, t, t * 0.45 * bend)
+            img = img.transform((w, h), Image.Transform.MESH, warp.mesh(1), resample=Image.Resampling.NEAREST)
     cell = array("i")
     cell.frombytes(img.tobytes())
     for i in range(n):
@@ -278,6 +285,12 @@ def geography(az, s, d, scale, progress=None):
     terr = bytearray(n)
     hills_e, mount_e = HILLS_E, MOUNTAIN_E
     btr = [T_INDEX[BIOME_TERRAIN.get(name, "plains")] for name in az.biome_names] or [0]
+    # Biome edges: each cell takes the biome of a point moved by noise (up to most of an Azgaar cell), so
+    # forests and deserts end in ragged lines, not along the cells' straight edges.
+    bcells = max(4.0, w / (cell_px * 1.5))
+    bx = noise.to_array(noise.fbm(rng, w, h, bcells, octaves=5, persistence=0.6))
+    by = noise.to_array(noise.fbm(rng, w, h, bcells, octaves=5, persistence=0.6))
+    bamp = cell_px * 1.6
     for i in range(n):
         if cls[i] != LAND:
             elev[i] = -0.1
@@ -287,7 +300,12 @@ def geography(az, s, d, scale, progress=None):
         t = (T_INDEX["mountain"] if e >= mount_e * (1.0 - 0.5 * v) else
              T_INDEX["hills"] if e >= hills_e * (1.0 - 1.6 * v) else None)
         if t is None:
-            b = az.biome[cell[i]] if cell[i] >= 0 else 0
+            xx = min(w - 1, max(0, int(i % w + (bx[i] - 0.5) * 2.0 * bamp)))
+            yy = min(h - 1, max(0, int(i // w + (by[i] - 0.5) * 2.0 * bamp)))
+            c = cell[yy * w + xx]
+            if c < 0 or not az.land[c]:
+                c = cell[i]
+            b = az.biome[c] if c >= 0 else 0
             t = btr[b] if 0 <= b < len(btr) else 0
         terr[i] = t
         m = min(1.0, max(0.0, (e - hills_e) / (mount_e - hills_e + 1e-6)))
@@ -303,18 +321,35 @@ def geography(az, s, d, scale, progress=None):
     spop = sum(max(0.5, b.get("population", 1)) for _, b in big) or 1.0
     land_cells = cls.count(LAND)
     c = math.sqrt(URBAN_SHARE * land_cells / (math.pi * spop))
+    # Cities and towns: built-up land of their population's size, in irregular shapes (lobes along a few
+    # directions, a ragged edge from noise, some loose blocks around), not discs.
+    ufield = noise.to_array(noise.fbm(rng, w, h, max(8, w // 5), octaves=3, persistence=0.6))
     urban = T_INDEX["urban"]
-    for bi, b in big:
+    bigset = {bi for bi, _ in big}
+    towns = sorted(((bi, b) for bi, b in enumerate(az.burgs) if bi not in bigset and b.get("group") == "town"),
+                   key=lambda t: -t[1].get("population", 0))
+    towns = towns[:len(towns) // 5]              # the larger towns only (the rest stay villages on the map)
+    for bi, b in big + towns:
         i = burg_cell[bi]
         if i is None:
             continue
-        r = c * math.sqrt(max(0.5, b.get("population", 1)))
+        r = c * math.sqrt(max(0.5, b.get("population", 1))) * (1.0 if bi in bigset else 0.8)
+        if r < 0.8:
+            continue
         x0, y0 = i % w, i // w
-        ri = int(r) + 1
+        p1, p2, p3 = rng.uniform(0, 6.3), rng.uniform(0, 6.3), rng.uniform(0, 6.3)
+        k1 = rng.choice((2, 3, 3, 4))
+        ri = int(r * 1.9) + 1
         for yy in range(max(0, y0 - ri), min(h, y0 + ri + 1)):
             for xx in range(max(0, x0 - ri), min(w, x0 + ri + 1)):
                 j = yy * w + xx
-                if cls[j] == LAND and (xx - x0) ** 2 + (yy - y0) ** 2 <= r * r:
+                if cls[j] != LAND:
+                    continue
+                dx, dy = xx - x0, yy - y0
+                a = math.atan2(dy, dx)
+                lobe = 1.0 + 0.35 * math.sin(k1 * a + p1) + 0.18 * math.sin((k1 + 2) * a + p2) + 0.1 * math.sin(a + p3)
+                score = math.sqrt(dx * dx + dy * dy) / (r * lobe) - 1.1 * (ufield[j] - 0.5) * 2.0
+                if score < 1.0 or (dx == 0 and dy == 0):
                     terr[j] = urban
     if progress:
         progress("azgaar: heights, terrain, %d rivers carved, %d burgs" % (len(az.rivers), len(az.burgs)))

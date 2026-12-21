@@ -223,7 +223,8 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
         nm.update(vps=det["vps"], ports=det["ports"], state_data=det["state_data"])
     else:
         nm = history.make_names(config.sub_rng(s, "names2"), s, pol, namer)
-    nm["resources"] = resources.assign(config.sub_rng(s, "resources"), pol, prov["terrain"], det["anchors"] if det else None)
+    nm["resources"] = resources.assign(config.sub_rng(s, "resources"), pol, prov["terrain"], det["anchors"] if det else None,
+                                         float(s["resources"]))
     tags = names.make_tags(nm["countries"], vanilla_tags(game))
     history.write(out, game, s, prov, pol, pos, nm, tags, write_text, write_bytes, config.sub_rng(s, "history"))
     step("history and countries")
