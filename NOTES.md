@@ -12991,3 +12991,14 @@ its own with a modifier "International Port" (recruitable population, defence) a
   `no_flips` now also blocks political.1, 7, 14 (referendums) and 21, 22, 23 (uprisings from 70%), through a
   copy of PoliticalEvents.txt. Left alone: stability.33, a civil war after a failed crackdown on draft dodgers,
   only possible under a democratic, fascist or communist government.
+
+## W21: the later risings are new countries (2026-12-22)
+
+- In game the events of the later risings came, but no countries. error.log: "start_civil_war: not starting a CW as
+  the target is already in a CW". The game starts only one civil war in a country at a time.
+- The first rising is still `start_civil_war`. The later ones use `create_dynamic_country`, as vanilla does for Vichy
+  France: a state with industry and its neighbours (`join_size` of the states, 2 to 12), the country's technology, two
+  militia divisions per state, and war of type civil_war with the country and with all others that have risen.
+  The country's army is moved out of these states. A rising is skipped if the country has fewer than 5 states or no
+  state with industry outside its capital.
+- Checked by the validator and the script simulation, which now refuses a second `start_civil_war`. Not seen in game.
