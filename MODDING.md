@@ -3108,7 +3108,7 @@ with the closest names.
 |---|---|
 | `factions` | a faction template of its own (`common/factions/templates/mapgen_scenario.txt`); the first member creates it, the others join (`add_to_faction`) |
 | `opinions` | an opinion modifier (`common/opinion_modifiers`); `from` countries get it towards `to` countries, both ways with `mutual` |
-| `spirits` | a national spirit (`common/ideas`, `picture` without `GFX_idea_`), given in the countries' history |
+| `spirits` | a national spirit (`common/ideas`, `picture` without `GFX_idea_`), given in the countries' history. Optional: `rules` (`{"can_not_declare_war": true}`), `no_guarantees: true` (the country can't guarantee others while it has the spirit), `ends_when` (a game trigger that removes the spirit) |
 | `state_modifiers` | a dynamic modifier (`common/dynamic_modifiers`) added in the states' history |
 | `cores`, `claims` | cores removed or added, claims added, in the states' history; a removed core is also removed at the start (`on_startup`), since the game gives the owner a core on a state nobody has one on. The owner then holds it as a colony state (2% of its manpower, fewer resources and factories). |
 | `buildings` | province buildings (forts, naval bases) set to a level at the victory point `at`, in its state's history |

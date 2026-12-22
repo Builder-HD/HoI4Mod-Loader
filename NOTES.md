@@ -12906,3 +12906,17 @@ its own with a modifier "International Port" (recruitable population, defence) a
 - The owner's 29 countries renamed. Same tags, country histories unchanged, no old name left in
   localisation, common or history; validator 0 errors, 0 warnings (Isabelana and a random map). Not yet
   in game.
+
+## W14: treaty and militia spirits for Lentia (2026-12-22)
+
+- Spirits take `rules`, `no_guarantees` and `ends_when` (the idea's cancel). Vanilla's Austrian treaty has the
+  same penalties and is the model.
+- No rule or modifier forbids guarantees outright, only DIPLOMACY_GUARANTEE_ENABLE_TRIGGER: the mod gets
+  the game's diplomacy_scripted_triggers.txt with a has_idea check in front of that trigger.
+- Our own ideologies had no name for their daily drift: anarchy_drift and theocracy_drift are now localised.
+- The owner's: Lentia cores on the company's 13 states north of the gulf, Tilosia on Damaine, Villevieille
+  and Terre-Neuve; Treaty of Colonia, Political Instability, three militias, Street Wars (weekly_manpower -700,
+  since the game has no daily one). Countries have no named leader, so Political Instability ends when the
+  non-aligned government does.
+- Street Wars and the militias have no way out yet: that is the decisions minigame, an HTML mockup so far.
+- Checked by validator and script, not in game.
