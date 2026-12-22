@@ -13014,3 +13014,8 @@ its own with a modifier "International Port" (recruitable population, defence) a
 - The militia battalion needs the hidden technology militia_tech. Rebels lose the country's own templates.
 - `foreign_aid`: a targeted decision; the asked country chooses in an event, weighted by its opinion.
 - Checked by the validator (also a random map), the reference check and the script simulation. Not seen in game.
+
+## W23: divisions of different strength (2026-12-22)
+
+- `equipment` and `manpower` in `armies` can be ranges; every division draws both values on its own, the same in every
+  generation. Lentia: reserves 70 to 80%, cavalry 80 to 90%, infantry 30 to 45%, the guard full. Not seen in game.
