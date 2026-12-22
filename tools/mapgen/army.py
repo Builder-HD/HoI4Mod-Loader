@@ -9,9 +9,11 @@
 A template: "columns" of battalions (kind, how many), "priority" 0 (reserves), 1 or 2 (elite), "counter" the number of
 the game's picture. "locked" can't be edited or deleted; with "recruit" it can still be recruited, up to "cap" divisions.
 Divisions stand in the capital or along the border with a country or a state ("at": place, how many), spread over it.
+"equipment" and "manpower" are parts of the full strength, or ranges ([0.7, 0.8]) each division gets its own value from.
 The first templates come first in the designer; templates without divisions may be listed too."""
 import glob
 import os
+import random
 
 PLACE = "capital"
 
@@ -53,6 +55,13 @@ def spread(points, n, cent):
     return [got[i % len(got)] for i in range(n)]
 
 
+def factor(value, key):
+    """A part of the full strength; from a range, a value that is always the same for the same key."""
+    if not isinstance(value, list):
+        return value
+    return round(random.Random(key).uniform(*value), 2)
+
+
 def write(out, items, R, tags, world, write_text, script, error):
     """items: the setting. R: the scenario's names. world: states, country_of, capitals, vp, near, cent of the map."""
     states, owner = world["states"], world["country_of"]
@@ -88,6 +97,7 @@ def write(out, items, R, tags, world, write_text, script, error):
                     number += 1
                     lines += ["division = {", 'name = "%d. %s"' % (number, d.get("label") or d["template"]), "location = %d" % p,
                               'division_template = "%s"' % d["template"], "start_experience_factor = %s" % d.get("experience", 0.2)]
-                    lines += ["start_%s_factor = %s" % (w, d[w]) for w in ("equipment", "manpower") if w in d] + ["}"]
+                    lines += ["start_%s_factor = %s" % (w, factor(d[w], "%s %s %d %s" % (tag, d["template"], number, w)))
+                              for w in ("equipment", "manpower") if w in d] + ["}"]
         path = glob.glob(os.path.join(out, "history", "units", tag + "_[0-9][0-9][0-9][0-9].txt"))[0]
         write_text(path, script(lines + ["}"]))
