@@ -11,7 +11,9 @@ that are not subdued grow every week. The player chooses a group on the screen a
 a cooldown. Arresting the leaders takes a group out for good: only while its party has less than ARREST_BELOW
 support, and the country loses as much stability as the party has support. A favor for a group starts a mission
 (FAVORS). Random events (EVENTS) come while the struggle goes on. When exactly one group is dangerous and all
-others are subdued, "spirit" (a national spirit of the scenario) is removed. A group's own spirit is a dynamic modifier that is there from the danger
+others are subdued, "spirit" (a national spirit of the scenario) is removed. The winner's own spirit then gives way to its "reward" ({"name", "picture", "desc", "effects",
+"modifiers"}), a lasting national spirit; "effects" is the text about it on the card.
+A group's own spirit is a dynamic modifier that is there from the danger
 "from" on; its modifiers grow with the danger from a tenth (20) to their full value (100).
 
 Files: decisions and their category, events, ideas, a scripted GUI with its window and pictures (drawn here), scripted
@@ -267,7 +269,8 @@ def write(out, items, resolve, key, spirits, write_text, error):
             dyn += d + ["}"]
             has = "has_dynamic_modifier = { modifier = %s }" % m
             frm = int(sp.get("from", SUBDUED + 1))
-            e += ["if = {", "limit = {", "check_variable = { %s > %d }" % (v, frm - 1), "NOT = { %s }" % has, "}",
+            e += ["if = {", "limit = {", "check_variable = { %s > %d }" % (v, frm - 1), "NOT = { %s }" % has,
+                  "NOT = { has_country_flag = %s_over }" % p, "}",
                   "add_dynamic_modifier = { modifier = %s }" % m, "}",
                   "if = {", "limit = {", "check_variable = { %s < %d }" % (v, frm), has, "}",
                   "remove_dynamic_modifier = { modifier = %s }" % m, "}"]
@@ -276,6 +279,18 @@ def write(out, items, resolve, key, spirits, write_text, error):
               "set_country_flag = { flag = %s_over_recent days = 30 value = 1 }" % p]
         if it.get("spirit"):
             e.append("remove_ideas = %s" % key(it["spirit"]))
+        for k, g in zip(idx, groups):
+            rw = g.get("reward")
+            if not rw:
+                continue
+            m, i = "%s_%s" % (p, g["ideology"]), "%s_%s_reward" % (p, g["ideology"])
+            loc += [(i, rw["name"]), (i + "_desc", rw.get("desc", ""))]
+            ideas += ["%s = {" % i, "picture = %s" % rw.get("picture", "generic_disjointed_gov"), "allowed = { always = no }", "removal_cost = -1",
+                      "modifier = {"] + ["%s = %s" % (x, _num(y)) for x, y in rw["modifiers"].items()] + ["}", "}"]
+            e += ["if = {", "limit = { check_variable = { %s_d%d > %d } }" % (p, k, DANGEROUS - 1), "add_ideas = %s" % i]
+            if g.get("spirit"):
+                e += ["if = {", "limit = { has_dynamic_modifier = { modifier = %s } }" % m, "remove_dynamic_modifier = { modifier = %s }" % m, "}"]
+            e.append("}")
         e += ["%s_end_favor = yes" % p, "if = {", "limit = { has_active_mission = %s_calm }" % p, "remove_mission = %s_calm" % p, "}"]
         e += ["}", "force_update_dynamic_modifier = yes", "}"]
         effects += e
@@ -446,7 +461,7 @@ def write(out, items, resolve, key, spirits, write_text, error):
             v = "mapgen_struggle.%d" % (base + z)
             effects += ["10 = {"] + (["modifier = {", "factor = 0", "has_active_mission = %s_calm" % p, "}"] if a == "riot" else []) + [
                 "country_event = { id = %s }" % v, "}"]
-            named = lambda s: s.replace("%s", p).replace("@a", "§Y[%s_a_name]§!" % p).replace("@b", "§Y[%s_b_name]§!" % p)
+            named = lambda s: s.replace("%s", p).replace("@a", "[%s_a_name]" % p).replace("@b", "[%s_b_name]" % p)     # no colour: light paper
             loc += [(v + ".t", named(title)), (v + ".d", named(desc))]
             events += ["country_event = {", "id = %s" % v, "title = %s.t" % v, "desc = %s.d" % v, "picture = GFX_report_event_%s" % pic,
                        "is_triggered_only = yes"]
@@ -481,7 +496,7 @@ def write(out, items, resolve, key, spirits, write_text, error):
         for nm, o in (("Then go home and stay there.", {"f": -25}), ("Then deal with the others.", {"f": 15, "all": -10}), ("Then stand with the crown for once.", {"f": 5, "stab": 5, "ws": 3})):
             show, hide, tip = _outcome(p, o, groups)
             opts.append((nm, tip, show, hide))
-        after(90, "A Favor Returned", "The people of §Y%s§! got what they asked for. Tonight their messenger is at the door. They owe us one." % f,
+        after(90, "A Favor Returned", "The people of %s got what they asked for. Tonight their messenger is at the door. They owe us one." % f,
               "generic_handshake", [], opts)
         wreck = []
         for w, lim in (("f", "industrial_complex > 0"), ("i", "infrastructure > 1")):
@@ -489,7 +504,7 @@ def write(out, items, resolve, key, spirits, write_text, error):
                       "ROOT = { set_variable = { %s_hurt_%s = PREV } }" % (p, w), "}"]
         hurt = lambda w, b: ["if = {", "limit = { check_variable = { %s_hurt_%s > 0 } }" % (p, w),
                              "var:%s_hurt_%s = { damage_building = { type = %s damage = 2 } }" % (p, w, b), "}"]
-        after(91, "A Word Broken", "We did not keep our word to §Y%s§!, and they have not forgotten it. Their men are out tonight with petrol and crowbars, and we can only guard one place." % f,
+        after(91, "A Word Broken", "We did not keep our word to %s, and they have not forgotten it. Their men are out tonight with petrol and crowbars, and we can only guard one place." % f,
               "generic_ruins", wreck, [
                   ("Guard the roads.", "A factory in §Y[?%s_hurt_f.GetName]§! is damaged." % p, [], hurt("f", "industrial_complex")),
                   ("Guard the factories.", "The infrastructure of §Y[?%s_hurt_i.GetName]§! is damaged." % p, [], hurt("i", "infrastructure"))])
@@ -528,6 +543,8 @@ def write(out, items, resolve, key, spirits, write_text, error):
             if g.get("spirit"):
                 tip += "\\n\\n§H%s§!: a national spirit from %d danger on. It grows with the danger." % (
                     g["spirit"]["name"], int(g["spirit"].get("from", SUBDUED + 1)))
+            if g.get("reward"):
+                tip += "\\n\\n§GIf this group wins:§! §H%s§!\\n%s" % (g["reward"]["name"], g["reward"].get("effects", ""))
             loc.append(("%s_card%d_tt" % (p, k), tip))
             texts += ["defined_text = {", "name = %s_level_of_%d" % (p, k),
                       "text = {", "trigger = { check_variable = { %s_locked%d = 1 } }" % (p, k), "localization_key = mapgen_struggle_level_arrested", "}"]
