@@ -25,7 +25,8 @@ state_modifiers: dynamic modifiers on states from the start. buildings: province
 bases) at the victory point called "at", set to a level. names: countries renamed (tags stay; the other
 parts may use the old or the new name). struggles: a decision screen where armed groups of the ideologies
 fight each other (struggle.py). reparations: a debt to other countries, paid off on a decision screen
-(reparations.py).
+(reparations.py). popularities: the party support a country starts with, {"country": "Aeria", "support":
+{"neutrality": 60, "democratic": 40}} (adds up to 100, parties left out have none).
 """
 import difflib
 import glob
@@ -34,7 +35,7 @@ import re
 
 from . import reparations, struggle
 
-KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names", "struggles", "reparations")
+KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names", "struggles", "reparations", "popularities")
 
 
 class ScenarioError(ValueError):
@@ -258,6 +259,13 @@ def write(out, sc, names, tags, write_text, game):
         startup += start
         count["reparations"] = len(sc["reparations"])
 
+    popular = {}            # tag -> {ideology: percent}
+    for pp in sc.get("popularities", []):
+        if sum(pp["support"].values()) != 100:
+            raise ScenarioError("scenario: popularities of %r add up to %s, not 100" % (pp["country"], sum(pp["support"].values())))
+        popular[R.countries([pp["country"]])[0]] = pp["support"]
+        count["popularities"] += 1
+
     # Files of their own.
     if templates:
         write_text(os.path.join(out, "common", "factions", "templates", "mapgen_scenario.txt"), "".join(templates))
@@ -280,6 +288,16 @@ def write(out, sc, names, tags, write_text, game):
                    "l_english:\n" + "".join(' %s:0 "%s"\n' % (k, v.replace('"', "'")) for k, v in loc), bom=True)
 
     # The written history, changed in place.
+    for tag, support in popular.items():
+        path = glob.glob(os.path.join(out, "history", "countries", "%s - *.txt" % tag))[0]
+        with open(path, encoding="utf-8-sig") as f:
+            text = f.read()
+        head, block, rest = re.match(r"(.*?set_popularities = \{\n)([^}]*)(\}.*)", text, re.S).groups()
+        known = re.findall(r"(\w+) =", block)
+        for i in support:
+            if i not in known:
+                raise ScenarioError("scenario: popularities: no ideology %r (%s)" % (i, ", ".join(known)))
+        write_text(path, head + "".join("\t%s = %d\n" % (i, support.get(i, 0)) for i in known) + rest)
     for tag, lines in country_add.items():
         path = glob.glob(os.path.join(out, "history", "countries", "%s - *.txt" % tag))[0]
         with open(path, encoding="utf-8-sig") as f:
