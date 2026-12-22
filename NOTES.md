@@ -12931,3 +12931,21 @@ its own with a modifier "International Port" (recruitable population, defence) a
 - Street Wars: -10% construction speed instead of the 700 manpower a week (the owner found that too much).
 - Checked by running the generated effects in a small interpreter (growth, spirits, end, AI play: over after 24
   weeks), by checking every text and picture reference, and by the validator. Not yet in game.
+
+## W16: Street Wars with consequences, war reparations (2026-12-22)
+
+- struggle.py: nine actions with cooldowns (country flags with days, checked in `available`) that also cost
+  stability, war support, manpower, guns or consumer goods. Arresting the leaders needs less than 10% party
+  support, costs as much stability as that support, and locks the group out (its danger stays 0).
+- Favors: one of six missions (infrastructure, factory, men, trucks, rifles, support equipment). A mission
+  completes as soon as `available` is true, so deliveries are decisions of their own that set a flag. Trucks
+  are only asked for when the country has the technology.
+- Events (events/mapgen_struggle.txt): eight random ones between two groups, one of them a riot that needs 3
+  divisions in a state within 35 days, and two for favors kept or broken.
+- New scenario part `reparations` (reparations.py), a decision category of its own that looks the same.
+- consumer_goods_factor is bad when positive, so the owner's "-85%" is +0.85.
+- Balance by simulating 60 games each: with 2 danger a week a sensible player won 35 of 60 within six years,
+  with 1 a week all 60 (median 27 weeks, the AI 36). The owner's setting is now 1.
+- The owner's: Koivisto instead of Bozhena in the Federation, "Humiliation of 1892" towards its four members too,
+  Lentia cores on 17 states of Aeria, Adria and Koivisto.
+- Checked by interpreting the generated scripts, by references and by the validator. Not yet in game.
