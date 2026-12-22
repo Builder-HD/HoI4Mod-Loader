@@ -13,8 +13,9 @@ support, and the country loses as much stability as the party has support. A fav
 (FAVORS). Random events (EVENTS) come while the struggle goes on. When exactly one group is dangerous and all
 others are subdued, "spirit" (a national spirit of the scenario) is removed. With "civil_war": {"support": 60, "size": 0.5, "join_support": 7.5, "join_size": 0.12} a dangerous group whose
 party has more than "support" percent demands the government. If the country gives in, the party rules; if it
-refuses, a civil war starts, and every other group that is at least restless and has more than "join_support" percent rises
-a few days later with a smaller part of the country. A group's "rebels" ({"name", "long", "adjective", "color"}) is what
+refuses, a civil war starts, and every other party with more than "join_support" percent rises a few days later with
+a smaller part of the country, whatever its group's danger and even if its leaders are arrested. The rebels take their
+supporters with them: the country keeps none of the risen parties' support. A group's "rebels" ({"name", "long", "adjective", "color"}) is what
 its country is called then (a cosmetic tag with a flag drawn here).
 The winner's own spirit then gives way to its "reward" ({"name", "picture", "desc", "effects",
 "modifiers"}), a lasting national spirit; "effects" is the text about it on the card.
@@ -552,7 +553,7 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
             loc += [(v + ".t", "%s: Hand Over the Government" % x),
                     (v + ".d", "Most of the country stands behind the %s party now, and so do the men with the rifles. Their leader puts a sheet of paper on the desk. It is our resignation, and only the signature is missing." % x),
                     (v + ".a", "Sign it."), (v + ".a_tt", "§Y%s§! takes over the government. There is no civil war." % x),
-                    (v + ".b", "Tear it up."), (v + ".b_tt", "§RA civil war starts§! against §Y%s§!.\\nEvery other party with more than %s%% support that is at least Restless rises up within ten days, with a smaller part of the country."
+                    (v + ".b", "Tear it up."), (v + ".b_tt", "§RA civil war starts§! against §Y%s§!.\\nEvery other party with more than %s%% support rises up within ten days, with a smaller part of the country.\\nThe rebels take their supporters with them."
                                                 % (x, _num(war["join_support"])))]
             yes, no = [], []
             for k, g in zip(idx, groups):
@@ -571,7 +572,7 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
                 def rise(size):
                     """The rising of this group: at war with the country and with all others that have risen."""
                     e = ["start_civil_war = {", "ideology = %s" % i, "size = %s" % _num(size), "army_ratio = %s" % _num(size),
-                         "set_cosmetic_tag = %s" % ct, "save_global_event_target_as = %s_rebel%d" % (p, k)]
+                         "set_cosmetic_tag = %s" % ct, "set_popularities = { %s = 100 }" % i, "save_global_event_target_as = %s_rebel%d" % (p, k)]
                     e += ["set_country_flag = %s_%s" % (p, q) for q in ("over", "war")]
                     for g2 in groups:
                         if g2.get("spirit"):
@@ -593,7 +594,6 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
                     no += ["if = {", "limit = { has_idea = %s }" % reward, "remove_ideas = %s" % reward,
                            "event_target:%s_rebel%d = { if = { limit = { NOT = { has_idea = %s } } add_ideas = %s } }" % (p, k, reward, reward), "}"]
                 no += ["}", "if = {", "limit = {", "NOT = { check_variable = { %s_x = %d } }" % (p, k), "NOT = { has_government = %s }" % i,
-                       "check_variable = { %s_d%d > %d }" % (p, k, SUBDUED),
                        "check_variable = { party_popularity@%s > %s }" % (i, _num(war["join_support"] / 100.0)), "}",
                        "set_country_flag = %s_joins%d" % (p, k), "}"]
                 w2 = "mapgen_struggle.%d" % j
@@ -603,7 +603,22 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
                            "trigger = {", "has_civil_war = yes", "check_variable = { num_owned_states > 2 }", "}",
                            "immediate = {", "hidden_effect = {"] + rise(war["join_size"]) + ["}", "}", "option = {", "name = %s.a" % w2, "}", "}"]
             # The support is looked at before the war starts, for the war changes it.
-            joins = []
+            # The support of the rebels goes to the government's party: "want" is what it has in the end (the game shares
+            # a change out among all others). It first gets a little, so that something is left when all are gone.
+            joins, leave = [], []
+            for g in groups:
+                leave += ["if = {", "limit = { has_government = %s }" % g["ideology"], "add_popularity = { ideology = %s popularity = 0.05 }" % g["ideology"],
+                          "set_temp_variable = { want = party_popularity@%s }" % g["ideology"], "}"]
+            goes = lambda k: ["if = {", "limit = {", "OR = {", "check_variable = { %s_x = %d }" % (p, k), "has_country_flag = %s_joins%d" % (p, k), "}", "}"]
+            for k, g in zip(idx, groups):
+                leave += goes(k) + ["add_to_temp_variable = { want = party_popularity@%s }" % g["ideology"], "}"]
+            for k, g in zip(idx, groups):
+                leave += goes(k) + [
+                          "set_temp_variable = { gone = party_popularity@%s }" % g["ideology"], "multiply_temp_variable = { gone = -1 }",
+                          "add_popularity = { ideology = %s popularity = gone }" % g["ideology"], "}"]
+            for g in groups:
+                leave += ["if = {", "limit = { has_government = %s }" % g["ideology"], "subtract_from_temp_variable = { want = party_popularity@%s }" % g["ideology"],
+                          "add_popularity = { ideology = %s popularity = want }" % g["ideology"], "}"]
             for k, g in zip(idx, groups):
                 joins += ["if = {", "limit = { has_country_flag = %s_joins%d }" % (p, k), "clr_country_flag = %s_joins%d" % (p, k),
                           "country_event = { id = mapgen_struggle.%d days = 3 random_days = 6 }" % (base + 80 + k), "}"]
@@ -623,7 +638,7 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
                 if g.get("spirit"):
                     m = "%s_%s" % (p, g["ideology"])
                     quiet += ["if = {", "limit = { has_dynamic_modifier = { modifier = %s } }" % m, "remove_dynamic_modifier = { modifier = %s }" % m, "}"]
-            effects += ["%s_give_in = {" % p] + yes + ["}", "%s_refuse = {" % p] + sum(looks, []) + quiet + sum(wars, []) + joins + ["}"]
+            effects += ["%s_give_in = {" % p] + yes + ["}", "%s_refuse = {" % p] + sum(looks, []) + quiet + sum(wars, []) + leave + joins + ["}"]
             events += ["country_event = {", "id = %s" % v, "title = %s.t" % v, "desc = %s.d" % v, "picture = GFX_report_event_generic_rally2", "is_triggered_only = yes",
                        "option = {", "name = %s.a" % v, "ai_chance = { base = 40 }", "custom_effect_tooltip = %s.a_tt" % v, "hidden_effect = { %s_give_in = yes }" % p, "}",
                        "option = {", "name = %s.b" % v, "ai_chance = { base = 60 }", "custom_effect_tooltip = %s.b_tt" % v, "hidden_effect = { %s_refuse = yes }" % p, "}", "}"]

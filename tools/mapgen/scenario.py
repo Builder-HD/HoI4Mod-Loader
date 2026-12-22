@@ -27,7 +27,7 @@ parts may use the old or the new name). struggles: a decision screen where armed
 fight each other (struggle.py). reparations: a debt to other countries, paid off on a decision screen
 (reparations.py). popularities: the party support a country starts with, {"country": "Aeria", "support":
 {"neutrality": 60, "democratic": 40}} (adds up to 100, parties left out have none). no_flips: countries that can't use the game's own decisions to
-change the government (civil war, referendum).
+change the government or hold down its parties (civil war, referendum, raids, bans, press censorship).
 """
 import difflib
 import glob
@@ -164,6 +164,22 @@ def forbid_flips(out, game, tags, write_text):
         if not n:
             raise ScenarioError("scenario: no_flips: %s_on_the_rise was not found in %s" % (i, rel))
     write_text(os.path.join(out, rel), text)
+    # The raids, bans and censorship are single decisions of "political_actions": hidden one by one.
+    rel = os.path.join("common", "decisions", "political_decisions.txt")
+    with open(os.path.join(game, rel), encoding="utf-8-sig") as f:
+        text = f.read()
+    hide = "".join("\t\t\tNOT = { original_tag = %s }\n" % t for t in tags)
+    parts = re.split(r"(?m)^(?=(?:\t| {4})\w+ = \{)", text)
+    n = 0
+    for k, part in enumerate(parts):
+        if re.match(r"\s+(anti_\w+_raids|ban_\w+_party|institute_press_censorship_\w+) = \{", part):
+            parts[k], m = re.subn(r"(\n\s+visible = \{[^\n]*\n)", lambda m: m.group(1) + hide, part, count=1)
+            if not m:
+                raise ScenarioError("scenario: no_flips: a decision without visible: %s" % part.split()[0])
+            n += 1
+    if n < 12:
+        raise ScenarioError("scenario: no_flips: only %d of the raids, bans and censorship decisions found in %s" % (n, rel))
+    write_text(os.path.join(out, rel), "".join(parts))
 
 
 def write(out, sc, names, tags, write_text, game):
