@@ -12,19 +12,21 @@ a victory point in it.
     "state_modifiers": [{"name": "Suppressed Minority", "desc": "...", "states": ["Saltus Vulpium"],
                          "modifiers": {"resistance_target": 0.15}}],
     "cores": [{"states": ["Saltus Vulpium"], "remove": ["Heria"], "add": []}],
-    "claims": [{"states": ["Saltus Vulpium"], "countries": ["Terra Tilosa"]}]
+    "claims": [{"states": ["Saltus Vulpium"], "countries": ["Terra Tilosa"]}],
+    "buildings": [{"at": "Sainte-Jeanne", "buildings": {"coastal_bunker": 3}}]
   }
 
 factions: the first member leads (made from a faction template of its own). opinions: what "from" thinks
 of "to" (both ways if mutual), a lasting opinion modifier. spirits: national spirits from the start.
-state_modifiers: dynamic modifiers on states from the start.
+state_modifiers: dynamic modifiers on states from the start. buildings: province buildings (forts, naval
+bases) at the victory point called "at", set to a level.
 """
 import difflib
 import glob
 import os
 import re
 
-KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims")
+KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings")
 
 
 class ScenarioError(ValueError):
@@ -51,6 +53,7 @@ class Resolver:
             for n in (names["countries"][c], (names.get("long") or names["countries"])[c], tag):
                 self.country.setdefault(_norm(n), tag)
         self.state = {}
+        self.point = {}         # victory point name -> (province, state)
         for k in range(1, len(names["states"])):
             if names["states"][k]:
                 self.state.setdefault(_norm(names["states"][k]), k)
@@ -58,6 +61,7 @@ class Resolver:
             for v in vps or []:
                 if len(v) > 2 and v[2]:
                     self.state.setdefault(_norm(v[2]), k)
+                    self.point.setdefault(_norm(v[2]), (v[0], k))
 
     def _find(self, table, what, name):
         n = _norm(str(name))
@@ -71,6 +75,24 @@ class Resolver:
 
     def states(self, items):
         return [self._find(self.state, "state", x) for x in items]
+
+
+def set_province_buildings(text, prov, levels):
+    """A state's history text with the province's buildings set (its block made when there is none)."""
+    m = re.search(r"\n(\s*)%d\s*=\s*\{\n([^{}]*)\}" % prov, text[text.index("history"):])
+    if m:
+        off = text.index("history")
+        body = m.group(2)
+        for b in levels:
+            body = re.sub(r"[ \t]*%s\s*=[^\n]*\n" % re.escape(b), "", body)
+        ind = m.group(1).split("\n")[-1]
+        body = "".join("%s\t%s = %d\n" % (ind, b, v) for b, v in levels.items()) + body
+        return text[:off + m.start(2)] + body + text[off + m.end(2):]
+    block = "\t\t\t%d = {\n%s\t\t\t}\n" % (prov, "".join("\t\t\t\t%s = %d\n" % (b, v) for b, v in levels.items()))
+    new, n = re.subn(r"(\n\s*buildings\s*=\s*\{\n)", lambda m: m.group(1) + block, text, count=1)
+    if not n:
+        new = re.sub(r"(history\s*=\s*\{\n)", lambda m: m.group(1) + "\t\tbuildings = {\n" + block + "\t\t}\n", text, count=1)
+    return new
 
 
 def check(sc):
@@ -160,6 +182,12 @@ def write(out, sc, names, tags, write_text):
             state_hist.setdefault(st, []).extend("add_claim_by = %s" % t for t in R.countries(c["countries"]))
         count["claims"] += 1
 
+    built = {}              # state -> [(province, {building: level})]
+    for b in sc.get("buildings", []):
+        p, st = R._find(R.point, "victory point", b["at"])
+        built.setdefault(st, []).append((p, {k: int(v) for k, v in b["buildings"].items()}))
+        count["buildings"] += 1
+
     # Files of their own.
     if templates:
         write_text(os.path.join(out, "common", "factions", "templates", "mapgen_scenario.txt"), "".join(templates))
@@ -185,7 +213,7 @@ def write(out, sc, names, tags, write_text):
         with open(path, encoding="utf-8-sig") as f:
             text = f.read()
         write_text(path, text.rstrip("\n") + "\n\n# Scenario (setting \"scenario\")\n" + "".join(l + "\n" for l in lines))
-    for st in set(state_hist) | set(core_drop):
+    for st in set(state_hist) | set(core_drop) | set(built):
         path = glob.glob(os.path.join(out, "history", "states", "%d-*.txt" % st))[0]
         with open(path, encoding="utf-8-sig") as f:
             text = f.read()
@@ -193,5 +221,7 @@ def write(out, sc, names, tags, write_text):
             text = re.sub(r"\n\s*add_core_of\s*=\s*%s\b[^\n]*" % t, "", text)
         add = "".join("\t\t%s\n" % l for l in state_hist.get(st, []))
         text = re.sub(r"(history\s*=\s*\{\n)", lambda m: m.group(1) + add, text, count=1)
+        for p, levels in built.get(st, ()):
+            text = set_province_buildings(text, p, levels)
         write_text(path, text)
     return ", ".join("%d %s" % (n, k.replace("_", " ")) for k, n in count.items() if n)
