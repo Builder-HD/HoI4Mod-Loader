@@ -569,8 +569,40 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
                 me = "limit = { check_variable = { %s_x = %d } }" % (p, k)
                 reward = "%s_%s_reward" % (p, i)
 
+                target = "event_target:%s_rebel%d" % (p, k)
+
+                def join(share):
+                    """A later rising. The game starts only one civil war in a country at a time, so this is a new country (as
+                    vanilla's Vichy France): a town with industry and the states around it, militia, war with everybody."""
+                    state = ["controller = { tag = ROOT }", "NOT = { is_capital = yes }"]
+                    e = ["set_temp_variable = { want = num_owned_states }", "multiply_temp_variable = { want = %s }" % _num(share),
+                         "round_temp_variable = want", "clamp_temp_variable = { var = want min = 2 max = 12 }", "subtract_from_temp_variable = { want = 1 }",
+                         "create_dynamic_country = {", "original_tag = %s" % tag, "save_global_event_target_as = %s_rebel%d" % (p, k),
+                         "set_cosmetic_tag = %s" % ct, "inherit_technology = ROOT",
+                         "ROOT = {", "random_owned_state = {", "limit = {"] + state + ["industrial_complex > 0", "}",
+                         "%s = { transfer_state = PREV }" % target, "}", "}",
+                         "for_loop_effect = {", "end = want", "ROOT = {", "random_owned_state = {", "limit = {"] + state + [
+                         "any_neighbor_state = { is_owned_by = %s }" % target, "}", "%s = { transfer_state = PREV }" % target, "}", "}", "}",
+                         "every_state = {", "limit = { is_core_of = ROOT }", "add_core_of = PREV", "}",
+                         "random_owned_state = {", "limit = { industrial_complex > 0 }", "PREV = { set_capital = { state = PREV } }", "}",
+                         "set_politics = { ruling_party = %s elections_allowed = no }" % i, "set_popularities = { %s = 100 }" % i,
+                         "division_template = {", 'name = "Rebel Militia"', "regiments = {"] + [
+                         "infantry = { x = %d y = %d }" % (a, b) for a in range(2) for b in range(3)] + ["}", "}",
+                         "add_equipment_to_stockpile = { type = infantry_equipment amount = 2000 }",
+                         "every_owned_state = {", "teleport_armies = { limit = { NOT = { tag = %s } } }" % target, "create_unit = {",
+                         'division = "name = \\"Rebel Militia\\" division_template = \\"Rebel Militia\\" start_experience_factor = 0.2 start_equipment_factor = 1 start_manpower_factor = 1"',
+                         "owner = PREV", "allow_spawning_on_enemy_provs = no", "count = 2", "}", "}"]
+                    e += ["set_country_flag = %s_%s" % (p, q) for q in ("over", "war")]
+                    e += ["declare_war_on = { target = ROOT type = civil_war }", "add_civil_war_target = ROOT"]
+                    for k2 in idx:
+                        if k2 != k:
+                            o = "event_target:%s_rebel%d" % (p, k2)
+                            e += ["if = {", "limit = {", "has_global_flag = %s_risen%d" % (p, k2), "country_exists = %s" % o, "}",
+                                  "declare_war_on = { target = %s type = civil_war }" % o, "add_civil_war_target = %s" % o, "}"]
+                    return e + ["}", "set_global_flag = %s_risen%d" % (p, k)]
+
                 def rise(size):
-                    """The rising of this group: at war with the country and with all others that have risen."""
+                    """The first rising, a civil war of the game."""
                     e = ["start_civil_war = {", "ideology = %s" % i, "size = %s" % _num(size), "army_ratio = %s" % _num(size),
                          "set_cosmetic_tag = %s" % ct, "set_popularities = { %s = 100 }" % i, "save_global_event_target_as = %s_rebel%d" % (p, k)]
                     e += ["set_country_flag = %s_%s" % (p, q) for q in ("over", "war")]
@@ -582,11 +614,6 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
                             e += ["if = {", "limit = { has_idea = %s_%s_reward }" % (p, g2["ideology"]), "remove_ideas = %s_%s_reward" % (p, g2["ideology"]), "}"]
                     for idea in ([key(it["spirit"])] if it.get("spirit") else []):
                         e += ["if = {", "limit = { has_idea = %s }" % idea, "remove_ideas = %s" % idea, "}"]
-                    for k2 in idx:
-                        if k2 != k:
-                            o = "event_target:%s_rebel%d" % (p, k2)
-                            e += ["if = {", "limit = {", "has_global_flag = %s_risen%d" % (p, k2), "country_exists = %s" % o, "}",
-                                  "declare_war_on = { target = %s type = civil_war }" % o, "add_civil_war_target = %s" % o, "}"]
                     return e + ["}", "set_global_flag = %s_risen%d" % (p, k)]
                 yes += ["if = {", me, "set_politics = { ruling_party = %s elections_allowed = no }" % i, "set_cosmetic_tag = %s" % ct, "}"]
                 no += ["if = {", me] + rise(war["size"])
@@ -600,8 +627,9 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
                 loc += [(w2 + ".t", "Another Flag: %s" % full), (w2 + ".d", "While the armies march against each other, the %s party has raised its own flag over the towns it holds. It fights for nobody but itself." % name[k]),
                         (w2 + ".a", "One more front.")]
                 events += ["country_event = {", "id = %s" % w2, "title = %s.t" % w2, "desc = %s.d" % w2, "picture = GFX_report_event_generic_battle", "is_triggered_only = yes",
-                           "trigger = {", "has_civil_war = yes", "check_variable = { num_owned_states > 2 }", "}",
-                           "immediate = {", "hidden_effect = {"] + rise(war["join_size"]) + ["}", "}", "option = {", "name = %s.a" % w2, "}", "}"]
+                           "trigger = {", "has_civil_war = yes", "check_variable = { num_owned_states > 4 }",
+                           "any_owned_state = {", "controller = { tag = ROOT }", "NOT = { is_capital = yes }", "industrial_complex > 0", "}", "}",
+                           "immediate = {", "hidden_effect = {"] + join(war["join_size"]) + ["}", "}", "option = {", "name = %s.a" % w2, "}", "}"]
             # The support is looked at before the war starts, for the war changes it.
             # The support of the rebels goes to the government's party: "want" is what it has in the end (the game shares
             # a change out among all others). It first gets a little, so that something is left when all are gone.
