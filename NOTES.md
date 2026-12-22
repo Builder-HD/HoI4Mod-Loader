@@ -12883,3 +12883,18 @@ owner left the crown's name to me: the Kastron Crown, after Kastron in Hesiodia)
   falls back to vanilla's VICTORY_POINTS_<id>. The mod now has its own victory_points_l_english.yml (it
   replaces vanilla's file): vanilla's other keys, none of its province names. In game: "Province: Forest".
 - error.log: nothing from the mod.
+
+## W12: scenario buildings; Lenicum and Sainte-Jeanne (2026-12-22)
+
+The owner: Lenicum resents the Oursainian Trade Company ("Humiliation of 1892", -60 chosen as for 1908);
+14 states and the old Sainte-Jeanne uncored from the company; the city (province 5282) a cored state of
+its own with a modifier "International Port" (recruitable population, defence) and 3 coastal forts.
+
+- The city as an `edits` area (65 points, 2 px apart). It keeps the name Sainte-Jeanne, because it holds
+  the Azgaar province's centre town; the remaining four provinces are named Les Sablons.
+- New scenario part `buildings`: province buildings at a victory point, merged into the province's block.
+- No modifier of the state category raises army defence as such (modifiers_documentation.md); the port has
+  coastal_bunker_effectiveness_factor +0.25 and enemy_army_speed_factor -0.25, with
+  recruitable_population_factor +0.25.
+- Validator 0 errors, 0 warnings (Isabelana and a random map); history checked by script, not yet in game.
+- "The Panama canal": the owner no longer finds it either.
