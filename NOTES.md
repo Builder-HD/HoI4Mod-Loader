@@ -13002,3 +13002,15 @@ its own with a modifier "International Port" (recruitable population, defence) a
   The country's army is moved out of these states. A rising is skipped if the country has fewer than 5 states or no
   state with industry outside its capital.
 - Checked by the validator and the script simulation, which now refuses a second `start_civil_war`. Not seen in game.
+
+## W22: Lentia's army, militia, foreign aid (2026-12-22)
+
+- `armies` replaces a country's generated units file. Border provinces come from the province neighbours and are spread by
+  farthest-point sampling. Priority: 0 reserves, 1 normal, 2 elite. Template pictures 44 to 64 are in the
+  anniversary pack DLC (the crown is 61).
+- The whole civil war starts in one effect: start_civil_war for the first party, then the `rise` effects of the others,
+  then `muster`, when all borders are known. Every rebel side gets militia only (army_ratio 0), so the country keeps its
+  whole army; its divisions in lost states are moved to the capital. The country gets the volunteers along the front.
+- The militia battalion needs the hidden technology militia_tech. Rebels lose the country's own templates.
+- `foreign_aid`: a targeted decision; the asked country chooses in an event, weighted by its opinion.
+- Checked by the validator (also a random map), the reference check and the script simulation. Not seen in game.
