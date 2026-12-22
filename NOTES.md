@@ -12949,3 +12949,13 @@ its own with a modifier "International Port" (recruitable population, defence) a
 - The owner's: Koivisto instead of Bozhena in the Federation, "Humiliation of 1892" towards its four members too,
   Lentia cores on 17 states of Aeria, Adria and Koivisto.
 - Checked by interpreting the generated scripts, by references and by the validator. Not yet in game.
+
+## W17: rewards, running payments, party popularity (2026-12-22)
+
+- Event windows are light paper: no colour codes in event titles, texts and options (yellow was unreadable).
+- A payment is a decision per country with days_remove and a modifier, so the game shows it running; it stays
+  visible through a flag that remove_effect clears. The timed ideas are gone.
+- `reward` of a group: a lasting spirit for the winner instead of its militia spirit. "Recruitable Population" in
+  the game is `conscription` (absolute), not conscription_factor. The owner's rewards keep the +0.1 daily support.
+- New scenario part `popularities`. The owner's numbers added up to 101: non-aligned has 31 instead of 32.
+- Checked by simulation (60 games each side, always exactly one reward), references and validator.
