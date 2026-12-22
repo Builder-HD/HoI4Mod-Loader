@@ -18,7 +18,9 @@ a victory point in it.
   }
 
 factions: the first member leads (made from a faction template of its own). opinions: what "from" thinks
-of "to" (both ways if mutual), a lasting opinion modifier. spirits: national spirits from the start.
+of "to" (both ways if mutual), a lasting opinion modifier. spirits: national spirits from the start; with
+rules ({"can_not_declare_war": true}), no_guarantees (the country can't guarantee others while it has the
+spirit) and ends_when (a game trigger that removes it).
 state_modifiers: dynamic modifiers on states from the start. buildings: province buildings (forts, naval
 bases) at the victory point called "at", set to a level. names: countries renamed (tags stay; the other
 parts may use the old or the new name).
@@ -40,6 +42,8 @@ def key(name):
 
 
 def _num(v):
+    if isinstance(v, bool):
+        return "yes" if v else "no"
     return ("%.3f" % v).rstrip("0").rstrip(".") if isinstance(v, float) else str(v)
 
 
@@ -127,7 +131,23 @@ def check(sc):
             raise ScenarioError("scenario: unknown part %r (%s)" % (k, ", ".join(KINDS)))
 
 
-def write(out, sc, names, tags, write_text):
+GUARANTEE = "DIPLOMACY_GUARANTEE_ENABLE_TRIGGER = {\n"
+
+
+def forbid_guarantees(out, game, spirits, write_text):
+    """The game has no rule or modifier that forbids guarantees, only this trigger: the mod gets the game's
+    file with a check for the spirits in front."""
+    rel = os.path.join("common", "scripted_triggers", "diplomacy_scripted_triggers.txt")
+    with open(os.path.join(game, rel), encoding="utf-8-sig") as f:
+        text = f.read()
+    if text.count(GUARANTEE) != 1:
+        raise ScenarioError("scenario: no_guarantees: the game's guarantee trigger was not found in %s" % rel)
+    add = "".join("\tif = {\n\t\tlimit = { has_idea = %s }\n\t\tcustom_trigger_tooltip = {\n"
+                  "\t\t\ttooltip = %s_no_guarantees_tt\n\t\t\talways = no\n\t\t}\n\t}\n" % (k, k) for k in spirits)
+    write_text(os.path.join(out, rel), text.replace(GUARANTEE, GUARANTEE + add))
+
+
+def write(out, sc, names, tags, write_text, game):
     """Writes the scenario's files and changes the written history. Returns a short summary."""
     if not sc:
         return ""
@@ -139,6 +159,7 @@ def write(out, sc, names, tags, write_text):
     startup = []            # effects at the game's start
     core_drop = {}          # state -> {tags}
     templates, opinions, ideas, dyn = [], [], [], []
+    no_guarantees = []      # spirits that forbid guarantees
     count = dict.fromkeys(KINDS, 0)
 
     for f in sc.get("factions", []):
@@ -173,8 +194,16 @@ def write(out, sc, names, tags, write_text):
         if sp.get("desc"):
             loc.append((k + "_desc", sp["desc"]))
         mods = "".join("\t\t\t\t%s = %s\n" % (m, _num(v)) for m, v in sp.get("modifiers", {}).items())
+        more = ""
+        if sp.get("rules"):
+            more += "\t\t\trule = {\n%s\t\t\t}\n" % "".join("\t\t\t\t%s = %s\n" % (r, _num(v)) for r, v in sp["rules"].items())
+        if sp.get("ends_when"):
+            more += "\t\t\tcancel = { %s }\n" % sp["ends_when"]
+        if sp.get("no_guarantees"):
+            no_guarantees.append(k)
+            loc.append((k + "_no_guarantees_tt", "Not possible because of the %s" % sp["name"]))
         ideas.append("\t\t%s = {\n\t\t\tpicture = %s\n\t\t\tallowed = { always = no }\n\t\t\tremoval_cost = -1\n"
-                     "\t\t\tmodifier = {\n%s\t\t\t}\n\t\t}\n" % (k, sp.get("picture", "generic_disjointed_gov"), mods))
+                     "\t\t\tmodifier = {\n%s\t\t\t}\n%s\t\t}\n" % (k, sp.get("picture", "generic_disjointed_gov"), mods, more))
         for t in R.countries(sp["countries"]):
             country_add.setdefault(t, []).append("add_ideas = %s" % k)
         count["spirits"] += 1
@@ -221,6 +250,8 @@ def write(out, sc, names, tags, write_text):
     if ideas:
         write_text(os.path.join(out, "common", "ideas", "mapgen_scenario.txt"),
                    "ideas = {\n\tcountry = {\n%s\t}\n}\n" % "".join(ideas))
+    if no_guarantees:
+        forbid_guarantees(out, game, no_guarantees, write_text)
     if dyn:
         write_text(os.path.join(out, "common", "dynamic_modifiers", "mapgen_scenario.txt"), "".join(dyn))
     if startup:

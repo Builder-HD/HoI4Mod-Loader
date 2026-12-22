@@ -248,7 +248,7 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
     if renamed:
         step("scenario: %d countries renamed" % renamed)
     history.write(out, game, s, prov, pol, pos, nm, tags, write_text, write_bytes, config.sub_rng(s, "history"))
-    done = scenario.write(out, s.get("scenario"), nm, tags, write_text)
+    done = scenario.write(out, s.get("scenario"), nm, tags, write_text, game)
     if done:
         step("scenario: " + done)
     step("history and countries")

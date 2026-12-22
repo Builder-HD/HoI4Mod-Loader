@@ -69,6 +69,7 @@ def write(out, game, used, write_text, write_bytes):
             % (i, types, i.upper(), e["colour"][0], e["colour"][1], e["colour"][2], e["rules"], e["ai"]))
         sprites.append("\tspriteType = {\n\t\tname = \"GFX_ideology_%s_group\"\n\t\ttexturefile = \"%s\"\n\t}\n"
                        % (i, e["icon"]))
+        loc += [' %s_drift:0 "Daily %s Support"' % (i, e["name"]), ' %s_drift_tt:0 " $%s_drift$: $RIGHT|+=2$"' % (i, i)]
         loc += [' %s:0 "%s"' % (i, e["name"]), ' %s_noun:0 "%s"' % (i, e["noun"]),
                 ' %s_desc:0 "%s"' % (i, e["regime"]), ' FACTION_NAME_%s_1:0 "%s"' % (i.upper(), e["faction"])]
         for t, name in e["types"].items():
