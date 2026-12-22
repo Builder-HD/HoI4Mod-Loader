@@ -3113,6 +3113,7 @@ with the closest names.
 | `cores`, `claims` | cores removed or added, claims added, in the states' history; a removed core is also removed at the start (`on_startup`), since the game gives the owner a core on a state nobody has one on. The owner then holds it as a colony state (2% of its manpower, fewer resources and factories). |
 | `buildings` | province buildings (forts, naval bases) set to a level at the victory point `at`, in its state's history |
 | `names` | countries renamed: `name`, and optionally `long` (the full name) and `adjective`. The tag stays, and the other parts may use the old or the new name. |
+| `struggles` | a decision screen for a `country` where 2 to 6 armed `groups` fight each other. A group has an `ideology`, a `start` danger (0 to 100) and a `spirit` (`name`, `picture`, `desc`, `modifiers` at full strength, `from`: the danger it appears at). The player chooses a group and acts on it for political power. When one group is Dangerous (80) and all others Subdued (20), the national spirit named in `spirit` ends. The full format is at the top of `tools/mapgen/struggle.py`. |
 
 Names get the key `mapgen_` plus the name in lower case (localisation in `mapgen_scenario_l_english.yml`).
 

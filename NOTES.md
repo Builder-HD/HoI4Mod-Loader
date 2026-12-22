@@ -12920,3 +12920,14 @@ its own with a modifier "International Port" (recruitable population, defence) a
   non-aligned government does.
 - Street Wars and the militias have no way out yet: that is the decisions minigame, an HTML mockup so far.
 - Checked by validator and script, not in game.
+
+## W15: the Street Wars decision screen (2026-12-22)
+
+- New scenario part `struggles` (tools/mapgen/struggle.py): a decision category with a scripted GUI
+  (context_type decision_category; vanilla's list is 502 px wide, so six cards of 78 px fit). Cards, frame and
+  danger meter are drawn by the generator; the meter is one sprite with 101 frames. The logos are the game's.
+- The groups' spirits are country dynamic modifiers whose values are variables: from a tenth at 20 danger
+  to full at 100. Democratic, anarchy and non-aligned start subdued and get theirs at 80.
+- Street Wars: -10% construction speed instead of the 700 manpower a week (the owner found that too much).
+- Checked by running the generated effects in a small interpreter (growth, spirits, end, AI play: over after 24
+  weeks), by checking every text and picture reference, and by the validator. Not yet in game.
