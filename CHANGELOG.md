@@ -27,7 +27,7 @@ A–F; NOTES.md has the findings and test results behind each.
   generation. Sea regions are named by their shape and coast (gulfs, straits, seas off a coast, deeps in
   the open ocean). Politics by name (`scenario`: factions, opinions, national spirits, state modifiers,
   cores, claims, province buildings, country names and a
-  decision screen of fighting groups, war reparations, party popularity) are written into the history; a start date before 1936 moves the game's own.
+  decision screen of fighting groups, war reparations, party popularity, civil wars) are written into the history; a start date before 1936 moves the game's own.
 - **`province_limit` (engine tier, work in progress)** (NOTES.md V6, V8, V9). The border builder and
   renderer keep area labels, chain slots, border record numbers and the records' province ids in 32
   bits (94 changes, up to 2,097,151 border records), on every map: a map can pass 65,535 border records

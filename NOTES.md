@@ -12959,3 +12959,16 @@ its own with a modifier "International Port" (recruitable population, defence) a
   the game is `conscription` (absolute), not conscription_factor. The owner's rewards keep the +0.1 daily support.
 - New scenario part `popularities`. The owner's numbers added up to 101: non-aligned has 31 instead of 32.
 - Checked by simulation (60 games each side, always exactly one reward), references and validator.
+
+## W18: civil war out of the Street Wars (2026-12-22)
+
+- `no_flips`: vanilla's fascism/democratic/communism_on_the_rise categories (civil war, referendum) are not
+  allowed for the country, through a copy of the game's 00_decision_categories.txt.
+- `civil_war` of a struggle: Dangerous and more than 60% support, not ruling: event with a demand. Giving in sets
+  the ruling party; refusing starts the civil war (size 0.5). Others that are at least Restless with more than 7.5%
+  rise 3 to 9 days later (size 0.12), at war with everybody (declare_war_on type civil_war, as in LAR_Spain.txt).
+  Who joins is decided before the war starts, since the war changes the support.
+- Rebels get a cosmetic tag with name, colour and a drawn flag. cosmetic.txt is a single file: the game's plus ours.
+- Rebels share the original tag, so the decision categories and weekly effects now ask for `tag`, not original_tag.
+- Checked by simulation for every group, two governments, before and after a win. Not yet in game: what the game copies
+  to the rebels (variables, spirits) and how three or more sides behave are the things to look at first.
