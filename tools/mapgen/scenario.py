@@ -23,14 +23,17 @@ rules ({"can_not_declare_war": true}), no_guarantees (the country can't guarante
 spirit) and ends_when (a game trigger that removes it).
 state_modifiers: dynamic modifiers on states from the start. buildings: province buildings (forts, naval
 bases) at the victory point called "at", set to a level. names: countries renamed (tags stay; the other
-parts may use the old or the new name).
+parts may use the old or the new name). struggles: a decision screen where armed groups of the ideologies
+fight each other (struggle.py).
 """
 import difflib
 import glob
 import os
 import re
 
-KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names")
+from . import struggle
+
+KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names", "struggles")
 
 
 class ScenarioError(ValueError):
@@ -240,6 +243,13 @@ def write(out, sc, names, tags, write_text, game):
         p, st = R._find(R.point, "victory point", b["at"])
         built.setdefault(st, []).append((p, {k: int(v) for k, v in b["buildings"].items()}))
         count["buildings"] += 1
+
+    if sc.get("struggles"):
+        more_loc, start = struggle.write(out, sc["struggles"], lambda c: R.countries([c])[0], key,
+                                         [sp["name"] for sp in sc.get("spirits", [])], write_text, ScenarioError)
+        loc += more_loc
+        startup += start
+        count["struggles"] = len(sc["struggles"])
 
     # Files of their own.
     if templates:
