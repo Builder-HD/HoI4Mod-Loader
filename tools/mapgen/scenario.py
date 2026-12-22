@@ -24,16 +24,17 @@ spirit) and ends_when (a game trigger that removes it).
 state_modifiers: dynamic modifiers on states from the start. buildings: province buildings (forts, naval
 bases) at the victory point called "at", set to a level. names: countries renamed (tags stay; the other
 parts may use the old or the new name). struggles: a decision screen where armed groups of the ideologies
-fight each other (struggle.py).
+fight each other (struggle.py). reparations: a debt to other countries, paid off on a decision screen
+(reparations.py).
 """
 import difflib
 import glob
 import os
 import re
 
-from . import struggle
+from . import reparations, struggle
 
-KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names", "struggles")
+KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names", "struggles", "reparations")
 
 
 class ScenarioError(ValueError):
@@ -250,6 +251,12 @@ def write(out, sc, names, tags, write_text, game):
         loc += more_loc
         startup += start
         count["struggles"] = len(sc["struggles"])
+    if sc.get("reparations"):
+        more_loc, start = reparations.write(out, sc["reparations"], lambda c: R.countries([c])[0], key, dict(zip(tags, names["countries"])),
+                                            write_text, ScenarioError)
+        loc += more_loc
+        startup += start
+        count["reparations"] = len(sc["reparations"])
 
     # Files of their own.
     if templates:
