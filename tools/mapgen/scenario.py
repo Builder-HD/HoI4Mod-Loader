@@ -27,7 +27,8 @@ parts may use the old or the new name). struggles: a decision screen where armed
 fight each other (struggle.py). reparations: a debt to other countries, paid off on a decision screen
 (reparations.py). popularities: the party support a country starts with, {"country": "Aeria", "support":
 {"neutrality": 60, "democratic": 40}} (adds up to 100, parties left out have none). no_flips: countries that can't use the game's own decisions to
-change the government or hold down its parties (civil war, referendum, raids, bans, press censorship).
+change the government or hold down its parties (civil war, referendum, raids, bans, press censorship),
+and that don't get the game's events that do so.
 """
 import difflib
 import glob
@@ -153,6 +154,10 @@ def forbid_guarantees(out, game, spirits, write_text):
     write_text(os.path.join(out, rel), text.replace(GUARANTEE, GUARANTEE + add))
 
 
+# "Communism/Fascism on the Rise", "... Debates Democracy" (referendums), and the three uprisings from 70% support on.
+FLIP_EVENTS = (1, 7, 14, 21, 22, 23)
+
+
 def forbid_flips(out, game, tags, write_text):
     """The mod gets the game's decision categories with the three "on the rise" ones not allowed for these countries."""
     rel = os.path.join("common", "decisions", "categories", "00_decision_categories.txt")
@@ -180,6 +185,15 @@ def forbid_flips(out, game, tags, write_text):
     if n < 12:
         raise ScenarioError("scenario: no_flips: only %d of the raids, bans and censorship decisions found in %s" % (n, rel))
     write_text(os.path.join(out, rel), "".join(parts))
+    rel = os.path.join("events", "PoliticalEvents.txt")
+    with open(os.path.join(game, rel), encoding="utf-8-sig") as f:
+        text = f.read()
+    hide = "".join("\t\tNOT = { original_tag = %s }\n" % t for t in tags)
+    for i in FLIP_EVENTS:
+        text, n = re.subn(r"(\n\tid = political\.%d\n(?:(?!\n\}).)*?\n\ttrigger = \{[^\n]*\n)" % i, lambda m: m.group(1) + hide, text, count=1, flags=re.S)
+        if not n:
+            raise ScenarioError("scenario: no_flips: event political.%d was not found in %s" % (i, rel))
+    write_text(os.path.join(out, rel), text)
 
 
 def write(out, sc, names, tags, write_text, game):
