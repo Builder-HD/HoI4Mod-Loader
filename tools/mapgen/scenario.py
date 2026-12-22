@@ -13,20 +13,22 @@ a victory point in it.
                          "modifiers": {"resistance_target": 0.15}}],
     "cores": [{"states": ["Saltus Vulpium"], "remove": ["Heria"], "add": []}],
     "claims": [{"states": ["Saltus Vulpium"], "countries": ["Terra Tilosa"]}],
-    "buildings": [{"at": "Sainte-Jeanne", "buildings": {"coastal_bunker": 3}}]
+    "buildings": [{"at": "Sainte-Jeanne", "buildings": {"coastal_bunker": 3}}],
+    "names": [{"country": "Heria", "name": "Aeria", "long": "Grand Duchy of Aeria", "adjective": "Aerian"}]
   }
 
 factions: the first member leads (made from a faction template of its own). opinions: what "from" thinks
 of "to" (both ways if mutual), a lasting opinion modifier. spirits: national spirits from the start.
 state_modifiers: dynamic modifiers on states from the start. buildings: province buildings (forts, naval
-bases) at the victory point called "at", set to a level.
+bases) at the victory point called "at", set to a level. names: countries renamed (tags stay; the other
+parts may use the old or the new name).
 """
 import difflib
 import glob
 import os
 import re
 
-KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings")
+KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names")
 
 
 class ScenarioError(ValueError):
@@ -52,6 +54,8 @@ class Resolver:
         for c, tag in enumerate(tags):
             for n in (names["countries"][c], (names.get("long") or names["countries"])[c], tag):
                 self.country.setdefault(_norm(n), tag)
+        for n, tag in names.get("old_names", {}).items():
+            self.country.setdefault(_norm(n), tag)
         self.state = {}
         self.point = {}         # victory point name -> (province, state)
         for k in range(1, len(names["states"])):
@@ -75,6 +79,26 @@ class Resolver:
 
     def states(self, items):
         return [self._find(self.state, "state", x) for x in items]
+
+
+def rename(sc, names, tags, file_name):
+    """Gives countries their new names, before the history is written. file_name: name -> file name."""
+    todo = (sc or {}).get("names", [])
+    if not todo:
+        return 0
+    check(sc)
+    R = Resolver(names, tags)
+    at = [tags.index(R.countries([n["country"]])[0]) for n in todo]
+    names["long"] = list(names.get("long") or names["countries"])
+    names["files"] = list(names.get("files") or names["countries"])
+    old = names.setdefault("old_names", {})
+    for c, n in zip(at, todo):
+        old[names["countries"][c]] = old[names["long"][c]] = tags[c]
+        names["countries"][c] = n["name"]
+        names["long"][c] = n.get("long") or n["name"]
+        names["adjectives"][c] = n.get("adjective") or n["name"] + ("n" if n["name"][-1] in "aeiou" else "ian")
+        names["files"][c] = file_name(n["name"])
+    return len(todo)
 
 
 def set_province_buildings(text, prov, levels):

@@ -244,6 +244,9 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
     nm["resources"] = resources.assign(config.sub_rng(s, "resources"), pol, prov["terrain"], det["anchors"] if det else None,
                                          float(s["resources"]))
     tags = names.make_tags(nm["countries"], vanilla_tags(game))
+    renamed = scenario.rename(s.get("scenario"), nm, tags, azgaar.ascii_name)
+    if renamed:
+        step("scenario: %d countries renamed" % renamed)
     history.write(out, game, s, prov, pol, pos, nm, tags, write_text, write_bytes, config.sub_rng(s, "history"))
     done = scenario.write(out, s.get("scenario"), nm, tags, write_text)
     if done:
