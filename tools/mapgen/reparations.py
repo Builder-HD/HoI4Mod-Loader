@@ -65,7 +65,7 @@ def write(out, items, resolve, key, names, write_text, error):
             "set_variable = { %s_c = 1 }" % p, "%s_update = yes" % p, "}"]
 
         # Every week: lapsed debts, and the AI looks at a country it owes to (one it is at war with first).
-        weekly += ["on_weekly_%s = {" % tag, "effect = {", "if = {", "limit = { NOT = { has_country_flag = %s_over } }" % p, "%s_update = yes" % p,
+        weekly += ["on_weekly_%s = {" % tag, "effect = {", "if = {", "limit = {", "tag = %s" % tag, "NOT = { has_country_flag = %s_over }" % p, "}", "%s_update = yes" % p,
                    "if = {", "limit = { is_ai = yes }"]
         for war in (False, True):
             for k, t in zip(idx, to):
@@ -75,7 +75,7 @@ def write(out, items, resolve, key, names, write_text, error):
 
         running = "NOT = { has_country_flag = %s_over }" % p
         cats += ["%s = {" % p, "icon = generic_economy", "priority = 190", "scripted_gui = %s_ui" % p, "allowed = { original_tag = %s }" % tag,
-                 "visible = {", "OR = {", running, "has_country_flag = %s_over_recent" % p, "}", "}", "visible_when_empty = yes", "}"]
+                 "visible = {", "tag = %s" % tag, "OR = {", running, "has_country_flag = %s_over_recent" % p, "}", "}", "visible_when_empty = yes", "}"]
         war, drop, runs = ["OR = {"], [], []
         for k, t in zip(idx, to):
             is_k = "check_variable = { %s_c = %d }" % (p, k)

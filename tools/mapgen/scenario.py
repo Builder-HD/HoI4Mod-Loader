@@ -26,7 +26,8 @@ bases) at the victory point called "at", set to a level. names: countries rename
 parts may use the old or the new name). struggles: a decision screen where armed groups of the ideologies
 fight each other (struggle.py). reparations: a debt to other countries, paid off on a decision screen
 (reparations.py). popularities: the party support a country starts with, {"country": "Aeria", "support":
-{"neutrality": 60, "democratic": 40}} (adds up to 100, parties left out have none).
+{"neutrality": 60, "democratic": 40}} (adds up to 100, parties left out have none). no_flips: countries that can't use the game's own decisions to
+change the government (civil war, referendum).
 """
 import difflib
 import glob
@@ -35,7 +36,7 @@ import re
 
 from . import reparations, struggle
 
-KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names", "struggles", "reparations", "popularities")
+KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names", "struggles", "reparations", "popularities", "no_flips")
 
 
 class ScenarioError(ValueError):
@@ -152,6 +153,19 @@ def forbid_guarantees(out, game, spirits, write_text):
     write_text(os.path.join(out, rel), text.replace(GUARANTEE, GUARANTEE + add))
 
 
+def forbid_flips(out, game, tags, write_text):
+    """The mod gets the game's decision categories with the three "on the rise" ones not allowed for these countries."""
+    rel = os.path.join("common", "decisions", "categories", "00_decision_categories.txt")
+    with open(os.path.join(game, rel), encoding="utf-8-sig") as f:
+        text = f.read()
+    for i in ("fascism", "democratic", "communism"):
+        text, n = re.subn(r"(\n%s_on_the_rise = \{[^{}]*?\n\tallowed = \{\n)" % i,
+                          lambda m: m.group(1) + "".join("\t\tNOT = { original_tag = %s }\n" % t for t in tags), text, count=1)
+        if not n:
+            raise ScenarioError("scenario: no_flips: %s_on_the_rise was not found in %s" % (i, rel))
+    write_text(os.path.join(out, rel), text)
+
+
 def write(out, sc, names, tags, write_text, game):
     """Writes the scenario's files and changes the written history. Returns a short summary."""
     if not sc:
@@ -248,7 +262,7 @@ def write(out, sc, names, tags, write_text, game):
 
     if sc.get("struggles"):
         more_loc, start = struggle.write(out, sc["struggles"], lambda c: R.countries([c])[0], key,
-                                         [sp["name"] for sp in sc.get("spirits", [])], write_text, ScenarioError)
+                                         [sp["name"] for sp in sc.get("spirits", [])], write_text, ScenarioError, game)
         loc += more_loc
         startup += start
         count["struggles"] = len(sc["struggles"])
@@ -265,6 +279,10 @@ def write(out, sc, names, tags, write_text, game):
             raise ScenarioError("scenario: popularities of %r add up to %s, not 100" % (pp["country"], sum(pp["support"].values())))
         popular[R.countries([pp["country"]])[0]] = pp["support"]
         count["popularities"] += 1
+
+    if sc.get("no_flips"):
+        forbid_flips(out, game, R.countries(sc["no_flips"]), write_text)
+        count["no_flips"] = len(sc["no_flips"])
 
     # Files of their own.
     if templates:

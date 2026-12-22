@@ -11,7 +11,12 @@ that are not subdued grow every week. The player chooses a group on the screen a
 a cooldown. Arresting the leaders takes a group out for good: only while its party has less than ARREST_BELOW
 support, and the country loses as much stability as the party has support. A favor for a group starts a mission
 (FAVORS). Random events (EVENTS) come while the struggle goes on. When exactly one group is dangerous and all
-others are subdued, "spirit" (a national spirit of the scenario) is removed. The winner's own spirit then gives way to its "reward" ({"name", "picture", "desc", "effects",
+others are subdued, "spirit" (a national spirit of the scenario) is removed. With "civil_war": {"support": 60, "size": 0.5, "join_support": 7.5, "join_size": 0.12} a dangerous group whose
+party has more than "support" percent demands the government. If the country gives in, the party rules; if it
+refuses, a civil war starts, and every other group that is at least restless and has more than "join_support" percent rises
+a few days later with a smaller part of the country. A group's "rebels" ({"name", "long", "adjective", "color"}) is what
+its country is called then (a cosmetic tag with a flag drawn here).
+The winner's own spirit then gives way to its "reward" ({"name", "picture", "desc", "effects",
 "modifiers"}), a lasting national spirit; "effects" is the text about it on the card.
 A group's own spirit is a dynamic modifier that is there from the danger
 "from" on; its modifiers grow with the danger from a tenth (20) to their full value (100).
@@ -214,12 +219,32 @@ def _outcome(p, o, groups):
     return show, hide, "\\n".join(tip)
 
 
-def write(out, items, resolve, key, spirits, write_text, error):
+def _rebel_flag(out, tag, kind, color):
+    """A flag in the three sizes of the game: the rebels' colour and a light figure, another one for every group."""
+    dark = sum(color) < 330
+    fig = (236, 232, 218) if dark else (40, 40, 44)
+
+    def paint(x, y, w, h):
+        u, v = (x + 0.5) / w, (y + 0.5) / h
+        r = ((u - 0.5) * w / h) ** 2 + (v - 0.5) ** 2
+        on = (0.36 < v < 0.64, abs(u - 0.5) < 0.09 or abs(v - 0.5) < 0.14, r < 0.09, v > u, r < 0.09 and not r < 0.045,
+              abs(u - 0.34) < 0.08 or abs(v - 0.5) < 0.12)[kind % 6]
+        return (fig if on else tuple(color)) + (255,)
+    for size, w, h in (("", 82, 52), ("medium", 41, 26), ("small", 10, 7)):
+        im = Image.new("RGBA", (w, h))
+        im.putdata([paint(x, y, w, h) for y in range(h) for x in range(w)])
+        d = os.path.join(out, "gfx", "flags", size)
+        os.makedirs(d, exist_ok=True)
+        im.save(os.path.join(d, tag + ".tga"))
+
+
+def write(out, items, resolve, key, spirits, write_text, error, game):
     """items: the setting. resolve: country name -> tag. spirits: names of the scenario's national spirits.
     error: the exception to raise. Returns (localisation, start-up effects)."""
     loc, startup = [], []
     deco, cats, guis, windows, sprites, effects, texts, weekly, dyn = [], [], [], [], [], [], [], [], []
     events, ideas = ["add_namespace = mapgen_struggle"], []
+    cosmetic = []           # (tag, colour)
     for number, it in enumerate(items):
         tag, p, groups = resolve(it["country"]), key("struggle " + it["name"]), it["groups"]
         n = len(groups)
@@ -298,10 +323,10 @@ def write(out, items, resolve, key, spirits, write_text, error):
         # Start, weekly growth, the AI's choice of group.
         startup += ["%s = {" % tag] + ["set_variable = { %s_d%d = %d }" % (p, k, int(g["start"])) for k, g in zip(idx, groups)]
         startup += ["set_variable = { %s_locked%d = 0 }" % (p, k) for k in idx]
-        startup += ["set_variable = { %s_%s = 0 }" % (p, w) for w in ("a", "b", "f", "r", "rival", "site", "riot", "goal", "hurt_f", "hurt_i")]
+        startup += ["set_variable = { %s_%s = 0 }" % (p, w) for w in ("a", "b", "f", "r", "x", "rival", "site", "riot", "goal", "hurt_f", "hurt_i")]
         first = max(idx, key=lambda k: groups[k - 1]["start"])
         startup += ["set_variable = { %s_c = %d }" % (p, first), "%s_update = yes" % p, "}"]
-        w = ["on_weekly_%s = {" % tag, "effect = {", "if = {", "limit = { NOT = { has_country_flag = %s_over } }" % p]
+        w = ["on_weekly_%s = {" % tag, "effect = {", "if = {", "limit = {", "tag = %s" % tag, "NOT = { has_country_flag = %s_over }" % p, "}"]
         for k in idx:
             w += ["if = {", "limit = { check_variable = { %s_d%d > %d } }" % (p, k, SUBDUED),
                   "add_to_variable = { %s_d%d = %d }" % (p, k, grow), "}"]
@@ -313,12 +338,24 @@ def write(out, items, resolve, key, spirits, write_text, error):
                   "set_variable = { %s_c = %d }" % (p, k), "}"]
         w += ["}", "if = {", "limit = {", "NOT = { has_country_flag = %s_over }" % p, "NOT = { has_country_flag = %s_calm_days }" % p, "}",
               "random = {", "chance = %d" % EVENT_CHANCE, "%s_event = yes" % p, "}"]
-        weekly += w + ["}", "}", "}", "}"]
+        w += ["}", "}"]
+        war = it.get("civil_war")
+        if war:
+            war = {"support": 60, "size": 0.5, "join_support": 7.5, "join_size": 0.12, **war}
+            w += ["if = {", "limit = {", "tag = %s" % tag, "has_civil_war = no", "NOT = { has_country_flag = %s_war }" % p, "NOT = { has_country_flag = %s_asked }" % p, "}"]
+            for k, g in zip(idx, groups):
+                w += ["if = {", "limit = {", "check_variable = { %s_d%d > %d }" % (p, k, DANGEROUS - 1),
+                      "check_variable = { party_popularity@%s > %s }" % (g["ideology"], _num(war["support"] / 100.0)),
+                      "NOT = { has_government = %s }" % g["ideology"], "}", "set_variable = { %s_x = %d }" % (p, k),
+                      "set_country_flag = { flag = %s_asked days = 30 value = 1 }" % p,
+                      "country_event = { id = mapgen_struggle.%d }" % ((number + 1) * 100 + 80), "}"]
+            w.append("}")
+        weekly += w + ["}", "}"]
 
         # Decisions.
         running = "NOT = { has_country_flag = %s_over }" % p
         cats += ["%s = {" % p, "icon = generic_crisis", "priority = 200", "scripted_gui = %s_ui" % p,
-                 "allowed = { original_tag = %s }" % tag, "visible = {", "OR = {", running,
+                 "allowed = { original_tag = %s }" % tag, "visible = {", "tag = %s" % tag, "OR = {", running,
                  "has_country_flag = %s_over_recent" % p, "}", "}", "visible_when_empty = yes", "}"]
         deco.append("%s = {" % p)
         free = ["custom_trigger_tooltip = {", "tooltip = %s_free_tt" % p, "OR = {"]
@@ -508,6 +545,88 @@ def write(out, items, resolve, key, spirits, write_text, error):
               "generic_ruins", wreck, [
                   ("Guard the roads.", "A factory in §Y[?%s_hurt_f.GetName]§! is damaged." % p, [], hurt("f", "industrial_complex")),
                   ("Guard the factories.", "The infrastructure of §Y[?%s_hurt_i.GetName]§! is damaged." % p, [], hurt("i", "infrastructure"))])
+        if war:
+            # The demand, the civil war and the groups that join it.
+            x = "[%s_x_name]" % p
+            v = "mapgen_struggle.%d" % (base + 80)
+            loc += [(v + ".t", "%s: Hand Over the Government" % x),
+                    (v + ".d", "Most of the country stands behind the %s party now, and so do the men with the rifles. Their leader puts a sheet of paper on the desk. It is our resignation, and only the signature is missing." % x),
+                    (v + ".a", "Sign it."), (v + ".a_tt", "§Y%s§! takes over the government. There is no civil war." % x),
+                    (v + ".b", "Tear it up."), (v + ".b_tt", "§RA civil war starts§! against §Y%s§!.\\nEvery other party with more than %s%% support that is at least Restless rises up within ten days, with a smaller part of the country."
+                                                % (x, _num(war["join_support"])))]
+            yes, no = [], []
+            for k, g in zip(idx, groups):
+                i, r, j = g["ideology"], g.get("rebels"), base + 80 + k
+                ct = "%s_REBEL_%s" % (tag, i.upper())
+                if not r:
+                    raise error("scenario: struggle %r: civil_war needs \"rebels\" for %s" % (it["name"], i))
+                cosmetic.append((ct, r["color"]))
+                _rebel_flag(out, ct, k - 1, r["color"])
+                full = r.get("long") or r["name"]
+                for s in [""] + ["_" + q for q in IDEOLOGY]:
+                    loc += [(ct + s, full), (ct + s + "_DEF", "the " + full), (ct + s + "_ADJ", r["adjective"])]
+                me = "limit = { check_variable = { %s_x = %d } }" % (p, k)
+                reward = "%s_%s_reward" % (p, i)
+
+                def rise(size):
+                    """The rising of this group: at war with the country and with all others that have risen."""
+                    e = ["start_civil_war = {", "ideology = %s" % i, "size = %s" % _num(size), "army_ratio = %s" % _num(size),
+                         "set_cosmetic_tag = %s" % ct, "save_global_event_target_as = %s_rebel%d" % (p, k)]
+                    e += ["set_country_flag = %s_%s" % (p, q) for q in ("over", "war")]
+                    for g2 in groups:
+                        if g2.get("spirit"):
+                            m = "%s_%s" % (p, g2["ideology"])
+                            e += ["if = {", "limit = { has_dynamic_modifier = { modifier = %s } }" % m, "remove_dynamic_modifier = { modifier = %s }" % m, "}"]
+                        if g2.get("reward") and g2 is not g:
+                            e += ["if = {", "limit = { has_idea = %s_%s_reward }" % (p, g2["ideology"]), "remove_ideas = %s_%s_reward" % (p, g2["ideology"]), "}"]
+                    for idea in ([key(it["spirit"])] if it.get("spirit") else []):
+                        e += ["if = {", "limit = { has_idea = %s }" % idea, "remove_ideas = %s" % idea, "}"]
+                    for k2 in idx:
+                        if k2 != k:
+                            o = "event_target:%s_rebel%d" % (p, k2)
+                            e += ["if = {", "limit = {", "has_global_flag = %s_risen%d" % (p, k2), "country_exists = %s" % o, "}",
+                                  "declare_war_on = { target = %s type = civil_war }" % o, "add_civil_war_target = %s" % o, "}"]
+                    return e + ["}", "set_global_flag = %s_risen%d" % (p, k)]
+                yes += ["if = {", me, "set_politics = { ruling_party = %s elections_allowed = no }" % i, "set_cosmetic_tag = %s" % ct, "}"]
+                no += ["if = {", me] + rise(war["size"])
+                if g.get("reward"):
+                    no += ["if = {", "limit = { has_idea = %s }" % reward, "remove_ideas = %s" % reward,
+                           "event_target:%s_rebel%d = { if = { limit = { NOT = { has_idea = %s } } add_ideas = %s } }" % (p, k, reward, reward), "}"]
+                no += ["}", "if = {", "limit = {", "NOT = { check_variable = { %s_x = %d } }" % (p, k), "NOT = { has_government = %s }" % i,
+                       "check_variable = { %s_d%d > %d }" % (p, k, SUBDUED),
+                       "check_variable = { party_popularity@%s > %s }" % (i, _num(war["join_support"] / 100.0)), "}",
+                       "set_country_flag = %s_joins%d" % (p, k), "}"]
+                w2 = "mapgen_struggle.%d" % j
+                loc += [(w2 + ".t", "Another Flag: %s" % full), (w2 + ".d", "While the armies march against each other, the %s party has raised its own flag over the towns it holds. It fights for nobody but itself." % name[k]),
+                        (w2 + ".a", "One more front.")]
+                events += ["country_event = {", "id = %s" % w2, "title = %s.t" % w2, "desc = %s.d" % w2, "picture = GFX_report_event_generic_battle", "is_triggered_only = yes",
+                           "trigger = {", "has_civil_war = yes", "check_variable = { num_owned_states > 2 }", "}",
+                           "immediate = {", "hidden_effect = {"] + rise(war["join_size"]) + ["}", "}", "option = {", "name = %s.a" % w2, "}", "}"]
+            # The support is looked at before the war starts, for the war changes it.
+            joins = []
+            for k, g in zip(idx, groups):
+                joins += ["if = {", "limit = { has_country_flag = %s_joins%d }" % (p, k), "clr_country_flag = %s_joins%d" % (p, k),
+                          "country_event = { id = mapgen_struggle.%d days = 3 random_days = 6 }" % (base + 80 + k), "}"]
+            blocks, depth, start = [], 0, 0
+            for z, l in enumerate(no):
+                depth += l.count("{") - l.count("}")
+                if depth == 0:
+                    blocks.append(no[start:z + 1])
+                    start = z + 1
+            looks = [b for b in blocks if any("_joins" in l for l in b)]
+            wars = [b for b in blocks if b not in looks]
+            quiet = ["set_country_flag = %s_over" % p, "set_country_flag = %s_war" % p, "set_country_flag = { flag = %s_over_recent days = 30 value = 1 }" % p,
+                     "%s_end_favor = yes" % p, "if = {", "limit = { has_active_mission = %s_calm }" % p, "remove_mission = %s_calm" % p, "}"]
+            if it.get("spirit"):
+                quiet += ["if = {", "limit = { has_idea = %s }" % key(it["spirit"]), "remove_ideas = %s" % key(it["spirit"]), "}"]
+            for g in groups:
+                if g.get("spirit"):
+                    m = "%s_%s" % (p, g["ideology"])
+                    quiet += ["if = {", "limit = { has_dynamic_modifier = { modifier = %s } }" % m, "remove_dynamic_modifier = { modifier = %s }" % m, "}"]
+            effects += ["%s_give_in = {" % p] + yes + ["}", "%s_refuse = {" % p] + sum(looks, []) + quiet + sum(wars, []) + joins + ["}"]
+            events += ["country_event = {", "id = %s" % v, "title = %s.t" % v, "desc = %s.d" % v, "picture = GFX_report_event_generic_rally2", "is_triggered_only = yes",
+                       "option = {", "name = %s.a" % v, "ai_chance = { base = 40 }", "custom_effect_tooltip = %s.a_tt" % v, "hidden_effect = { %s_give_in = yes }" % p, "}",
+                       "option = {", "name = %s.b" % v, "ai_chance = { base = 60 }", "custom_effect_tooltip = %s.b_tt" % v, "hidden_effect = { %s_refuse = yes }" % p, "}", "}"]
         for a, nm, desc, pic, days, mods in IDEAS:
             d = "%s_%s_idea" % (p, a)
             loc += [(d, nm), (d + "_desc", desc)]
@@ -559,7 +678,7 @@ def write(out, items, resolve, key, spirits, write_text, error):
         windows += win
         guis += ["%s_ui = {" % p, "context_type = decision_category", 'window_name = "%s_window"' % p, "effects = {"] + eff + [
             "}", "triggers = {"] + trig + ["}", "properties = {"] + prop + ["}", "ai_enabled = { always = no }", "}"]
-        for nm, w, what in [("chosen_name", "c", "name"), ("chosen_support", "c", "support")] + [(w + "_name", w, "name") for w in "abfr"]:
+        for nm, w, what in [("chosen_name", "c", "name"), ("chosen_support", "c", "support")] + [(w + "_name", w, "name") for w in "abfrx"]:
             texts += ["defined_text = {", "name = %s_%s" % (p, nm)]
             for k in idx:
                 texts += ["text = {", "trigger = { check_variable = { %s_%s = %d } }" % (p, w, k), "localization_key = %s_%s%d" % (p, what, k), "}"]
@@ -567,7 +686,10 @@ def write(out, items, resolve, key, spirits, write_text, error):
         loc += [(p + "_dangerous_text", "Dangerous groups: §Y[?%s_dangerous|0]§! (needs exactly 1)" % p),
                 (p + "_subdued_text", "Subdued groups: §Y[?%s_subdued|0]§! (needs %d)" % (p, n - 1)),
                 (p + "_chosen_text", "Chosen group: §Y[%s_chosen_name]§!" % p),
-                (p + "_over_text", "§7The streets are quiet.§! One group is left standing.")]
+                (p + "_over_text", "[%s_over_state]" % p), (p + "_quiet", "§7The streets are quiet.§! One group is left standing."),
+                (p + "_at_war", "§RCivil war.§! The fight has left the streets.")]
+        texts += ["defined_text = {", "name = %s_over_state" % p, "text = {", "trigger = { has_country_flag = %s_war }" % p, "localization_key = %s_at_war" % p, "}",
+                  "text = {", "localization_key = %s_quiet" % p, "}", "}"]
         sprites += [g["ideology"] for g in groups if g["ideology"] not in sprites]
 
     loc += [("mapgen_struggle_level_%s" % k, "§%s%s§!" % (c, t)) for k, t, c, _ in LEVELS] + [("mapgen_struggle_level_arrested", "§gArrested§!")]
@@ -588,6 +710,11 @@ def write(out, items, resolve, key, spirits, write_text, error):
     write_text(f("common", "on_actions", "mapgen_struggle.txt"), _script(["on_actions = {"] + weekly + ["}"]))
     write_text(f("events", "mapgen_struggle.txt"), _script(events))
     write_text(f("common", "ideas", "mapgen_struggle.txt"), _script(["ideas = {", "country = {"] + ideas + ["}", "}"]))
+    if cosmetic:            # the game reads only this one file: its own plus ours
+        with open(os.path.join(game, "common", "countries", "cosmetic.txt"), encoding="utf-8-sig") as src:
+            text = src.read()
+        write_text(f("common", "countries", "cosmetic.txt"), text.rstrip() + "\n\n" + "".join(
+            "%s = {\n\tcolor = rgb { %d %d %d }\n\tcolor_ui = rgb { %d %d %d }\n}\n" % ((t,) + tuple(c) * 2) for t, c in cosmetic))
     if dyn:
         write_text(f("common", "dynamic_modifiers", "mapgen_struggle.txt"), _script(dyn))
     write_text(f("interface", "mapgen_struggle.gui"), _script(["guiTypes = {"] + windows + ["}"]))
