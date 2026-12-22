@@ -12984,3 +12984,10 @@ its own with a modifier "International Port" (recruitable population, defence) a
   a copy of political_decisions.txt. Worker conditions and the rest stay.
 - Reading a save without the game: country variables are in the binary save as name, type, fixed point (100000 = 1).
 - Checked by simulation; three and more sides are still not seen in game.
+
+## W20: vanilla's political events (2026-12-22)
+
+- The owner got "Fascism on the Rise" (political.7, from 60% to 70% support): the same range as our own demand.
+  `no_flips` now also blocks political.1, 7, 14 (referendums) and 21, 22, 23 (uprisings from 70%), through a
+  copy of PoliticalEvents.txt. Left alone: stability.33, a civil war after a failed crackdown on draft dodgers,
+  only possible under a democratic, fascist or communist government.
