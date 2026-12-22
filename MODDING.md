@@ -3099,7 +3099,8 @@ with the closest names.
                        "states": ["Saltus Vulpium"], "modifiers": {"resistance_target": 0.15}}],
   "cores": [{"states": ["Saltus Vulpium"], "remove": ["Grand Duchy of Heria"], "add": []}],
   "claims": [{"states": ["Saltus Vulpium"], "countries": ["Terra Tilosa"]}],
-  "buildings": [{"at": "Sainte-Jeanne", "buildings": {"coastal_bunker": 3}}]
+  "buildings": [{"at": "Sainte-Jeanne", "buildings": {"coastal_bunker": 3}}],
+  "names": [{"country": "Heria", "name": "Aeria", "long": "Grand Duchy of Aeria", "adjective": "Aerian"}]
 }
 ```
 
@@ -3111,6 +3112,7 @@ with the closest names.
 | `state_modifiers` | a dynamic modifier (`common/dynamic_modifiers`) added in the states' history |
 | `cores`, `claims` | cores removed or added, claims added, in the states' history; a removed core is also removed at the start (`on_startup`), since the game gives the owner a core on a state nobody has one on. The owner then holds it as a colony state (2% of its manpower, fewer resources and factories). |
 | `buildings` | province buildings (forts, naval bases) set to a level at the victory point `at`, in its state's history |
+| `names` | countries renamed: `name`, and optionally `long` (the full name) and `adjective`. The tag stays, and the other parts may use the old or the new name. |
 
 Names get the key `mapgen_` plus the name in lower case (localisation in `mapgen_scenario_l_english.yml`).
 

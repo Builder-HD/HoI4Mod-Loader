@@ -12898,3 +12898,11 @@ its own with a modifier "International Port" (recruitable population, defence) a
   recruitable_population_factor +0.25.
 - Validator 0 errors, 0 warnings (Isabelana and a random map); history checked by script, not yet in game.
 - "The Panama canal": the owner no longer finds it either.
+
+## W13: country names in the scenario (2026-12-22)
+
+- New scenario part `names`, applied after the tags are made and before the history is written, so tags do
+  not change with a new name. The old names stay valid in the other parts (`old_names` in the Resolver).
+- The owner's 29 countries renamed. Same tags, country histories unchanged, no old name left in
+  localisation, common or history; validator 0 errors, 0 warnings (Isabelana and a random map). Not yet
+  in game.
