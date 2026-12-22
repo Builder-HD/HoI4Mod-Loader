@@ -13,10 +13,13 @@ support, and the country loses as much stability as the party has support. A fav
 (FAVORS). Random events (EVENTS) come while the struggle goes on. When exactly one group is dangerous and all
 others are subdued, "spirit" (a national spirit of the scenario) is removed. With "civil_war": {"support": 60, "size": 0.5, "join_support": 7.5, "join_size": 0.12} a dangerous group whose
 party has more than "support" percent demands the government. If the country gives in, the party rules; if it
-refuses, a civil war starts, and every other party with more than "join_support" percent rises a few days later with
+refuses, a civil war starts, and every other party with more than "join_support" percent rises at the same time with
 a smaller part of the country, whatever its group's danger and even if its leaders are arrested. The rebels take their
 supporters with them: the country keeps none of the risen parties' support. A group's "rebels" ({"name", "long", "adjective", "color"}) is what
 its country is called then (a cosmetic tag with a flag drawn here).
+All rebels fight with militia only: "militia" is their division template (army.py; named by "militia" in "rebels", or "<adjective> Militia") with
+"per_state" divisions in each of their states and "per_border_state" more along the front. "volunteers" is a template
+the country itself gets then, "per_border_state" divisions along the front. The country keeps its whole army.
 The winner's own spirit then gives way to its "reward" ({"name", "picture", "desc", "effects",
 "modifiers"}), a lasting national spirit; "effects" is the text about it on the card.
 A group's own spirit is a dynamic modifier that is there from the danger
@@ -29,7 +32,7 @@ import os
 
 from PIL import Image, ImageDraw
 
-from . import dds, ideologies
+from . import army, dds, ideologies
 
 SUBDUED, VIOLENT, DANGEROUS = 20, 50, 80
 LEVELS = (("subdued", "Subdued", "7", (127, 192, 109)), ("restless", "Restless", "Y", (226, 203, 98)),
@@ -239,9 +242,9 @@ def _rebel_flag(out, tag, kind, color):
         im.save(os.path.join(d, tag + ".tga"))
 
 
-def write(out, items, resolve, key, spirits, write_text, error, game):
+def write(out, items, resolve, key, spirits, write_text, error, game, armies=None):
     """items: the setting. resolve: country name -> tag. spirits: names of the scenario's national spirits.
-    error: the exception to raise. Returns (localisation, start-up effects)."""
+    error: the exception to raise. armies: tag -> names of the templates of its own, which rebels lose. Returns (localisation, start-up effects)."""
     loc, startup = [], []
     deco, cats, guis, windows, sprites, effects, texts, weekly, dyn = [], [], [], [], [], [], [], [], []
     events, ideas = ["add_namespace = mapgen_struggle"], []
@@ -553,9 +556,13 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
             loc += [(v + ".t", "%s: Hand Over the Government" % x),
                     (v + ".d", "Most of the country stands behind the %s party now, and so do the men with the rifles. Their leader puts a sheet of paper on the desk. It is our resignation, and only the signature is missing." % x),
                     (v + ".a", "Sign it."), (v + ".a_tt", "§Y%s§! takes over the government. There is no civil war." % x),
-                    (v + ".b", "Tear it up."), (v + ".b_tt", "§RA civil war starts§! against §Y%s§!.\\nEvery other party with more than %s%% support rises up within ten days, with a smaller part of the country.\\nThe rebels take their supporters with them."
+                    (v + ".b", "Tear it up."), (v + ".b_tt", "§RA civil war starts§! against §Y%s§!.\\nEvery other party with more than %s%% support rises up at the same moment, with a smaller part of the country.\\nThe rebels take their supporters with them."
                                                 % (x, _num(war["join_support"])))]
             yes, no = [], []
+            militia = {"columns": [["militia", 3], ["militia", 3]], "counter": 13, "per_state": 1, "per_border_state": 1, "guns": 2000, **war.get("militia", {})}
+            tech = ["if = {", "limit = { NOT = { has_tech = militia_tech } }", "set_technology = { militia_tech = 1 popup = no }", "}"]
+            front = lambda who: ["any_neighbor_state = { owner = { original_tag = %s NOT = { tag = %s } } }" % (tag, who)]
+            risings, muster = [], []
             for k, g in zip(idx, groups):
                 i, r, j = g["ideology"], g.get("rebels"), base + 80 + k
                 ct = "%s_REBEL_%s" % (tag, i.upper())
@@ -586,12 +593,7 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
                          "every_state = {", "limit = { is_core_of = ROOT }", "add_core_of = PREV", "}",
                          "random_owned_state = {", "limit = { industrial_complex > 0 }", "PREV = { set_capital = { state = PREV } }", "}",
                          "set_politics = { ruling_party = %s elections_allowed = no }" % i, "set_popularities = { %s = 100 }" % i,
-                         "division_template = {", 'name = "Rebel Militia"', "regiments = {"] + [
-                         "infantry = { x = %d y = %d }" % (a, b) for a in range(2) for b in range(3)] + ["}", "}",
-                         "add_equipment_to_stockpile = { type = infantry_equipment amount = 2000 }",
-                         "every_owned_state = {", "teleport_armies = { limit = { NOT = { tag = %s } } }" % target, "create_unit = {",
-                         'division = "name = \\"Rebel Militia\\" division_template = \\"Rebel Militia\\" start_experience_factor = 0.2 start_equipment_factor = 1 start_manpower_factor = 1"',
-                         "owner = PREV", "allow_spawning_on_enemy_provs = no", "count = 2", "}", "}"]
+                         ]
                     e += ["set_country_flag = %s_%s" % (p, q) for q in ("over", "war")]
                     e += ["declare_war_on = { target = ROOT type = civil_war }", "add_civil_war_target = ROOT"]
                     for k2 in idx:
@@ -603,7 +605,7 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
 
                 def rise(size):
                     """The first rising, a civil war of the game."""
-                    e = ["start_civil_war = {", "ideology = %s" % i, "size = %s" % _num(size), "army_ratio = %s" % _num(size),
+                    e = ["start_civil_war = {", "ideology = %s" % i, "size = %s" % _num(size), "army_ratio = 0",
                          "set_cosmetic_tag = %s" % ct, "set_popularities = { %s = 100 }" % i, "save_global_event_target_as = %s_rebel%d" % (p, k)]
                     e += ["set_country_flag = %s_%s" % (p, q) for q in ("over", "war")]
                     for g2 in groups:
@@ -627,9 +629,19 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
                 loc += [(w2 + ".t", "Another Flag: %s" % full), (w2 + ".d", "While the armies march against each other, the %s party has raised its own flag over the towns it holds. It fights for nobody but itself." % name[k]),
                         (w2 + ".a", "One more front.")]
                 events += ["country_event = {", "id = %s" % w2, "title = %s.t" % w2, "desc = %s.d" % w2, "picture = GFX_report_event_generic_battle", "is_triggered_only = yes",
-                           "trigger = {", "has_civil_war = yes", "check_variable = { num_owned_states > 4 }",
-                           "any_owned_state = {", "controller = { tag = ROOT }", "NOT = { is_capital = yes }", "industrial_complex > 0", "}", "}",
-                           "immediate = {", "hidden_effect = {"] + join(war["join_size"]) + ["}", "}", "option = {", "name = %s.a" % w2, "}", "}"]
+                           "option = {", "name = %s.a" % w2, "}", "}"]
+                risings += ["%s_rise%d = {" % (p, k), "if = {", "limit = {", "has_civil_war = yes", "check_variable = { num_owned_states > 4 }",
+                            "any_owned_state = {", "controller = { tag = ROOT }", "NOT = { is_capital = yes }", "industrial_complex > 0", "}", "}"] + join(
+                            war["join_size"]) + ["country_event = { id = %s }" % w2, "}", "}"]
+                # Their army: militia everywhere, more along the front. The country's divisions there go home.
+                own = {**militia, "name": r.get("militia") or r["adjective"] + " Militia"}
+                muster += ["if = {", "limit = {", "has_global_flag = %s_risen%d" % (p, k), "country_exists = %s" % target, "}", "%s = {" % target] + tech
+                for t in (armies or {}).get(tag, []) + ([war["volunteers"]["name"]] if war.get("volunteers") else []):
+                    muster += ["if = {", 'limit = { has_template = "%s" }' % t, 'delete_unit_template_and_units = { division_template = "%s" }' % t, "}"]
+                muster += army.template(own) + ["add_equipment_to_stockpile = { type = infantry_equipment amount = %d }" % own["guns"],
+                                                "every_owned_state = {", "teleport_armies = { limit = { NOT = { tag = %s } } }" % target]
+                muster += army.create(own["name"], "PREV", own["per_state"]) + ["}", "every_owned_state = {", "limit = {"] + front(target) + ["}"]
+                muster += army.create(own["name"], "PREV", own["per_border_state"]) + ["}", "}", "}"]
             # The support is looked at before the war starts, for the war changes it.
             # The support of the rebels goes to the government's party: "want" is what it has in the end (the game shares
             # a change out among all others). It first gets a little, so that something is left when all are gone.
@@ -649,7 +661,7 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
                           "add_popularity = { ideology = %s popularity = want }" % g["ideology"], "}"]
             for k, g in zip(idx, groups):
                 joins += ["if = {", "limit = { has_country_flag = %s_joins%d }" % (p, k), "clr_country_flag = %s_joins%d" % (p, k),
-                          "country_event = { id = mapgen_struggle.%d days = 3 random_days = 6 }" % (base + 80 + k), "}"]
+                          "%s_rise%d = yes" % (p, k), "}"]
             blocks, depth, start = [], 0, 0
             for z, l in enumerate(no):
                 depth += l.count("{") - l.count("}")
@@ -666,6 +678,12 @@ def write(out, items, resolve, key, spirits, write_text, error, game):
                 if g.get("spirit"):
                     m = "%s_%s" % (p, g["ideology"])
                     quiet += ["if = {", "limit = { has_dynamic_modifier = { modifier = %s } }" % m, "remove_dynamic_modifier = { modifier = %s }" % m, "}"]
+            if war.get("volunteers"):
+                v2 = war["volunteers"]
+                muster += tech + ["if = {", 'limit = { NOT = { has_template = "%s" } }' % v2["name"]] + army.template(v2) + ["}"]
+                muster += ["every_owned_state = {", "limit = {", "is_controlled_by = ROOT"] + front("ROOT") + ["}"] + army.create(v2["name"], "PREV", v2.get("per_border_state", 1)) + ["}"]
+            joins.append("%s_muster = yes" % p)
+            effects += risings + ["%s_muster = {" % p] + muster + ["}"]
             effects += ["%s_give_in = {" % p] + yes + ["}", "%s_refuse = {" % p] + sum(looks, []) + quiet + sum(wars, []) + leave + joins + ["}"]
             events += ["country_event = {", "id = %s" % v, "title = %s.t" % v, "desc = %s.d" % v, "picture = GFX_report_event_generic_rally2", "is_triggered_only = yes",
                        "option = {", "name = %s.a" % v, "ai_chance = { base = 40 }", "custom_effect_tooltip = %s.a_tt" % v, "hidden_effect = { %s_give_in = yes }" % p, "}",

@@ -28,16 +28,18 @@ fight each other (struggle.py). reparations: a debt to other countries, paid off
 (reparations.py). popularities: the party support a country starts with, {"country": "Aeria", "support":
 {"neutrality": 60, "democratic": 40}} (adds up to 100, parties left out have none). no_flips: countries that can't use the game's own decisions to
 change the government or hold down its parties (civil war, referendum, raids, bans, press censorship),
-and that don't get the game's events that do so.
+and that don't get the game's events that do so. armies: the divisions a country starts with (army.py). foreign_aid:
+a country asks others with its ideology for divisions or guns (foreign_aid.py).
 """
 import difflib
 import glob
 import os
 import re
 
-from . import reparations, struggle
+from . import army, foreign_aid, reparations, struggle
 
-KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names", "struggles", "reparations", "popularities", "no_flips")
+KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names", "struggles", "reparations", "popularities", "no_flips",
+         "armies", "foreign_aid")
 
 
 class ScenarioError(ValueError):
@@ -196,7 +198,7 @@ def forbid_flips(out, game, tags, write_text):
     write_text(os.path.join(out, rel), text)
 
 
-def write(out, sc, names, tags, write_text, game):
+def write(out, sc, names, tags, write_text, game, world):
     """Writes the scenario's files and changes the written history. Returns a short summary."""
     if not sc:
         return ""
@@ -292,7 +294,8 @@ def write(out, sc, names, tags, write_text, game):
 
     if sc.get("struggles"):
         more_loc, start = struggle.write(out, sc["struggles"], lambda c: R.countries([c])[0], key,
-                                         [sp["name"] for sp in sc.get("spirits", [])], write_text, ScenarioError, game)
+                                         [sp["name"] for sp in sc.get("spirits", [])], write_text, ScenarioError, game,
+                                         {R.countries([a["country"]])[0]: [t["name"] for t in a["templates"]] for a in sc.get("armies", [])})
         loc += more_loc
         startup += start
         count["struggles"] = len(sc["struggles"])
@@ -302,6 +305,13 @@ def write(out, sc, names, tags, write_text, game):
         loc += more_loc
         startup += start
         count["reparations"] = len(sc["reparations"])
+
+    if sc.get("armies"):
+        army.write(out, sc["armies"], R, tags, world, write_text, struggle._script, ScenarioError)
+        count["armies"] = len(sc["armies"])
+    if sc.get("foreign_aid"):
+        loc += foreign_aid.write(out, sc["foreign_aid"], lambda c: R.countries([c])[0], key, write_text, ScenarioError)
+        count["foreign_aid"] = len(sc["foreign_aid"])
 
     popular = {}            # tag -> {ideology: percent}
     for pp in sc.get("popularities", []):
