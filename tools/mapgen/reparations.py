@@ -6,8 +6,8 @@
 
 The country owes 100% to each country in "to" (2 to 6). "name" is a national spirit (a dynamic modifier): its
 modifiers are at full strength while everything is owed and shrink with the total debt. A payment costs political
-power and takes "percent" off the debt to the chosen country; its own modifiers last for "days", and the same
-country can be paid again after that. While at war with a country, the debt to it can be dropped for free. The
+power and takes "percent" off the debt to the chosen country at once. It is a decision that keeps running for "days"
+with modifiers of its own, and the same country can be paid again after that. While at war with a country, the debt to it can be dropped for free. The
 debt to a country that no longer exists lapses. The spirit and the screen end when nothing is owed.
 
 The screen looks like the one of struggle.py: a card for every country, with its flag from the mod."""
@@ -24,7 +24,7 @@ DIR = "gfx/interface/mapgen_reparations"
 def write(out, items, resolve, key, names, write_text, error):
     """items: the setting. resolve: country name -> tag. names: tag -> short name. Returns (localisation, start-up effects)."""
     loc, startup = [], []
-    deco, cats, guis, windows, effects, texts, weekly, dyn, ideas = [], [], [], [], [], [], [], [], []
+    deco, cats, guis, windows, effects, texts, weekly, dyn = [], [], [], [], [], [], [], []
     d = os.path.join(out, *DIR.split("/"))
     os.makedirs(d, exist_ok=True)
     dds.write(os.path.join(d, "chosen.dds"), draw_chosen(), "BGRA")
@@ -58,7 +58,7 @@ def write(out, items, resolve, key, names, write_text, error):
         has = "has_dynamic_modifier = { modifier = %s }" % m
         e += ["if = {", "limit = {", "check_variable = { %s_total > 0 }" % p, "NOT = { %s }" % has, "}", "add_dynamic_modifier = { modifier = %s }" % m, "}",
               "if = {", "limit = {", "check_variable = { %s_total = 0 }" % p, has, "}", "remove_dynamic_modifier = { modifier = %s }" % m,
-              "set_country_flag = %s_over" % p, "set_country_flag = { flag = %s_over_recent days = 30 value = 1 }" % p, "}",
+              "set_country_flag = %s_over" % p, "set_country_flag = { flag = %s_over_recent days = %d value = 1 }" % (p, pay["days"] + 1), "}",
               "force_update_dynamic_modifier = yes", "}"]
         effects += e
         startup += ["%s = {" % tag] + ["set_variable = { %s_owed%d = 100 }" % (p, k) for k in idx] + [
@@ -76,35 +76,28 @@ def write(out, items, resolve, key, names, write_text, error):
         running = "NOT = { has_country_flag = %s_over }" % p
         cats += ["%s = {" % p, "icon = generic_economy", "priority = 190", "scripted_gui = %s_ui" % p, "allowed = { original_tag = %s }" % tag,
                  "visible = {", "OR = {", running, "has_country_flag = %s_over_recent" % p, "}", "}", "visible_when_empty = yes", "}"]
-        owed, unpaid, war = ["OR = {"], ["OR = {"], ["OR = {"]
-        paid, drop = [], []
+        war, drop, runs = ["OR = {"], [], []
         for k, t in zip(idx, to):
             is_k = "check_variable = { %s_c = %d }" % (p, k)
             left = "check_variable = { %s_owed%d > 0 }" % (p, k)
-            owed += ["AND = {", is_k, left, "}"]
-            unpaid += ["AND = {", is_k, "NOT = { has_country_flag = %s_paid%d }" % (p, k), "}"]
             war += ["AND = {", is_k, left, "has_war_with = %s" % t, "}"]
-            i = "%s_payment%d" % (p, k)
-            loc += [(i, "Reparations Payment: %s" % names[t]), (i + "_desc", "Trains full of goods leave the country.")]
-            ideas += ["%s = {" % i, "picture = %s" % it.get("picture", "generic_economic_crisis"), "allowed = { always = no }", "removal_cost = -1",
-                      "modifier = {"] + ["%s = %s" % (x, _num(y)) for x, y in pay["modifiers"].items()] + ["}", "}"]
-            paid += ["if = {", "limit = { %s }" % is_k, "subtract_from_variable = { %s_owed%d = %d }" % (p, k, pay["percent"]),
-                     "set_country_flag = { flag = %s_paid%d days = %d value = 1 }" % (p, k, pay["days"]),
-                     "add_timed_idea = { idea = %s days = %d }" % (i, pay["days"]), "}"]
+            # A decision for every country: it runs for "days" with its modifiers, and stays in the list meanwhile.
+            q, busy = "%s_pay%d" % (p, k), "%s_paid%d" % (p, k)
+            loc += [(q, "Pay %s" % names[t]), (q + "_desc", "One more shipment, one line less on the bill."),
+                    (q + "_tt", "Debt to %s: §G-%d%%§!" % (names[t], pay["percent"]))]
+            runs += ["%s = {" % q, "icon = generic_fundraising", "cost = %d" % pay["cost"], "days_remove = %d" % pay["days"], "days_re_enable = 0",
+                     "visible = {", "OR = {", "has_country_flag = %s" % busy, "AND = {", running, is_k, left, "}", "}", "}",
+                     "available = { NOT = { has_country_flag = %s } }" % busy,
+                     "modifier = {"] + ["%s = %s" % (x, _num(y)) for x, y in pay["modifiers"].items()] + ["}", "complete_effect = {",
+                     "custom_effect_tooltip = %s_tt" % q, "hidden_effect = {", "subtract_from_variable = { %s_owed%d = %d }" % (p, k, pay["percent"]),
+                     "set_country_flag = %s" % busy, "%s_update = yes" % p, "}", "}",
+                     "remove_effect = { hidden_effect = { clr_country_flag = %s } }" % busy, "ai_will_do = { base = 5 }", "}"]
             drop += ["if = {", "limit = { %s }" % is_k, "set_variable = { %s_owed%d = 0 }" % (p, k), "}"]
-        owed, unpaid, war = owed + ["}"], unpaid + ["}"], war + ["}"]
-        q, z = p + "_pay", p + "_drop"
-        burden = "".join("\\n%s: §R%+d%%§! for %d days" % ({"consumer_goods_factor": "Consumer goods"}.get(x, x), round(y * 100), pay["days"])
-                         for x, y in pay["modifiers"].items())
-        loc += [(q, "Pay [%s_chosen_name]" % p), (q + "_desc", "One more shipment, one line less on the bill."),
-                (q + "_tt", "Debt to [%s_chosen_name]: §G-%d%%§!%s" % (p, pay["percent"], burden)),
-                (q + "_cool_tt", "[%s_chosen_name] was not paid in the last %d days" % (p, pay["days"])),
-                (z, "Illegally drop the reparations to [%s_chosen_name]" % p), (z + "_desc", "We are at war with them. Let them come and collect."),
+        war.append("}")
+        z = p + "_drop"
+        loc += [(z, "Illegally drop the reparations to [%s_chosen_name]" % p), (z + "_desc", "We are at war with them. Let them come and collect."),
                 (z + "_tt", "Debt to [%s_chosen_name]: §Gnothing left§!" % p)]
-        deco += ["%s = {" % p, "%s = {" % q, "icon = generic_fundraising", "cost = %d" % pay["cost"], "days_re_enable = 0", "visible = {", running] + owed + ["}",
-                 "available = {", "custom_trigger_tooltip = {", "tooltip = %s_cool_tt" % q] + unpaid + ["}", "}", "complete_effect = {",
-                 "custom_effect_tooltip = %s_tt" % q, "hidden_effect = {"] + paid + ["%s_update = yes" % p, "}", "}", "ai_will_do = { base = 5 }", "}",
-                 "%s = {" % z, "icon = generic_break_treaty", "cost = 0", "days_re_enable = 0", "visible = {", running] + war + ["}", "complete_effect = {",
+        deco += ["%s = {" % p] + runs + ["%s = {" % z, "icon = generic_break_treaty", "cost = 0", "days_re_enable = 0", "visible = {", running] + war + ["}", "complete_effect = {",
                  "custom_effect_tooltip = %s_tt" % z, "hidden_effect = {"] + drop + ["%s_update = yes" % p, "}", "}", "ai_will_do = { base = 100 }", "}", "}"]
 
         # The screen.
@@ -157,7 +150,7 @@ def write(out, items, resolve, key, names, write_text, error):
             "spriteType = {", 'name = "GFX_mapgen_reparations_meter"', 'texturefile = "%s/meter.dds"' % DIR, "noOfFrames = 101", "}", "}"]
     for path, lines in ((("common", "decisions", "categories"), cats), (("common", "decisions"), deco), (("common", "scripted_guis"), ["scripted_gui = {"] + guis + ["}"]),
                         (("common", "scripted_effects"), effects), (("common", "scripted_localisation"), texts), (("common", "on_actions"), ["on_actions = {"] + weekly + ["}"]),
-                        (("common", "dynamic_modifiers"), dyn), (("common", "ideas"), ["ideas = {", "country = {"] + ideas + ["}", "}"])):
+                        (("common", "dynamic_modifiers"), dyn)):
         write_text(os.path.join(out, *path, "mapgen_reparations.txt"), _script(lines))
     write_text(os.path.join(out, "interface", "mapgen_reparations.gui"), _script(["guiTypes = {"] + windows + ["}"]))
     write_text(os.path.join(out, "interface", "mapgen_reparations.gfx"), _script(spr))
