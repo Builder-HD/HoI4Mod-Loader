@@ -12972,3 +12972,15 @@ its own with a modifier "International Port" (recruitable population, defence) a
 - Rebels share the original tag, so the decision categories and weekly effects now ask for `tag`, not original_tag.
 - Checked by simulation for every group, two governments, before and after a win. Not yet in game: what the game copies
   to the rebels (variables, spirits) and how three or more sides behave are the things to look at first.
+
+## W19: civil war fixes after the owner's test (2026-12-22)
+
+- The first civil war worked in game (1916.7.12, fascists against the non-aligned), but nobody joined. The autosave
+  showed why: theocracy had 23% but was subdued (danger 12), anarchy had 16% but was arrested. Joining now depends on
+  the support alone (more than 7.5%), as the owner had asked.
+- The game leaves the party support of the old country as it was. The rebels' supporters now go: the risen parties fall
+  to 0, the government's party gets their share, and rebels start with 100% for their own party.
+- `no_flips` also hides the raids, bans and press censorship of political_actions (12 decisions, original_tag), through
+  a copy of political_decisions.txt. Worker conditions and the rest stay.
+- Reading a save without the game: country variables are in the binary save as name, type, fixed point (100000 = 1).
+- Checked by simulation; three and more sides are still not seen in game.
