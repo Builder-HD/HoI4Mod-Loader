@@ -28,6 +28,14 @@ on_actions = {
 					limit = { researched_technology = basic_train }
 					log = "hoi4_loader_test ev   it is basic_train"
 				}
+				if = {	# at once with the decision "Unlock the test small arms"
+					limit = { researched_technology = hoi4_loader_test_small_arms_tech }
+					log = "hoi4_loader_test ev   it is hoi4_loader_test_small_arms_tech"
+				}
+				if = {
+					limit = { researched_technology = construction1 }
+					log = "hoi4_loader_test ev   it is construction1"
+				}
 			}
 		}
 	}

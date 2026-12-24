@@ -895,7 +895,7 @@ bool FireOnActionList(void* list, int rootTag, int fromTag, int fromState);
 // --- Engine events (engine_on_actions; engine_events.cpp, NOTES.md Part Q) ---------------------
 enum class EngineEventKind : int {
     Construction,       // a construction level finished: tag, state, province (province buildings), token = type
-    Technology,         // a technology researched (level rose): tag, token = technology, level
+    Technology,         // a technology researched (level rose): tag, name = the technology, level
     BattleStarted,      // per country in a new battle: tag, fromTag = the other side's first country, province
     BattleWon,          // per country of the winning side when a land battle ends: tag, fromTag, province
     BattleLost,         // per country of the losing side
@@ -915,9 +915,9 @@ struct EngineEvent {
     int fromTag = 0;   // FROM country (0: none)
     int state = 0;     // FROM state when fromTag is 0 (0: none)
     int province = 0;  // 0: none
-    int token = 0;     // building type / technology name token
+    int token = 0;     // building type name token
     int level = 0;
-    char name[64] = {};  // decision name
+    char name[64] = {};  // decision, focus or technology name
 };
 void ResolveEngineEvents();  // after ResolveData (unit owner) and ResolveOnActions
 bool HaveEngineEvent(EngineEventKind kind);

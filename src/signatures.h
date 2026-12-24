@@ -1503,6 +1503,10 @@ static const size_t kSigEvTechTemplateDisp = 9, kSigEvTechLevelDisp = 0x1f, kSig
 // Its owner (0x140f520b0): status->[disp32 +3]->[disp32 +0x13] = the country.
 SIG(kSigEvTechOwner, "49 8B 86 ?? ?? ?? ?? 44 8B 05 ?? ?? ?? ?? 8B 13 48 8B 88 ?? ?? ?? ?? 48 8B 89 ?? ?? ?? ?? E8")
 static const size_t kSigEvTechOwnerDisp = 3, kSigEvTechCountryDisp = 0x13;
+// Its name (std::string): template + [disp8 +0x17], from the getter of a template's shown name
+// (1.20.0: 0x140b253e0). The start of the alike getter right behind it tells it from a third one.
+SIG(kSigEvTechName, "40 53 48 83 EC 30 48 83 B9 ?? ?? ?? ?? 00 49 8B C0 48 8B DA 4C 8D 41 ?? 48 8B D0 74 07 4C 8D 81 ?? ?? ?? ?? 48 8B CB E8 ?? ?? ?? ?? 48 8B C3 48 83 C4 30 5B C3 CC CC CC CC CC CC CC CC CC CC CC 40 53 48 83 EC 30 48 83 B9")
+static const size_t kSigEvTechNameDisp = 0x17;
 // A battle's sides (0x14147e6e3, re-adding battles after a load; rsi = battle + 0x10, the lea's
 // disp8 +0x24 = -0x10): side (rsi)->[disp8 +3], its units [disp8 +0x20], count [disp8 +0x14].
 SIG(kSigEvBattleSides, "4C 8B 7E ?? 33 ED 66 C7 46 ?? 01 00 48 89 5C 24 40 4D 63 67 ?? 4D 85 E4 7E ?? 8B FD 90 49 8B 47 ?? 48 8D 56 ?? 48 8B 1C F8 48 8B CB E8")

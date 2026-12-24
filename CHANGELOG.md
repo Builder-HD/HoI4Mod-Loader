@@ -6,6 +6,11 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Fixed: `researched_technology`** (`engine_on_actions`; NOTES.md Q9) was false for every
+  technology: the loader took a field that is not the technology's name for its name token. It now
+  compares the name itself, as `taken_decision` and `completed_focus` do. `on_technology_researched`
+  itself fired correctly. One new signature.
+
 ## 0.7.3-beta (2026-12-20), script version 3
 
 - **Game 1.20.2.1** (`v1.20.2.1.0f3f`, Steam update of 2026-12-18) is listed in `loader_config.ini`,
