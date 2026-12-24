@@ -248,8 +248,9 @@ def run(settings, progress=print, cancel=lambda: False, write=True, keep_preview
     if renamed:
         step("scenario: %d countries renamed" % renamed)
     history.write(out, game, s, prov, pol, pos, nm, tags, write_text, write_bytes, config.sub_rng(s, "history"))
-    world = {"states": pol["states"], "country_of": pol["country_of"], "capitals": pol["capitals"], "vp": pos["vp"], "near": near, "cent": cent}
-    done = scenario.write(out, s.get("scenario"), nm, tags, write_text, game, world)
+    world = {"states": pol["states"], "country_of": pol["country_of"], "capitals": pol["capitals"], "vp": pos["vp"], "near": near, "cent": cent,
+             "year": s["start_date"].split(".")[0], "taken_tags": vanilla_tags(game), "file_name": azgaar.ascii_name}
+    done = scenario.write(out, s.get("scenario"), nm, tags, write_text, write_bytes, game, world)
     if done:
         step("scenario: " + done)
     step("history and countries")

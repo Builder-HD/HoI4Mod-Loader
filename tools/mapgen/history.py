@@ -29,11 +29,11 @@ def safe_file(name):
     return "".join(ch for ch in name if ch not in '<>:"/\\|?*' and ord(ch) >= 32).strip() or "state"
 
 
-def flag_painter(rng, colour, given=None):
+def flag_painter(rng, colour, given=None, style=None):
     """A simple flag: stripes (horizontal or vertical), a cross, or a disc on a field. given: its three
-    colours (else the colour and two random ones)."""
+    colours (else the colour and two random ones); style: h3, v3, h2, cross or disc (else a random one)."""
     other = [tuple(rng.randrange(30, 240) for _ in range(3)) for _ in range(2)]
-    style = rng.choice(("h3", "v3", "cross", "disc", "h2"))
+    style = style or rng.choice(("h3", "v3", "cross", "disc", "h2"))
     cols = list(given) if given else [colour] + other
 
     def paint(x, y, w, h):

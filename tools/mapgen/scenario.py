@@ -21,7 +21,8 @@ factions: the first member leads (made from a faction template of its own). opin
 of "to" (both ways if mutual), a lasting opinion modifier. spirits: national spirits from the start; with
 rules ({"can_not_declare_war": true}), no_guarantees (the country can't guarantee others while it has the
 spirit) and ends_when (a game trigger that removes it).
-state_modifiers: dynamic modifiers on states from the start. buildings: province buildings (forts, naval
+state_modifiers: dynamic modifiers on states from the start (gone_under: countries that end it by owning
+the state). releasables: countries that can be released (releasable.py). buildings: province buildings (forts, naval
 bases) at the victory point called "at", set to a level. names: countries renamed (tags stay; the other
 parts may use the old or the new name). struggles: a decision screen where armed groups of the ideologies
 fight each other (struggle.py). reparations: a debt to other countries, paid off on a decision screen
@@ -36,10 +37,10 @@ import glob
 import os
 import re
 
-from . import army, foreign_aid, reparations, struggle
+from . import army, foreign_aid, releasable, reparations, struggle
 
 KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names", "struggles", "reparations", "popularities", "no_flips",
-         "armies", "foreign_aid")
+         "armies", "foreign_aid", "releasables")
 
 
 class ScenarioError(ValueError):
@@ -198,7 +199,7 @@ def forbid_flips(out, game, tags, write_text):
     write_text(os.path.join(out, rel), text)
 
 
-def write(out, sc, names, tags, write_text, game, world):
+def write(out, sc, names, tags, write_text, write_bytes, game, world):
     """Writes the scenario's files and changes the written history. Returns a short summary."""
     if not sc:
         return ""
@@ -212,6 +213,13 @@ def write(out, sc, names, tags, write_text, game, world):
     templates, opinions, ideas, dyn = [], [], [], []
     no_guarantees = []      # spirits that forbid guarantees
     count = dict.fromkeys(KINDS, 0)
+
+    if sc.get("releasables"):   # first: the other parts may name these countries
+        new = releasable.add_tags(sc["releasables"], tags, world["taken_tags"], R, _norm)
+        more_loc, state_hist = releasable.write(out, sc["releasables"], new, R, names, game, world["year"], world["file_name"],
+                                                write_text, write_bytes, ScenarioError)
+        loc += more_loc
+        count["releasables"] = len(new)
 
     for f in sc.get("factions", []):
         members = R.countries(f["members"])
@@ -265,6 +273,10 @@ def write(out, sc, names, tags, write_text, game, world):
         if sm.get("desc"):
             loc.append((k + "_desc", sm["desc"]))
         mods = "".join("\t%s = %s\n" % (m, _num(v)) for m, v in sm.get("modifiers", {}).items())
+        gone = R.countries(sm.get("gone_under", []))
+        if gone:
+            mods += "\tremove_trigger = {\n\t\tOWNER = {\n\t\t\tOR = {\n%s\t\t\t}\n\t\t}\n\t}\n" % "".join(
+                "\t\t\t\toriginal_tag = %s\n" % t for t in gone)
         dyn.append("%s = {\n\ticon = %s\n%s}\n" % (k, sm.get("icon", "GFX_modifiers_generic_military_plans"), mods))
         for st in R.states(sm["states"]):
             state_hist.setdefault(st, []).append("add_dynamic_modifier = { modifier = %s }" % k)
