@@ -6227,6 +6227,9 @@ but follows them.
 - **Restoring the game's colours:** a province whose area changed its fill kept the old fill as "the game's
   colour", so removing the area later left it there. Switching the quality would have made that common:
   `ApplyStripes` now gives every province back before it writes the new colours.
+- **In game** (1.20.2.1, together with the stripe fix, single player): nine areas with seven fills; the test mod's
+  `Smooth Borders` decisions switch to high and back at once, also while paused; no streaks in either; after
+  removing all areas the map has the game's own colours. Not tested: multiplayer, loading a save in high.
 
 # Part N: equipment designers for other equipment (`equipment_designers`, investigation)
 
