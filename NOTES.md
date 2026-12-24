@@ -6197,9 +6197,9 @@ line covers it): soft diagonal streaks in the area's colour hug the border of Th
 - **In-game test (1.20.2.1, same start and views as the reproduction):** the streaks and the red marks are
   gone; the pattern runs to the border on land and at sea, also after switching to the supply map mode
   and back. The search over the whole image takes 6.5 ms per whole repaint (1868 blocks), writing 0.02 ms.
-  Not tested: areas next to occupied land, single-province paints during play.
-- Read with `texture_quality=0`; other values of that setting were not measured. At full size
-  the uniform blocks do no harm; an average over 4 x 4 would bring the streaks back.
+  Also clean when states beside two areas changed controller and back during play (single-province paints).
+- The texture is 2816 x 1024 with `texture_quality=0` and with 2 (measured with a debug fill; 1 was not
+  tried). At full size the uniform blocks would do no harm; an average over 4 x 4 would bring the streaks back.
 - **Found, not fixed here:** the compiler folds `HL_EdgeDistance` to its maximum (disassembly of a
   terrain shader calling it: a constant), so `band` and `glow` draw nothing. Its `[unroll]` / `[loop]` nest
   with a `return` inside is the suspect.
