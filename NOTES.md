@@ -6173,6 +6173,28 @@ happens at all.
 "... the map shaders will be patched" or "... left alone"), the compile check in the game process
 ("compile check of N mod shader(s)"), the alpha guard, the hover mark's white slot.
 
+## M17: `band` and `glow` drew nothing (2026-12-24, branch `fix/edge-distance`)
+
+- **Cause:** fxc (`d3dcompiler_47`) dropped the search in `HL_EdgeDistance`: a `return` in an `[unroll]` loop
+  inside a `[loop]`. The compiled helper is `mov o0, 1.0` with no texture read, at /Od, /O1 and /O3, without
+  a warning; the game's own compiled terrain shader shows the same. It always gave the maximum, so `band`,
+  `glow` and the test mod's `fire_edge` had no edge. (M12's "barely visible" glow was this.)
+- **Fix:** no `return` in the loops. The six radii would have shown as six steps along the border, so the
+  search now walks eight rays a texel at a time and then takes the nearest texel around the hit; the
+  distance to its square changes smoothly.
+- **Scale:** the texture is 2816 x 1024 on the GPU, half the map (measured on 1.20.2.1), so a texel is two
+  map pixels. The helper scales by `MAP_SIZE_X` / texture width.
+- **Second cause, seen in the first game test:** `band` stayed invisible in cyan but not in yellow. The game
+  reads the stripe texture as **sRGB**, so the shader gets red, green and blue in linear light. Read off the
+  map with a debug fill drawing the bytes as bits: 7 -> 1, 34 -> 4, 223 -> 188, 250 -> 244, exactly the sRGB
+  curve (alpha, and so the ids, is not affected). The dispatcher took them for the stored bytes: the
+  strength in their low 2 bits came out wrong for many colours (cyan: 0), and declared variables came
+  out bent (0.5 as 0.21). `HL_DecodeMask` now converts back to the bytes first. vMask.rgb stays the colour in
+  linear light, as the map shader works in; variables named red, green or blue likewise (as
+  before, so existing fire shaders keep their colours); every other variable is what script set.
+- `shader_patterns_test` runs the helper on Windows' software renderer (WARP), half-size and map-sized:
+  error below 0.1 map pixels, no steps.
+
 # Part N: equipment designers for other equipment (`equipment_designers`, investigation)
 
 Branch `feature/equipment-designers` (from `main`). Investigation only, nothing implemented.

@@ -59,30 +59,54 @@ bool IsReservedVarName(const std::string& n) {
 }
 
 // HL_EdgeDistance(Mask, vUV, fMaxPixels): map pixels from vUV to the nearest texel whose code
-// (alpha) differs, i.e. to the area's edge, searched on 8 rays at 6 radii up to fMaxPixels. Exact
-// texels (Load), as the mask's sampler filters; non-DX11 builds report no edge.
+// (alpha) differs, i.e. to the area's edge, up to fMaxPixels. Exact texels (Load), as the mask's sampler
+// filters; the texture is smaller than the map (half its size, NOTES.md M17), hence fScale. Eight rays
+// find a texel across the edge, then the nearest one around it gives the distance to its square, which
+// changes smoothly from pixel to pixel. Non-DX11 builds report no edge. No `return` inside the loops:
+// fxc dropped the whole search for one in an [unroll] inside a [loop] and returned fMaxPixels always.
 const char kEdgeHelper[] =
     "\tfloat HL_EdgeDistance( in sampler2D Mask, float2 vUV, float fMaxPixels )\n"
     "\t{\n"
+    "\t\tfloat fHlBest = fMaxPixels;\n"
     "\t#ifdef PDX_DIRECTX_11\n"
     "\t\tfloat2 vSize;\n"
     "\t\tMask._Texture.GetDimensions( vSize.x, vSize.y );\n"
-    "\t\tint2 nCentre = int2( frac( vUV ) * vSize );\n"
-    "\t\tfloat fCode = Mask._Texture.Load( int3( nCentre, 0 ) ).a;\n"
-    "\t\tfloat2 vDirs[8] = { float2( 1, 0 ), float2( 0.7071f, 0.7071f ), float2( 0, 1 ), float2( -0.7071f, 0.7071f ),\n"
-    "\t\t                    float2( -1, 0 ), float2( -0.7071f, -0.7071f ), float2( 0, -1 ), float2( 0.7071f, -0.7071f ) };\n"
-    "\t\t[loop] for ( int r = 1; r <= 6; ++r )\n"
+    "\t\tfloat fScale = MAP_SIZE_X / vSize.x;\n"
+    "\t\tfloat2 vPos = frac( vUV ) * vSize;\n"
+    "\t\tfloat fCode = Mask._Texture.Load( int3( int2( vPos ), 0 ) ).a;\n"
+    "\t\tstatic const float2 vDirs[8] = { float2( 1, 0 ), float2( 0.7071f, 0.7071f ), float2( 0, 1 ), float2( -0.7071f, 0.7071f ),\n"
+    "\t\t                                 float2( -1, 0 ), float2( -0.7071f, -0.7071f ), float2( 0, -1 ), float2( 0.7071f, -0.7071f ) };\n"
+    "\t\tfloat fReach = fMaxPixels / fScale + 1.0f;\n"
+    "\t\tfloat fStep = max( 1.0f, fReach / 48.0f );\n"
+    "\t\tint nSteps = (int)ceil( fReach / fStep );\n"
+    "\t\tint2 nHit = int2( 0, 0 );\n"
+    "\t\tbool bHit = false;\n"
+    "\t\t[loop] for ( int r = 1; r <= nSteps && !bHit; ++r )\n"
     "\t\t{\n"
-    "\t\t\tfloat fRadius = fMaxPixels * (float)r / 6.0f;\n"
-    "\t\t\t[unroll] for ( int k = 0; k < 8; ++k )\n"
+    "\t\t\t[loop] for ( int k = 0; k < 8; ++k )\n"
     "\t\t\t{\n"
-    "\t\t\t\tint2 nAt = nCentre + int2( round( vDirs[k] * fRadius ) );\n"
-    "\t\t\t\tif ( abs( Mask._Texture.Load( int3( nAt, 0 ) ).a - fCode ) > 0.5f / 255.0f )\n"
-    "\t\t\t\t\treturn fMaxPixels * (float)( r - 1 ) / 6.0f + fMaxPixels / 12.0f;\n"
+    "\t\t\t\tint2 nAt = int2( floor( vPos + vDirs[k] * ( fStep * (float)r ) ) );\n"
+    "\t\t\t\tif ( !bHit && abs( Mask._Texture.Load( int3( nAt, 0 ) ).a - fCode ) > 0.5f / 255.0f )\n"
+    "\t\t\t\t{\n"
+    "\t\t\t\t\tbHit = true;\n"
+    "\t\t\t\t\tnHit = nAt;\n"
+    "\t\t\t\t}\n"
+    "\t\t\t}\n"
+    "\t\t}\n"
+    "\t\tif ( bHit )\n"
+    "\t\t{\n"
+    "\t\t\t[loop] for ( int y = -2; y <= 2; ++y )\n"
+    "\t\t\t{\n"
+    "\t\t\t\t[loop] for ( int x = -2; x <= 2; ++x )\n"
+    "\t\t\t\t{\n"
+    "\t\t\t\t\tint2 nAt = nHit + int2( x, y );\n"
+    "\t\t\t\t\tif ( abs( Mask._Texture.Load( int3( nAt, 0 ) ).a - fCode ) > 0.5f / 255.0f )\n"
+    "\t\t\t\t\t\tfHlBest = min( fHlBest, fScale * length( max( abs( float2( nAt ) + 0.5f - vPos ) - 0.5f, 0.0f ) ) );\n"
+    "\t\t\t\t}\n"
     "\t\t\t}\n"
     "\t\t}\n"
     "\t#endif\n"
-    "\t\treturn fMaxPixels;\n"
+    "\t\treturn fHlBest;\n"
     "\t}\n";
 
 }  // namespace
@@ -205,20 +229,31 @@ std::string PatchFillShader(const std::string& fxh, const std::vector<Pattern>& 
 
     std::string add = Line("\t// --- hoi4_loader fill shaders (NOTES.md M11/M12) ---");
     add += kEdgeHelper;
+    // The game reads this texture as sRGB: red, green and blue arrive in linear light (223 as 188/255), as
+    // the map shader wants colours, but the packed bits only show in the stored bytes (NOTES.md M17).
+    add += Line("\tfloat3 HL_LinearToByte( float3 c )");
+    add += Line("\t{");
+    add += Line("\t\treturn c <= 0.0031308f ? 12.92f * c : 1.055f * pow( max( c, 0.0031308f ), 1.0f / 2.4f ) - 0.055f;");
+    add += Line("\t}");
+    add += Line("\tfloat3 HL_ByteToLinear( float3 c )");
+    add += Line("\t{");
+    add += Line("\t\treturn c <= 0.04045f ? c / 12.92f : pow( ( max( c, 0.04045f ) + 0.055f ) / 1.055f, 2.4f );");
+    add += Line("\t}");
     // HL_DecodeMask: the area's texel -> its four values 0..1 (6 bits each; ShaderPatterns::FillTexelN):
     // the colour and alpha for a shader without declared variables, else its variables normalised.
     add += Line("\tfloat4 HL_DecodeMask( float4 vTexel )");
     add += Line("\t{");
-    add += Line("\t\tint3 nB = int3( vTexel.rgb * 255.0f + 0.5f );");
+    add += Line("\t\tint3 nB = int3( HL_LinearToByte( vTexel.rgb ) * 255.0f + 0.5f );");
     add += Line("\t\tint3 nLo = nB & 3;");
     add += Line("\t\treturn float4( float3( nB >> 2 ), (float)( nLo.r * 16 + nLo.g * 4 + nLo.b ) ) / 63.0f;");
     add += Line("\t}");
     for (const Pattern& p : fills)
         if (p.usable) add += EmitPattern(p, "F", "\t");
-    add += Line("\tfloat3 HL_FillDispatch( int nId, float3 vColor, float2 vUV, float4 vMask, in sampler2D Mask )");
+    add += Line("\tfloat3 HL_FillDispatch( int nId, float3 vColor, float2 vUV, float4 vValues, in sampler2D Mask )");
     add += Line("\t{");
+    add += Line("\t\tfloat4 vMask = float4( HL_ByteToLinear( vValues.rgb ), vValues.a );");
     add += Line("\t\tfloat3 vHlOut = vColor;");
-    const std::string kFillSrc[4] = {"vMask.r", "vMask.g", "vMask.b", "vMask.a"};
+    const std::string kValue[4] = {"vValues.r", "vValues.g", "vValues.b", "vValues.a"};
     const bool kFillNorm[4] = {true, true, true, true};
     bool first = true;
     for (size_t i = 0; i < fills.size(); ++i) {
@@ -226,8 +261,15 @@ std::string PatchFillShader(const std::string& fxh, const std::vector<Pattern>& 
         add += Line(std::string("\t\t") + (first ? "" : "else ") + "if ( nId == " + std::to_string(i + 1) + " )");
         first = false;
         add += Line("\t\t{");
-        add += AssignVars(fills[i], "F", kFillSrc, kFillNorm, "\t\t\t");
-        add += Line("\t\t\tvHlOut = HL_Fill_" + fills[i].name + "( vColor, vUV, vMask, Mask );");
+        // Variables as script sets them; those named after a colour channel in linear light like vMask.rgb.
+        std::string src[4];
+        for (size_t v = 0; v < 4; ++v) {
+            const std::string name = v < fills[i].vars.size() ? fills[i].vars[v].name : "";
+            bool colour = name == "red" || name == "green" || name == "blue";
+            src[v] = colour ? "HL_ByteToLinear( " + kValue[v] + ".xxx ).x" : kValue[v];
+        }
+        add += AssignVars(fills[i], "F", src, kFillNorm, "\t\t\t");
+        add += Line("\t\t\tvHlOut = HL_Fill_" + fills[i].name + "( vColor, vUV, " + (fills[i].vars.empty() ? "vMask" : "vValues") + ", Mask );");
         add += Line("\t\t}");
     }
     add += Line("\t\treturn vHlOut;");
