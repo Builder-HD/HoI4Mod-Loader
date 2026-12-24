@@ -6,6 +6,13 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Fix: the `band` and `glow` fills draw again** (`attention_area`; NOTES.md M17), and so does every mod
+  fill using `HL_EdgeDistance`. The shader compiler dropped the search for the edge, so they drew nothing.
+  The distance is now also smooth and in map pixels, as documented.
+- **Fix: fills had the wrong strength for many colours**, cyan none at all, and `shader_variables` reached
+  fill shaders changed (0.5 as 0.21) (`attention_area`; NOTES.md M17). The game hands the shaders this texture
+  converted from sRGB; the loader now converts it back before unpacking.
+
 ## 0.7.3-beta (2026-12-20), script version 3
 
 - **Game 1.20.2.1** (`v1.20.2.1.0f3f`, Steam update of 2026-12-18) is listed in `loader_config.ini`,
