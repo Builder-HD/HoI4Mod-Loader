@@ -23,7 +23,7 @@ rules ({"can_not_declare_war": true}), no_guarantees (the country can't guarante
 spirit) and ends_when (a game trigger that removes it).
 state_modifiers: dynamic modifiers on states from the start (gone_under: countries that end it by owning
 the state). releasables: countries that can be released (releasable.py). buildings: province buildings (forts, naval
-bases) at the victory point called "at", set to a level. names: countries renamed (tags stay; the other
+bases) at the victory point called "at", set to a level. names: countries (or a "state") renamed (tags stay; the other
 parts may use the old or the new name). struggles: a decision screen where armed groups of the ideologies
 fight each other (struggle.py). reparations: a debt to other countries, paid off on a decision screen
 (reparations.py). popularities: the party support a country starts with, {"country": "Aeria", "support":
@@ -80,6 +80,8 @@ class Resolver:
                 if len(v) > 2 and v[2]:
                     self.state.setdefault(_norm(v[2]), k)
                     self.point.setdefault(_norm(v[2]), (v[0], k))
+        for n, k in names.get("old_states", {}).items():
+            self.state.setdefault(_norm(n), k)
 
     def _find(self, table, what, name):
         n = _norm(str(name))
@@ -96,12 +98,17 @@ class Resolver:
 
 
 def rename(sc, names, tags, file_name):
-    """Gives countries their new names, before the history is written. file_name: name -> file name."""
+    """Gives countries and states their new names, before the history is written. file_name: name -> file name."""
     todo = (sc or {}).get("names", [])
     if not todo:
         return 0
     check(sc)
     R = Resolver(names, tags)
+    count = len(todo)
+    for k, n in [(R.states([n["state"]])[0], n) for n in todo if "state" in n]:
+        names.setdefault("old_states", {}).setdefault(names["states"][k], k)
+        names["states"][k] = n["name"]
+    todo = [n for n in todo if "state" not in n]
     at = [tags.index(R.countries([n["country"]])[0]) for n in todo]
     names["long"] = list(names.get("long") or names["countries"])
     names["files"] = list(names.get("files") or names["countries"])
@@ -112,7 +119,7 @@ def rename(sc, names, tags, file_name):
         names["long"][c] = n.get("long") or n["name"]
         names["adjectives"][c] = n.get("adjective") or n["name"] + ("n" if n["name"][-1] in "aeiou" else "ian")
         names["files"][c] = file_name(n["name"])
-    return len(todo)
+    return count
 
 
 def set_province_buildings(text, prov, levels):
