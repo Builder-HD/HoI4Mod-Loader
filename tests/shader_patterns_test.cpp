@@ -1,12 +1,20 @@
 // Shader patterns (NOTES.md M11): the pure text part against vanilla-shaped shader files.
 // Optional: shader_patterns_test <game gfx/FX folder> also patches the real files and checks the shape.
 #include <stdio.h>
+#include <windows.h>
 
+#include <d3d11.h>
+#include <d3dcompiler.h>
+
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <string>
 
 #include "../src/shader_patterns.h"
+
+#pragma comment(lib, "d3d11.lib")
 
 using namespace ShaderPatterns;
 
@@ -59,6 +67,7 @@ static void CheckFill(const std::string& out, size_t patterns, const char* what)
     Check(out.find("HL_FillDispatch") < lastClose && out.find("void secondary_color_mask(") < lastClose,
           (w + ": added code inside the last code block").c_str());
     Check(Count(out, "[[") == Count(out, "]]"), (w + ": blocks balanced").c_str());
+    Check(out.find("nK > " + std::to_string(patterns) + " && nK <= " + std::to_string(patterns * 2) + " )") != std::string::npos, (w + ": high quality ids").c_str());
     Check(out.find("nK <= " + std::to_string(patterns) + " )") != std::string::npos, (w + ": dispatcher bound").c_str());
 }
 
@@ -110,6 +119,61 @@ static int Splice(int argc, char** argv) {
     std::ofstream(argv[4], std::ios::binary) << out;
     return 0;
 }
+// HL_EdgeDistance run for real (NOTES.md M17), on Windows' software renderer: a half-size mask holding one
+// marked rectangle, asked for the distance at many points. False if there is no compiler or device.
+static bool RunEdgeDistance(const std::vector<float>& uv, const std::string& expression, int width, int height, const RECT& box, std::vector<float>* out, int id = 1) {
+    HMODULE m = LoadLibraryW(L"d3dcompiler_47.dll");
+    auto compile = m ? (pD3DCompile)GetProcAddress(m, "D3DCompile") : nullptr;
+    ID3D11Device* dev = nullptr;
+    ID3D11DeviceContext* ctx = nullptr;
+    if (!compile || FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx))) return false;
+    // The game's own way in as well: secondary_color_mask as the game's file gets it.
+    const std::string kStub = "void secondary_color_mask( inout float3 vColor, float3 vNormal, float2 vUV, in sampler2D TexMaskSampler, inout float vBloomAlpha )\n"
+                              "{ float4 m = tex2D( TexMaskSampler, vUV ); vColor = lerp( vColor, m.rgb, CalculateOccupationMask( vUV ) * m.a ); }\n]]\n";
+    std::string src = CheckSourceFill({});
+    src = src.substr(0, src.find("\tstatic bool HL_Smooth"));
+    std::string patched = PatchFillShader(kStub, Builtins(Kind::Fill));
+    src += "#undef tex2D\n#define tex2D(samp,uv) samp._Texture.SampleLevel(samp._Sampler, uv, 0)\n" + patched.substr(0, patched.rfind("]]")) +
+           "float HL_Whole( float2 vAt ) { float3 c = 0; float b = 0; secondary_color_mask( c, float3( 0, 1, 0 ), vAt, HL_CheckMask, b ); return c.r; }\n"
+                      "float HL_Exact( float2 vAt, float m ) { HL_Smooth = true; return HL_EdgeDistance( HL_CheckMask, vAt, m ); }\n"
+                      "StructuredBuffer<float2> HL_In : register(t1); RWStructuredBuffer<float> HL_Out : register(u0);\n"
+                      "[numthreads(1,1,1)] void cs( uint3 id : SV_DispatchThreadID ) { float2 vAt = HL_In[id.x]; HL_Out[id.x] = " +
+                      expression + "; }\n";
+    ID3DBlob *code = nullptr, *messages = nullptr;
+    if (FAILED(compile(src.data(), src.size(), "edge", nullptr, nullptr, "cs", "cs_5_0", 0, 0, &code, &messages))) {
+        if (messages) printf("    %s\n", (const char*)messages->GetBufferPointer());
+        return true;  // *out stays empty: the check fails
+    }
+    std::vector<unsigned> texels((size_t)width * height, 0);
+    for (int y = box.top; y < box.bottom; ++y)
+        for (int x = box.left; x < box.right; ++x) texels[(size_t)y * width + x] = FillTexel(id, 1, 1, 1, 1);
+    UINT n = (UINT)uv.size() / 2;
+    ID3D11ComputeShader* cs = nullptr;
+    ID3D11Texture2D* tex = nullptr;
+    ID3D11Buffer *in = nullptr, *res = nullptr, *read = nullptr;
+    ID3D11ShaderResourceView* srv[2] = {};
+    ID3D11UnorderedAccessView* uav = nullptr;
+    D3D11_TEXTURE2D_DESC td = {(UINT)width, (UINT)height, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0};
+    D3D11_SUBRESOURCE_DATA td0 = {texels.data(), (UINT)width * 4, 0}, in0 = {uv.data(), 0, 0};
+    D3D11_BUFFER_DESC ib = {n * 8, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 8};
+    D3D11_BUFFER_DESC ob = {n * 4, D3D11_USAGE_DEFAULT, D3D11_BIND_UNORDERED_ACCESS, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4};
+    D3D11_BUFFER_DESC rb = {n * 4, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0, 0};
+    if (FAILED(dev->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &cs)) || FAILED(dev->CreateTexture2D(&td, &td0, &tex)) ||
+        FAILED(dev->CreateBuffer(&ib, &in0, &in)) || FAILED(dev->CreateBuffer(&ob, nullptr, &res)) || FAILED(dev->CreateBuffer(&rb, nullptr, &read)) ||
+        FAILED(dev->CreateShaderResourceView(tex, nullptr, &srv[0])) || FAILED(dev->CreateShaderResourceView(in, nullptr, &srv[1])) ||
+        FAILED(dev->CreateUnorderedAccessView(res, nullptr, &uav)))
+        return false;
+    ctx->CSSetShader(cs, nullptr, 0);
+    ctx->CSSetShaderResources(0, 2, srv);
+    ctx->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+    ctx->Dispatch(n, 1, 1);
+    ctx->CopyResource(read, res);
+    D3D11_MAPPED_SUBRESOURCE map;
+    if (FAILED(ctx->Map(read, 0, D3D11_MAP_READ, 0, &map))) return false;
+    out->assign((const float*)map.pData, (const float*)map.pData + n);
+    return true;  // a test process: the objects go with it
+}
+
 int main(int argc, char** argv) {
     if (argc >= 5 && std::string(argv[1]) == "--splice") return Splice(argc, argv);
     Check(ValidName("matrix_rain") && ValidName("A1_b") && !ValidName("") && !ValidName("a-b") && !ValidName("a b"),
@@ -150,7 +214,7 @@ int main(int argc, char** argv) {
         std::vector<Pattern> withVars = {{"fx", "\tfloat3 HL_Fill_fx( float3 vColor, float2 vUV, float4 vMask, in sampler2D Mask ) { return vColor * speed; }\n", "t", {{"speed", 0.0f, 10.0f, 4.0f}}}};
         std::string out = PatchFillShader(kFxh, withVars);
         Check(out.find("static float HL_VF_fx_speed = 4.0;") != std::string::npos && out.find("#define speed HL_VF_fx_speed") != std::string::npos &&
-                  out.find("#undef speed") != std::string::npos && out.find("HL_VF_fx_speed = 0.0 + vMask.r * 10.0;") != std::string::npos,
+                  out.find("#undef speed") != std::string::npos && out.find("HL_VF_fx_speed = 0.0 + vValues.r * 10.0;") != std::string::npos,
               "variables: fill emission");
         std::vector<Pattern> lineVars = {{"lx", "\t\tfloat4 HL_Line_lx( float4 vColor, float3 vAreaColor, float2 vUV, float3 vPos ) { return vColor; }\n", "t",
                                           {{"a", 0.0f, 1.0f, 0.0f}, {"b", 0.0f, 1.0f, 0.0f}, {"c", 0.0f, 1.0f, 0.0f}, {"d", 2.0f, 4.0f, 2.0f}}}};
@@ -244,6 +308,110 @@ int main(int argc, char** argv) {
             Check(borderOk, "compile check: the test mod's fills and lines together");
             if (!borderOk) printf("    %s\n", errors.c_str());
 #endif
+        }
+    }
+
+    {  // The packed values as the shader gets them back: the texture is read as sRGB (NOTES.md M17).
+        auto linear = [](unsigned byte) { double c = byte / 255.0; return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+        std::string wrong = "0.0f";
+        for (int c = 0; c < 64; ++c) {
+            float v[4] = {c / 63.0f, (c * 7 % 64) / 63.0f, (c * 11 % 64) / 63.0f, (c * 5 % 64) / 63.0f};
+            unsigned t = FillTexelN(1, v);
+            char s[400];
+            snprintf(s, sizeof s, "dot( step( 0.001f, abs( HL_DecodeMask( float4( %.9ff, %.9ff, %.9ff, 0.996f ) ) - float4( %.6ff, %.6ff, %.6ff, %.6ff ) ) ), 1.0f )",
+                     linear(t >> 16 & 255), linear(t >> 8 & 255), linear(t & 255), v[0], v[1], v[2], v[3]);
+            wrong += std::string(" + ") + s;
+        }
+        std::vector<float> uv = {0.5f, 0.5f}, got;
+        if (RunEdgeDistance(uv, wrong, 16, 16, RECT{4, 4, 8, 8}, &got)) Check(got.size() == 1 && got[0] == 0.0f, "fill texel: all 64 steps read back exactly");
+    }
+    {  // Variables arrive as set, colour-named ones in linear light.
+        std::vector<Pattern> vars = {{"v", "", "t"}};
+        for (const char* n : {"red", "speed"}) {
+            Var v;
+            v.name = n;
+            vars[0].vars.push_back(v);
+        }
+        std::string p = PatchFillShader(kFxh, vars);
+        Check(p.find("HL_VF_v_red = 0.0 + HL_ByteToLinear( vValues.r.xxx ).x * 1.0;") != std::string::npos &&
+                  p.find("HL_VF_v_speed = 0.0 + vValues.g * 1.0;") != std::string::npos,
+              "fill variables: colours linear, others as set");
+        Check(p.find("HL_Fill_v( vColor, vUV, vValues, Mask )") != std::string::npos, "fill variables: vMask holds them normalised");
+    }
+
+    // --- HL_EdgeDistance (NOTES.md M17) ------------------------------------------------------------
+    for (int half : {2, 1}) {  // the game's half-size mask, and a map-sized one
+        const int W = 5632 / half, H = 2048 / half;
+        const RECT box = {200, 200, 300, 300};  // texels
+        std::vector<float> uv, want, got;
+        for (int i = 0; i < 400; ++i) {  // from the left edge inwards, a tenth of a texel each
+            float x = 200.05f + i * 0.1f;
+            uv.push_back(x / W), uv.push_back(250.5f / H);
+            want.push_back(std::min(20.0f, (x - 200.0f) * half));
+        }
+        if (!RunEdgeDistance(uv, "HL_EdgeDistance( HL_CheckMask, vAt, 20.0f )", W, H, box, &got)) {
+            printf("  note: no shader compiler or software device here; HL_EdgeDistance is not run\n");
+            break;
+        }
+        float worst = got.size() == want.size() ? 0.0f : 1e9f, jump = 0.0f;
+        for (size_t i = 0; i < got.size() && i < want.size(); ++i) {
+            worst = std::max(worst, std::fabs(got[i] - want[i]));
+            if (i) jump = std::max(jump, std::fabs(got[i] - got[i - 1]));
+        }
+        Check(worst < 0.1f, "edge distance: map pixels to the edge, up to the maximum");
+        Check(jump < 0.25f, "edge distance: smooth, no steps");
+        for (float reach : {3.0f, 12.0f, 40.0f}) {
+            std::vector<float> other;
+            RunEdgeDistance(uv, "HL_EdgeDistance( HL_CheckMask, vAt, " + std::to_string(reach) + "f )", W, H, box, &other);
+            float off = other.size() == want.size() ? 0.0f : 1e9f;
+            for (size_t i = 0; i < other.size() && i < want.size(); ++i) off = std::max(off, std::fabs(other[i] - std::min(reach, (200.05f + i * 0.1f - 200.0f) * half)));
+            Check(off < 0.1f, "edge distance: other reaches");
+            if (off >= 0.1f) printf("    size 1/%d reach %.0f: worst error %.2f\n", half, reach, off);
+        }
+        for (const char* name : {"band", "glow"}) {  // black ground, white area: how much of it shows
+            std::vector<float> shown;
+            RunEdgeDistance(uv, std::string("HL_Fill_") + name + "( float3( 0, 0, 0 ), vAt, float4( 1, 1, 1, 1 ), HL_CheckMask ).r", W, H, box, &shown);
+            Check(shown.size() == uv.size() / 2 && shown[5] > 0.3f && shown[390] < 0.01f, "edge fills: strong at the edge, nothing far inside");
+            std::vector<float> whole;
+            RunEdgeDistance(uv, "HL_Whole( vAt )", W, H, box, &whole, 1 + (int)(name[0] == 'g'));
+            Check(whole.size() == uv.size() / 2 && whole[8] > 0.3f && whole[390] < 0.01f, "edge fills: the same through secondary_color_mask");
+        }
+        if (worst >= 0.1f || jump >= 0.25f) printf("    size 1/%d: worst error %.2f, largest jump %.2f\n", half, worst, jump);
+    }
+
+    {  // In two dimensions, the exact nearest texel: inside and outside a rectangle, corners included.
+        const int W = 2816, H = 1024;
+        const RECT box = {200, 200, 230, 215};
+        std::vector<float> uv, want, got;
+        for (int i = 0; i < 3000; ++i) {
+            float x = 190 + (i * 37 % 5000) * 0.01f, y = 190 + (i * 61 % 3500) * 0.01f;
+            bool in = x >= 200 && x < 230 && y >= 200 && y < 215;
+            float dx = std::max(std::max(200 - x, x - 230), 0.0f), dy = std::max(std::max(200 - y, y - 215), 0.0f);
+            uv.push_back(x / W), uv.push_back(y / H);
+            want.push_back(std::min(20.0f, 2 * (in ? std::min(std::min(x - 200, 230 - x), std::min(y - 200, 215 - y)) : std::sqrt(dx * dx + dy * dy))));
+        }
+        if (RunEdgeDistance(uv, "HL_Exact( vAt, 20.0f )", W, H, box, &got)) {
+            float worst = got.size() == want.size() ? 0.0f : 1e9f;
+            for (size_t i = 0; i < got.size() && i < want.size(); ++i) worst = std::max(worst, std::fabs(got[i] - want[i]));
+            Check(worst < 0.1f, "edge distance, high quality: exact in every direction");
+            if (worst >= 0.1f) printf("    worst error %.2f\n", worst);
+        }
+        // The contour (NOTES.md M18): the fill (id 3, solid: 0.45) reaches the straight edge, not beyond
+        // it, and rounds the corner off.
+        std::vector<float> at = {215.0f / W, 207.0f / H, 215.0f / W, 200.4f / H, 215.0f / W, 198.8f / H, 200.1f / W, 200.1f / H, 150.0f / W, 150.0f / H}, shown;
+        // High quality is the same shader under id 3 + the 4 built-ins; id 3 keeps the square corner.
+        const int fills = (int)Builtins(Kind::Fill).size();
+        for (bool high : {false, true}) {
+            if (!RunEdgeDistance(at, "HL_Whole( vAt )", W, H, box, &shown, high ? 3 + fills : 3)) break;
+            bool ok = shown.size() == 5 && shown[0] > 0.44f && shown[1] > 0.35f && shown[2] < 0.02f && (high ? shown[3] < 0.05f : shown[3] > 0.1f) && shown[4] == 0.0f;
+            Check(ok, high ? "contour, high quality: full inside, nothing outside, corner rounded" : "contour, normal: full inside, nothing outside, corner kept");
+            if (!ok && shown.size() == 5) printf("    %.3f %.3f %.3f %.3f %.3f\n", shown[0], shown[1], shown[2], shown[3], shown[4]);
+        }
+        // The other fills draw in high quality as well: just inside the edge the cover is full there.
+        for (int id : {1, 2}) {
+            std::vector<float> n, h;
+            if (!RunEdgeDistance(at, "HL_Whole( vAt )", W, H, box, &n, id) || !RunEdgeDistance(at, "HL_Whole( vAt )", W, H, box, &h, id + fills)) break;
+            Check(n.size() == 5 && h.size() == 5 && n[1] > 0.3f && h[1] >= n[1], "band and glow: both qualities draw the edge");
         }
     }
 

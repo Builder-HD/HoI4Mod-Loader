@@ -53,7 +53,7 @@ Current features:
 | `province_terrain` | engine (needs `lifecycle`) | `hoi4_loader_plugin_province_terrain` | `set_province_terrain`, `reset_province_terrain`, `province_has_terrain`, `state_has_terrain`: change provinces' terrain category at runtime (movement, combat, supply, attrition; not the map's look), saved, see below |
 | `engine_on_actions` | engine (needs `lifecycle`) | `hoi4_loader_plugin_engine_on_actions` | on_actions vanilla never fires: `on_construction_finished`, `on_technology_researched`, `on_battle_started`, `on_battle_won`, `on_battle_lost`, `on_division_trained`, `on_division_destroyed`, `on_naval_battle_won`, `on_naval_battle_lost`, `on_ship_sunk`, `on_decision_taken`, `on_province_captured`, `on_focus_completed`, and the data commands `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province`, see below |
 | `map_adjacency` | engine (needs `lifecycle`) | `hoi4_loader_plugin_map_adjacency` | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable`: close and open borders between provinces and whole states at runtime (as `map/adjacencies.csv`'s and `history/states`' impassable), saved, see below |
-| `attention_area` | engine (needs `lifecycle`) | `hoi4_loader_plugin_attention_area` | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `has_attention_area`: mark any set of provinces on the map (a line and a fill shader each, built-in or a mod's own) and move the camera to it; display only, not saved, see below |
+| `attention_area` | engine (needs `lifecycle`) | `hoi4_loader_plugin_attention_area` | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `set_attention_area_quality`, `has_attention_area`: mark any set of provinces on the map (a line and a fill shader each, built-in or a mod's own) and move the camera to it; display only, not saved, see below |
 
 On an unknown build the file tier stays on, the engine tier is off, and `loader.log` lists the
 disabled features and prints the exact line to add to `loader_config.ini`. A feature whose init
@@ -169,7 +169,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `set_province_terrain`, `reset_province_terrain`, `province_has_terrain`, `state_has_terrain` | `scripted_triggers/hoi4_loader_feature_province_terrain.txt` |
 | the engine on_actions, `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province` | `scripted_triggers/hoi4_loader_feature_engine_on_actions.txt` |
 | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable` | `scripted_triggers/hoi4_loader_feature_map_adjacency.txt` |
-| `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `has_attention_area` | `scripted_triggers/hoi4_loader_feature_attention_area.txt` |
+| `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `set_attention_area_quality`, `has_attention_area` | `scripted_triggers/hoi4_loader_feature_attention_area.txt` |
 
 - **Combinations:** a block that combines features needs each feature's stub and guard, e.g.
   `air_superiority` inside `strategic_region` needs both `region_control` and `region_scope`.
@@ -2348,6 +2348,7 @@ add_attention_area = {
 remove_attention_area = chi_coast      # or: remove_attention_area = all
 focus_attention_area = { id = chi_coast }              # zoom to fit
 focus_attention_area = { id = chi_coast zoom = 600 }   # a chosen camera height (larger = farther out)
+set_attention_area_quality = high                      # smooth fill borders; or: normal (the default)
 has_attention_area = chi_coast                         # trigger
 ```
 
@@ -2438,6 +2439,7 @@ mod replaces a game shader file and shaders from several mods work side by side.
 - Check a shader before shipping it: `loader.log` has the compile check's result for each one,
   and the loader's test tool can splice it into the game's cached shaders for `fxc` (`DEVELOPING.md`).
 - The first start after adding or changing a shader is slower: the game recompiles its map shaders.
+- Fills run in both qualities (see **High quality** below) without any change.
 - Examples: the test mod's (`mod/hoi4_loader_test/gfx/FX/hoi4_loader_patterns/`) `matrix_rain`, `inferno` and `fire_edge` (fills),
   `marching_ants`, `fire_line` and `dna_helix` (lines; `dna_helix` uses `vUV` as along/across coordinates for a turning double helix). `fire_edge` with `fire_line` on top is a fire line: the fill
   scorches and lights the land along the edge with `HL_EdgeDistance`, the line is the burning core.
@@ -2446,6 +2448,27 @@ mod replaces a game shader file and shaders from several mods work side by side.
 scope (as vanilla `goto_state`), so it is safe in multiplayer. It centres the area and sets the
 camera height to fit it; the game's height limits apply. When the area is scattered (its centre
 is far from all of its provinces, like Gotland plus Hainan) the camera stays where it is.
+
+**High quality.** Fills are drawn on a texture of half the map's size, so up close their borders
+show small steps, and `HL_EdgeDistance` can leave small cracks. `set_attention_area_quality = high`
+draws smooth, rounded borders and exact distances instead; the finest details (a tiny island, a
+narrow strait) fade or close. It costs more graphics time, so the default is `normal`: offer it to
+your players as a choice, in a decision, an event option or a button of your own GUI.
+- Country scope. It changes only the machine of the player whose country is the scope, so in
+  multiplayer everyone chooses for themselves, and no game state depends on it.
+- It holds for all areas, those marked now and later ones, and shows at once.
+- Not saved, like the areas: every session starts with `normal`. Keep the choice in a country flag and
+  set it again where you add your areas again, `on_startup` and `on_game_loaded`:
+
+```
+every_country = {
+    limit = { is_ai = no has_country_flag = my_high_quality }
+    set_attention_area_quality = high
+}
+```
+
+- Your own fill shaders need no change. Lines are not affected, nor is anything without the map shader
+  patch (see above).
 
 **Not saved.** Areas belong to the session: they are gone after loading a save or starting another
 game. Add them again from `on_startup` and from `on_game_loaded` (feature `game_loaded`). In
@@ -2464,7 +2487,7 @@ effects are dropped (nothing is marked) and `has_attention_area` is dropped too,
 to the guard.
 
 Examples: the test mod's "Attention Areas" decisions
-(`mod/hoi4_loader_test/common/decisions/hoi4_loader_test_attention_decisions.txt`): China's coast,
+(`mod/hoi4_loader_test/common/decisions/hoi4_loader_test_attention_decisions.txt`): the high quality switch, China's coast,
 Sweden's controlled coast, Gotland plus two provinces, each built-in fill, matrix rain (a state, all
 of China, a random state, a random country), inferno, a fire line and a DNA helix border (both with
 `shader_variables`), clear all.

@@ -6173,6 +6173,64 @@ happens at all.
 "... the map shaders will be patched" or "... left alone"), the compile check in the game process
 ("compile check of N mod shader(s)"), the alpha guard, the hover mark's white slot.
 
+## M17: `band` and `glow` drew nothing (2026-12-24, branch `fix/edge-distance`)
+
+- **Cause:** fxc (`d3dcompiler_47`) dropped the search in `HL_EdgeDistance`: a `return` in an `[unroll]` loop
+  inside a `[loop]`. The compiled helper is `mov o0, 1.0` with no texture read, at /Od, /O1 and /O3, without
+  a warning; the game's own compiled terrain shader shows the same. It always gave the maximum, so `band`,
+  `glow` and the test mod's `fire_edge` had no edge. (M12's "barely visible" glow was this.)
+- **Fix:** no `return` in the loops. The six radii would have shown as six steps along the border, so the
+  search now walks eight rays a texel at a time and then takes the nearest texel around the hit; the
+  distance to its square changes smoothly.
+- **Scale:** the texture is 2816 x 1024 on the GPU, half the map (measured on 1.20.2.1), so a texel is two
+  map pixels. The helper scales by `MAP_SIZE_X` / texture width.
+- **Second cause, seen in the first game test:** `band` stayed invisible in cyan but not in yellow. The game
+  reads the stripe texture as **sRGB**, so the shader gets red, green and blue in linear light. Read off the
+  map with a debug fill drawing the bytes as bits: 7 -> 1, 34 -> 4, 223 -> 188, 250 -> 244, exactly the sRGB
+  curve (alpha, and so the ids, is not affected). The dispatcher took them for the stored bytes: the
+  strength in their low 2 bits came out wrong for many colours (cyan: 0), and declared variables came
+  out bent (0.5 as 0.21). `HL_DecodeMask` now converts back to the bytes first. vMask.rgb stays the colour in
+  linear light, as the map shader works in; variables named red, green or blue likewise (as
+  before, so existing fire shaders keep their colours); every other variable is what script set.
+- `shader_patterns_test` runs the helper on Windows' software renderer (WARP), half-size and map-sized:
+  error below 0.1 map pixels, no steps.
+
+## M18: smooth fill borders, an option (2026-12-24, branch `feature/smooth-fill-borders`)
+
+Owner: can the "blockiness" be smoothed out, and can a mod let its players switch that on? The blocks are
+texels of the half-size texture (M17), 2 x 2 map pixels each; the bilinear blend of M12 softens the steps
+but follows them.
+
+- **Switch:** `set_attention_area_quality = normal | high`, country scope, only on the machine whose player
+  has that country (as `focus_attention_area`), so no game state and no other player is touched. `normal` is
+  the default and draws exactly what it drew before (offline: no difference). Reset when a game is entered.
+- **How the shader knows:** the area's texel. With n fills, the ids 1 .. n are normal, n + 1 .. 2 n the same
+  shaders in high quality, so a switch only repaints the areas. The range kept free of the game's own stripe
+  alphas (M15) is therefore 2 n wide.
+- **Contour (high):** the 36 texels around a pixel weighted with a Gaussian (exp(-0.6 d^2), sigma 0.9
+  texels). The total weight of texels with an id is a smooth field; `smoothstep( 0.25, 0.6 )` of it is the
+  fill's opacity. A 4 x 4 cubic B-spline was tried first: no steps, but still wavy coasts. Price of the wider
+  one: details of one texel fade (small islands, narrow straits close). Neighbouring areas meet directly
+  (normal: both half faded over the ground), and texels are compared whole, so two areas with the same shader
+  and different colours are not mixed by id.
+- **`HL_EdgeDistance` (high):** eight rays miss the nearest texel by more than half a map pixel for 10 % of
+  the pixels (16 rays: 3 %, against an exhaustive search on real map data), seen as cracks in the band. High
+  searches square rings of 2 x 2 blocks with `GatherAlpha`, outwards until a ring is farther than the best:
+  exact.
+- **Cost** (offline on the test GPU, a real cut of the map with four areas, per 4 million pixels): before 1.0
+  ms, normal 1.0 ms, high 2.1 to 2.2 ms; without any area 0.5 ms before, 0.4 ms now. Not measured in the game
+  or on a weaker card.
+- **What made it cheaper:** storing the 36 texels in an array cost normal quality 0.8 ms although it never
+  ran that code (a shader's registers are set aside for its hungriest path); now they are added up while they
+  are read. Inside an area (16 equal alphas) the 36 are not read at all. Skipping blocks of a ring that are
+  farther than the best gained nothing and was dropped.
+- **Restoring the game's colours:** a province whose area changed its fill kept the old fill as "the game's
+  colour", so removing the area later left it there. Switching the quality would have made that common:
+  `ApplyStripes` now gives every province back before it writes the new colours.
+- **In game** (1.20.2.1, together with the stripe fix, single player): nine areas with seven fills; the test mod's
+  `Smooth Borders` decisions switch to high and back at once, also while paused; no streaks in either; after
+  removing all areas the map has the game's own colours. Not tested: multiplayer, loading a save in high.
+
 # Part N: equipment designers for other equipment (`equipment_designers`, investigation)
 
 Branch `feature/equipment-designers` (from `main`). Investigation only, nothing implemented.

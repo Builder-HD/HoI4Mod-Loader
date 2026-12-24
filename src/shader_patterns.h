@@ -64,6 +64,8 @@ bool ParseVariables(const std::string& code, std::vector<Var>* out, std::string*
 //   vMask.a = the area's alpha.
 // line id n, alpha a -> outline colour alpha 2 + n + 0.9 a (vanilla shows the plain colour); the
 //   dispatcher sets the static global HL_LineAlpha = a before calling the line shader.
+// High quality (smooth borders, NOTES.md M18): the same shaders under the ids n + the number of fills,
+//   so the texture alone tells the dispatcher how to draw (up to 64 of the 254 codes).
 const int kMaxFill = 32;
 const int kMaxLine = 32;
 inline int FillAlpha(int id) { return 255 - id; }
