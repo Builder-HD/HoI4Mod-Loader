@@ -40,7 +40,7 @@ Getter_t g_buildingProvince = nullptr, g_buildingState = nullptr;
 uint8_t* g_consPass = nullptr;
 uint8_t* g_researchUpdate = nullptr;
 uint8_t* g_techLevel = nullptr;
-uint32_t g_techTemplate = 0, g_techLevelField = 0, g_techOwner = 0, g_techCountry = 0;
+uint32_t g_techTemplate = 0, g_techLevelField = 0, g_techOwner = 0, g_techCountry = 0, g_techName = 0;
 uint8_t* g_addCombat = nullptr;
 uint32_t g_sideA = 0, g_sideUnits = 0, g_sideCount = 0, g_combatProvince = 0;
 uint8_t* g_battleEnd = nullptr;
@@ -84,6 +84,10 @@ bool Key(const EngineEvent& a, const EngineEvent& b) {
     if (a.province != b.province) return a.province < b.province;
     if (a.state != b.state) return a.state < b.state;
     if (a.token != b.token) return a.token < b.token;
+    if (a.kind == EngineEventKind::Technology) {
+        int c = strcmp(a.name, b.name);
+        if (c != 0) return c < 0;
+    }
     if (a.level != b.level) return a.level < b.level;
     return a.fromTag < b.fromTag;
 }
@@ -148,6 +152,9 @@ bool ReadConstruction(void* construction, void* building, EngineEvent* ev) {
     }
 }
 
+bool ReadName(const void* p, uint32_t off, char* out);
+
+// The technology by its name: the int at template+8 is no token (half of a vtable pointer).
 bool ReadTech(void* status, EngineEvent* ev) {
     __try {
         const void* tmpl = Rd<const void*>(status, g_techTemplate);
@@ -155,9 +162,8 @@ bool ReadTech(void* status, EngineEvent* ev) {
         void* country = owner ? Rd<void*>(owner, g_techCountry) : nullptr;
         ev->kind = EngineEventKind::Technology;
         ev->tag = TagOf(country);
-        ev->token = tmpl ? Rd<int>(tmpl, 8) : 0;
         ev->level = Rd<int>(status, g_techLevelField);
-        return ev->tag > 0 && ev->token;
+        return ev->tag > 0 && ReadName(tmpl, g_techName, ev->name);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Fault("a researched technology");
         return false;
@@ -591,6 +597,7 @@ void ResolveEngineEvents() {
         g_techOwner = Rd<uint32_t>(p, kSigEvTechOwnerDisp);
         g_techCountry = Rd<uint32_t>(p, kSigEvTechCountryDisp);
     }
+    if ((p = SigFindUnique("ev_tech_name", kSigEvTechName)) != nullptr) g_techName = Rd<uint8_t>(p, kSigEvTechNameDisp);
     uint8_t* sides = SigFindUnique("ev_battle_sides", kSigEvBattleSides);
     uint8_t* loc = SigFindUnique("ev_combat_location", kSigTerrainCombatLocation);
     if (sides && loc) {
@@ -643,9 +650,9 @@ void ResolveEngineEvents() {
     void** vt = FindVtableByRtti(".?AVCHourlyTickCommand@@", &slots);
     if (vt && slots > 10) g_hourlyTick = (uint8_t*)vt[10];
     Log("Engine events: construction %s (country +0x%x, type +0x%x, tag +0x%x), tech %s (template +0x%x, level +0x%x, owner "
-        "+0x%x/+0x%x), battles: sides +0x%x (units +0x%x/+0x%x), province +0x%x; hourly tick %s; state id +0x%x",
+        "+0x%x/+0x%x, name +0x%x), battles: sides +0x%x (units +0x%x/+0x%x), province +0x%x; hourly tick %s; state id +0x%x",
         g_consDone ? "yes" : "no", g_consCountry, g_consType, g_tagOffset, g_techLevel ? "yes" : "no", g_techTemplate,
-        g_techLevelField, g_techOwner, g_techCountry, g_sideA, g_sideUnits, g_sideCount, g_combatProvince,
+        g_techLevelField, g_techOwner, g_techCountry, g_techName, g_sideA, g_sideUnits, g_sideCount, g_combatProvince,
         g_hourlyTick ? DescribeAddress(g_hourlyTick).c_str() : "-", g_stateIdDisp);
 }
 
@@ -656,7 +663,7 @@ bool HaveEngineEvent(EngineEventKind kind) {
             return g_consDone && g_consPass && g_buildingProvince && g_buildingState && g_stateIdDisp && HaveStateScopes() &&
                    HaveProvinceIds();
         case EngineEventKind::Technology:
-            return g_techLevel && g_researchUpdate && g_techOwner && g_techCountry;
+            return g_techLevel && g_researchUpdate && g_techOwner && g_techCountry && g_techName;
         case EngineEventKind::BattleStarted:
             return g_addCombat && g_sideA && g_vtLandCombat && HaveMilitaryCounts() && HaveProvinceIds();
         case EngineEventKind::BattleWon:
