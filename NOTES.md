@@ -13019,3 +13019,13 @@ its own with a modifier "International Port" (recruitable population, defence) a
 
 - `equipment` and `manpower` in `armies` can be ranges; every division draws both values on its own, the same in every
   generation. Lentia: reserves 70 to 80%, cavalry 80 to 90%, infantry 30 to 45%, the guard full. Not seen in game.
+
+## W24: Norheim and Norse Resistance (2026-12-24)
+
+- New part `releasables`: a country with cores but no states, with its own tag, history, flag, names and an infantry template.
+  Its tag is made after the map's own tags, so those don't move.
+- `state_modifiers` can end with `gone_under` (the modifier's `remove_trigger`): the resistance goes when Norheim owns the state.
+- Norse land was measured from the export: every sampled pixel of a Lentian state takes the culture of the nearest Azgaar
+  cell. 22 states are 76% Norse or more, the next one is 45% and stays out. Lentia keeps its cores, so the game's own
+  resistance (occupied land only) does nothing there; the modifier uses local_factories, local_manpower and the like.
+- Checked by the validator, the reference check and the script simulation. Not seen in game.

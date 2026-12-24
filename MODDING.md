@@ -3109,7 +3109,7 @@ with the closest names.
 | `factions` | a faction template of its own (`common/factions/templates/mapgen_scenario.txt`); the first member creates it, the others join (`add_to_faction`) |
 | `opinions` | an opinion modifier (`common/opinion_modifiers`); `from` countries get it towards `to` countries, both ways with `mutual` |
 | `spirits` | a national spirit (`common/ideas`, `picture` without `GFX_idea_`), given in the countries' history. Optional: `rules` (`{"can_not_declare_war": true}`), `no_guarantees: true` (the country can't guarantee others while it has the spirit), `ends_when` (a game trigger that removes the spirit) |
-| `state_modifiers` | a dynamic modifier (`common/dynamic_modifiers`) added in the states' history |
+| `state_modifiers` | a dynamic modifier (`common/dynamic_modifiers`) added in the states' history. `gone_under`: countries that end it by owning the state |
 | `cores`, `claims` | cores removed or added, claims added, in the states' history; a removed core is also removed at the start (`on_startup`), since the game gives the owner a core on a state nobody has one on. The owner then holds it as a colony state (2% of its manpower, fewer resources and factories). |
 | `buildings` | province buildings (forts, naval bases) set to a level at the victory point `at`, in its state's history |
 | `names` | countries renamed: `name`, and optionally `long` (the full name) and `adjective`. The tag stays, and the other parts may use the old or the new name. |
@@ -3119,6 +3119,7 @@ with the closest names.
 | `no_flips` | countries that can't use the game's own decisions to change the government or hold down its parties (civil war, referendum, raids, bans, press censorship). They don't get the game's events that do so either. The mod gets copies of the game's `00_decision_categories.txt`, `political_decisions.txt` and `PoliticalEvents.txt` for it |
 | `armies` | the divisions a `country` starts with, instead of the generated ones: `templates` (battalions, support, priority, picture, lock, a cap on how many) and `divisions` that stand in the capital or along the border with a country or a state, at full strength or with a part of their equipment and manpower (a number, or a range such as `[0.7, 0.8]` for a different value per division). The format is at the top of `tools/mapgen/army.py` |
 | `foreign_aid` | a decision for a `country` to ask others with the same `ideology` for help, during a civil war or always. They send divisions of a `template`, guns and manpower, or nothing, depending on their opinion. The format is at the top of `tools/mapgen/foreign_aid.py` |
+| `releasables` | countries that don't exist at the start but have cores on their `states` (the owner keeps its own), so they can be released: by an effect (`release`), the game's release menu or a peace treaty. Name, colour, flag, party support, a name per ideology and people's names; other parts can use them by name. The format is at the top of `tools/mapgen/releasable.py` |
 
 Names get the key `mapgen_` plus the name in lower case (localisation in `mapgen_scenario_l_english.yml`).
 
