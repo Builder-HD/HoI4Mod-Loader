@@ -6,6 +6,11 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Fix: stripes along the border of an attention area with a fill shader** (`attention_area`; NOTES.md
+  M16). The game halves the stripe texture before the shaders read it, which mixed the fill shader's
+  id with its neighbour's value along the border; the map then drew that as faint diagonal stripes in the
+  area's colour. The loader now keeps the ids whole in the 2 x 2 blocks the game averages.
+
 ## 0.7.3-beta (2026-12-20), script version 3
 
 - **Game 1.20.2.1** (`v1.20.2.1.0f3f`, Steam update of 2026-12-18) is listed in `loader_config.ini`,

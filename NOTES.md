@@ -5953,7 +5953,8 @@ Owner's request: no hardcoded looks; use shaders for everything, a "line shader"
 - **Folders:** `gfx/FX/hoi4_loader_patterns/line/` (`HL_Line_<name>`) and `fill/` (`HL_Fill_<name>`, now
   with the mask sampler as fourth argument).
 - **`HL_EdgeDistance(Mask, vUV, max)`**, added before the fill shaders: map pixels to the nearest texel
-  with another code (8 rays x 6 radii, exact `Load`s; the mask is map-sized, so 1 texel = 1 map px).
+  with another code (8 rays x 6 radii, exact `Load`s; the mask is map-sized, so 1 texel = 1 map px:
+  wrong, it is half the map's size, M16).
   Bands, glows and scorched edges are fills built on it; a line cannot be wider than the game's strip.
 - **Fallbacks:** the file patches set `Patched(kind)`; an unpatched kind gets plain values (fill alpha
   255 = full vanilla stripes, line alpha = the area's alpha = plain outline), logged once.
@@ -6172,6 +6173,36 @@ happens at all.
 `air_scenarios_test`, `native_script_test`. **Not run in game:** the use detection (the log line
 "... the map shaders will be patched" or "... left alone"), the compile check in the game process
 ("compile check of N mod shader(s)"), the alpha guard, the hover mark's white slot.
+
+## M16: stripes along an area's border (2026-12-24, branch `fix/attention-area-stripe`)
+
+Owner: a subtle colour stripe still shows along the border of areas with a fill shader, depending on
+where the border lies. Reproduced on 1.20.2.1 with areas marked at game start and no line shader (a
+line covers it): soft diagonal streaks in the area's colour hug the border of The Netherlands
+(`matrix_rain`) and Czechoslovakia (`glow`).
+
+- **Cause: the texture on the GPU is half the size of the image.** The painted CPU image (mask +0x30) is
+  5632 x 2048 and clean (a memory dump holds only the ids' alphas and 0), but `GetDimensions` in the
+  terrain shader gives **2816 x 1024**, and the alphas along an edge are exact quarters of the id's: each
+  texel is the average of a 2 x 2 block. (M9 to M12 took the texture for map-sized.) An edge texel
+  such as 0.5 x 250 = 125 is no id, so the exact `Load`s of M12 find "the game's own stripes" there and the
+  vanilla function draws them in the area's colour. Whether it shows depends on whether the border
+  runs through blocks or between them, and on where the diagonal stripes fall. The average of an id
+  and a strong game stripe, or of two areas, can also be another shader's id.
+- **Fix:** `StripePaintDetour` works on the image after the game's paint and before the upload: every 2 x 2
+  block with an id and something else gets one value, the id most of its pixels have (`stripe_snap.h`).
+  The average is then exact. An area grows by at most one map pixel. The blocks are looked for after a
+  paint of the whole image (an area change always causes one) and written again after a paint of
+  single provinces. The shader is unchanged.
+- **In-game test (1.20.2.1, same start and views as the reproduction):** the streaks and the red marks are
+  gone; the pattern runs to the border on land and at sea, also after switching to the supply map mode
+  and back. The search over the whole image takes 6.5 ms per whole repaint (1868 blocks), writing 0.02 ms.
+  Not tested: areas next to occupied land, single-province paints during play.
+- Read with `texture_quality=0`; other values of that setting were not measured. At full size
+  the uniform blocks do no harm; an average over 4 x 4 would bring the streaks back.
+- **Found, not fixed here:** the compiler folds `HL_EdgeDistance` to its maximum (disassembly of a
+  terrain shader calling it: a constant), so `band` and `glow` draw nothing. Its `[unroll]` / `[loop]` nest
+  with a `return` inside is the suspect.
 
 # Part N: equipment designers for other equipment (`equipment_designers`, investigation)
 
