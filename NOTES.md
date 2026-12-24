@@ -6195,25 +6195,38 @@ happens at all.
 - `shader_patterns_test` runs the helper on Windows' software renderer (WARP), half-size and map-sized:
   error below 0.1 map pixels, no steps.
 
-## M18: smooth fill borders (2026-12-24, branch `feature/smooth-fill-borders`)
+## M18: smooth fill borders, an option (2026-12-24, branch `feature/smooth-fill-borders`)
 
-Owner: can the "blockiness" be smoothed out? The blocks are texels of the half-size texture (M17), 2 x 2
-map pixels each; the bilinear blend of M12 softens the steps but follows them.
+Owner: can the "blockiness" be smoothed out, and can a mod let its players switch that on? The blocks are
+texels of the half-size texture (M17), 2 x 2 map pixels each; the bilinear blend of M12 softens the steps
+but follows them.
 
-- **Contour:** the dispatcher weights the 36 texels around a pixel with a Gaussian (exp(-0.6 d^2), sigma 0.9
+- **Switch:** `set_attention_area_quality = normal | high`, country scope, only on the machine whose player
+  has that country (as `focus_attention_area`), so no game state and no other player is touched. `normal` is
+  the default and draws exactly what it drew before (offline: no difference). Reset when a game is entered.
+- **How the shader knows:** the area's texel. With n fills, the ids 1 .. n are normal, n + 1 .. 2 n the same
+  shaders in high quality, so a switch only repaints the areas. The range kept free of the game's own stripe
+  alphas (M15) is therefore 2 n wide.
+- **Contour (high):** the 36 texels around a pixel weighted with a Gaussian (exp(-0.6 d^2), sigma 0.9
   texels). The total weight of texels with an id is a smooth field; `smoothstep( 0.25, 0.6 )` of it is the
   fill's opacity. A 4 x 4 cubic B-spline was tried first: no steps, but still wavy coasts. Price of the wider
-  one: details of one texel fade (small islands, narrow straits close).
-- Two neighbouring areas now meet directly (before: both half faded over the ground), and texels are compared
-  whole, so two areas with the same shader and different colours no longer mix by id.
-- **`HL_EdgeDistance`:** eight rays missed the nearest texel by more than half a map pixel for 10 % of the
-  pixels (16 rays: 3 %, against an exhaustive search on real map data), seen as cracks in the band. Now
-  square rings of 2 x 2 blocks with `GatherAlpha`, outwards until a ring is farther than the best: exact.
-- **Cost** (offline on the test GPU, a real cut of the map with four areas, per 4 million pixels):
-  0.95 ms before, 2.7 ms now; without any area 0.45 ms before, 1.0 ms now (nine `GatherAlpha` find nothing
-  painted and it returns). Not measured in the game or on a weaker card.
-- **In game** (1.20.2.1, together with the stripe fix): solid, band, glow, stripes, matrix_rain and fire_edge
-  areas have rounded borders, no streaks. `fire_edge` is nearly white at the edge: its own numbers (core x 1.8).
+  one: details of one texel fade (small islands, narrow straits close). Neighbouring areas meet directly
+  (normal: both half faded over the ground), and texels are compared whole, so two areas with the same shader
+  and different colours are not mixed by id.
+- **`HL_EdgeDistance` (high):** eight rays miss the nearest texel by more than half a map pixel for 10 % of
+  the pixels (16 rays: 3 %, against an exhaustive search on real map data), seen as cracks in the band. High
+  searches square rings of 2 x 2 blocks with `GatherAlpha`, outwards until a ring is farther than the best:
+  exact.
+- **Cost** (offline on the test GPU, a real cut of the map with four areas, per 4 million pixels): before 1.0
+  ms, normal 1.0 ms, high 2.1 to 2.2 ms; without any area 0.5 ms before, 0.4 ms now. Not measured in the game
+  or on a weaker card.
+- **What made it cheaper:** storing the 36 texels in an array cost normal quality 0.8 ms although it never
+  ran that code (a shader's registers are set aside for its hungriest path); now they are added up while they
+  are read. Inside an area (16 equal alphas) the 36 are not read at all. Skipping blocks of a ring that are
+  farther than the best gained nothing and was dropped.
+- **Restoring the game's colours:** a province whose area changed its fill kept the old fill as "the game's
+  colour", so removing the area later left it there. Switching the quality would have made that common:
+  `ApplyStripes` now gives every province back before it writes the new colours.
 
 # Part N: equipment designers for other equipment (`equipment_designers`, investigation)
 

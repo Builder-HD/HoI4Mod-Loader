@@ -278,7 +278,7 @@ SRWLOCK g_stripeLock = SRWLOCK_INIT;
 std::vector<StripeArea> g_stripeWant;     // guarded by g_stripeLock
 bool g_stripeChanged = false;             // guarded: g_stripeWant changed since the last paint
 std::vector<int64_t> g_stripeSaved;       // guarded: per province, the game's colour where ours went (-1: none)
-std::vector<int> g_stripeMine;            // guarded: provinces holding our colour
+std::vector<std::pair<int, uint32_t>> g_stripeMine;  // guarded: provinces holding our colour, and that colour
 int g_stripeIds = 0;                      // guarded: fill ids the patched shader decodes (alphas 255 - n .. 254)
 int g_stripeSeen[8] = {}, g_stripeSeenCount = 0;  // guarded: game alphas moved out of that range (logged once each)
 volatile long g_stripeFaultLogged = 0, g_stripeFirstLogged = 0;
@@ -314,21 +314,20 @@ bool ApplyStripes(uint8_t* mask, const std::vector<StripeArea>& want, bool chang
         if ((int)g_stripeSaved.size() != count) g_stripeSaved.assign((size_t)count, -1);
         bool repaint = false;
         if (changed) {
-            // Give the game back what it had in provinces no longer wanted (0 where it had nothing;
-            // a later map mode refresh corrects a colour that went stale meanwhile).
-            std::vector<char> wanted((size_t)count, 0);
-            for (const StripeArea& a : want)
-                for (int p : a.provinces)
-                    if (p > 0 && p < count) wanted[p] = 1;
-            for (int p : g_stripeMine) {
-                if (p >= count || wanted[p]) continue;
+            // Give the game back what it had, also where an area stays: its colour may be another now
+            // (replaced, or drawn in the other quality), and the old one must not be taken for the
+            // game's below. 0 where the game had nothing; a later map mode refresh corrects a colour that
+            // went stale meanwhile. A colour the game wrote over ours is newer: kept.
+            for (const auto& mine : g_stripeMine) {
+                int p = mine.first;
+                if (p >= count || colours[p] != mine.second) continue;
                 colours[p] = g_stripeSaved[p] >= 0 ? (uint32_t)g_stripeSaved[p] : 0;
                 g_stripeSaved[p] = -1;
             }
             g_stripeMine.clear();
             for (const StripeArea& a : want)
                 for (int p : a.provinces)
-                    if (p > 0 && p < count) g_stripeMine.push_back(p);
+                    if (p > 0 && p < count) g_stripeMine.push_back({p, a.rgba});
             repaint = true;
         }
         for (const StripeArea& a : want)

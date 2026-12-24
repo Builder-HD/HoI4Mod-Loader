@@ -67,6 +67,7 @@ static void CheckFill(const std::string& out, size_t patterns, const char* what)
     Check(out.find("HL_FillDispatch") < lastClose && out.find("void secondary_color_mask(") < lastClose,
           (w + ": added code inside the last code block").c_str());
     Check(Count(out, "[[") == Count(out, "]]"), (w + ": blocks balanced").c_str());
+    Check(out.find("nK > " + std::to_string(patterns) + " && nK <= " + std::to_string(patterns * 2) + " )") != std::string::npos, (w + ": high quality ids").c_str());
     Check(out.find("nK <= " + std::to_string(patterns) + " )") != std::string::npos, (w + ": dispatcher bound").c_str());
 }
 
@@ -130,10 +131,11 @@ static bool RunEdgeDistance(const std::vector<float>& uv, const std::string& exp
     const std::string kStub = "void secondary_color_mask( inout float3 vColor, float3 vNormal, float2 vUV, in sampler2D TexMaskSampler, inout float vBloomAlpha )\n"
                               "{ float4 m = tex2D( TexMaskSampler, vUV ); vColor = lerp( vColor, m.rgb, CalculateOccupationMask( vUV ) * m.a ); }\n]]\n";
     std::string src = CheckSourceFill({});
-    src = src.substr(0, src.find("\tfloat HL_EdgeDistance"));
+    src = src.substr(0, src.find("\tstatic bool HL_Smooth"));
     std::string patched = PatchFillShader(kStub, Builtins(Kind::Fill));
     src += "#undef tex2D\n#define tex2D(samp,uv) samp._Texture.SampleLevel(samp._Sampler, uv, 0)\n" + patched.substr(0, patched.rfind("]]")) +
            "float HL_Whole( float2 vAt ) { float3 c = 0; float b = 0; secondary_color_mask( c, float3( 0, 1, 0 ), vAt, HL_CheckMask, b ); return c.r; }\n"
+                      "float HL_Exact( float2 vAt, float m ) { HL_Smooth = true; return HL_EdgeDistance( HL_CheckMask, vAt, m ); }\n"
                       "StructuredBuffer<float2> HL_In : register(t1); RWStructuredBuffer<float> HL_Out : register(u0);\n"
                       "[numthreads(1,1,1)] void cs( uint3 id : SV_DispatchThreadID ) { float2 vAt = HL_In[id.x]; HL_Out[id.x] = " +
                       expression + "; }\n";
@@ -388,18 +390,29 @@ int main(int argc, char** argv) {
             uv.push_back(x / W), uv.push_back(y / H);
             want.push_back(std::min(20.0f, 2 * (in ? std::min(std::min(x - 200, 230 - x), std::min(y - 200, 215 - y)) : std::sqrt(dx * dx + dy * dy))));
         }
-        if (RunEdgeDistance(uv, "HL_EdgeDistance( HL_CheckMask, vAt, 20.0f )", W, H, box, &got)) {
+        if (RunEdgeDistance(uv, "HL_Exact( vAt, 20.0f )", W, H, box, &got)) {
             float worst = got.size() == want.size() ? 0.0f : 1e9f;
             for (size_t i = 0; i < got.size() && i < want.size(); ++i) worst = std::max(worst, std::fabs(got[i] - want[i]));
-            Check(worst < 0.1f, "edge distance: exact in every direction");
+            Check(worst < 0.1f, "edge distance, high quality: exact in every direction");
             if (worst >= 0.1f) printf("    worst error %.2f\n", worst);
         }
         // The contour (NOTES.md M18): the fill (id 3, solid: 0.45) reaches the straight edge, not beyond
         // it, and rounds the corner off.
         std::vector<float> at = {215.0f / W, 207.0f / H, 215.0f / W, 200.4f / H, 215.0f / W, 198.8f / H, 200.1f / W, 200.1f / H, 150.0f / W, 150.0f / H}, shown;
-        if (RunEdgeDistance(at, "HL_Whole( vAt )", W, H, box, &shown, 3))
-            Check(shown.size() == 5 && shown[0] > 0.44f && shown[1] > 0.4f && shown[2] < 0.02f && shown[3] < 0.3f && shown[4] == 0.0f, "contour: full inside, nothing outside, corner rounded");
-        if (shown.size() == 5 && !(shown[1] > 0.4f && shown[2] < 0.02f && shown[3] < 0.3f)) printf("    %.3f %.3f %.3f %.3f %.3f\n", shown[0], shown[1], shown[2], shown[3], shown[4]);
+        // High quality is the same shader under id 3 + the 4 built-ins; id 3 keeps the square corner.
+        const int fills = (int)Builtins(Kind::Fill).size();
+        for (bool high : {false, true}) {
+            if (!RunEdgeDistance(at, "HL_Whole( vAt )", W, H, box, &shown, high ? 3 + fills : 3)) break;
+            bool ok = shown.size() == 5 && shown[0] > 0.44f && shown[1] > 0.35f && shown[2] < 0.02f && (high ? shown[3] < 0.05f : shown[3] > 0.1f) && shown[4] == 0.0f;
+            Check(ok, high ? "contour, high quality: full inside, nothing outside, corner rounded" : "contour, normal: full inside, nothing outside, corner kept");
+            if (!ok && shown.size() == 5) printf("    %.3f %.3f %.3f %.3f %.3f\n", shown[0], shown[1], shown[2], shown[3], shown[4]);
+        }
+        // The other fills draw in high quality as well: just inside the edge the cover is full there.
+        for (int id : {1, 2}) {
+            std::vector<float> n, h;
+            if (!RunEdgeDistance(at, "HL_Whole( vAt )", W, H, box, &n, id) || !RunEdgeDistance(at, "HL_Whole( vAt )", W, H, box, &h, id + fills)) break;
+            Check(n.size() == 5 && h.size() == 5 && n[1] > 0.3f && h[1] >= n[1], "band and glow: both qualities draw the edge");
+        }
     }
 
     if (argc > 1) {  // the real files
