@@ -10,6 +10,9 @@ power and takes "percent" off the debt to the chosen country at once. It is a de
 with modifiers of its own, and the same country can be paid again after that. While at war with a country, the debt to it can be dropped for free. The
 debt to a country that no longer exists lapses. The spirit and the screen end when nothing is owed.
 
+Script of a mod can reach in: the variable <key>_cost is what a payment costs, <key>_owed<n> and <key>_total what
+is owed (call <key>_update after a change). The flag <key>_over is set at the end, <key>_dropped by the first dropped debt.
+
 The screen looks like the one of struggle.py: a card for every country, with its flag from the mod."""
 import os
 
@@ -62,7 +65,7 @@ def write(out, items, resolve, key, names, write_text, error):
               "force_update_dynamic_modifier = yes", "}"]
         effects += e
         startup += ["%s = {" % tag] + ["set_variable = { %s_owed%d = 100 }" % (p, k) for k in idx] + [
-            "set_variable = { %s_c = 1 }" % p, "%s_update = yes" % p, "}"]
+            "set_variable = { %s_c = 1 }" % p, "set_variable = { %s_cost = %d }" % (p, pay["cost"]), "%s_update = yes" % p, "}"]
 
         # Every week: lapsed debts, and the AI looks at a country it owes to (one it is at war with first).
         weekly += ["on_weekly_%s = {" % tag, "effect = {", "if = {", "limit = {", "tag = %s" % tag, "NOT = { has_country_flag = %s_over }" % p, "}", "%s_update = yes" % p,
@@ -85,7 +88,7 @@ def write(out, items, resolve, key, names, write_text, error):
             q, busy = "%s_pay%d" % (p, k), "%s_paid%d" % (p, k)
             loc += [(q, "Pay %s" % names[t]), (q + "_desc", "One more shipment, one line less on the bill."),
                     (q + "_tt", "Debt to %s: §G-%d%%§!" % (names[t], pay["percent"]))]
-            runs += ["%s = {" % q, "icon = generic_fundraising", "cost = %d" % pay["cost"], "days_remove = %d" % pay["days"], "days_re_enable = 0",
+            runs += ["%s = {" % q, "icon = generic_fundraising", "cost = var:%s_cost" % p, "days_remove = %d" % pay["days"], "days_re_enable = 0",
                      "visible = {", "OR = {", "has_country_flag = %s" % busy, "AND = {", running, is_k, left, "}", "}", "}",
                      "available = { NOT = { has_country_flag = %s } }" % busy,
                      "modifier = {"] + ["%s = %s" % (x, _num(y)) for x, y in pay["modifiers"].items()] + ["}", "complete_effect = {",
@@ -98,7 +101,7 @@ def write(out, items, resolve, key, names, write_text, error):
         loc += [(z, "Illegally drop the reparations to [%s_chosen_name]" % p), (z + "_desc", "We are at war with them. Let them come and collect."),
                 (z + "_tt", "Debt to [%s_chosen_name]: §Gnothing left§!" % p)]
         deco += ["%s = {" % p] + runs + ["%s = {" % z, "icon = generic_break_treaty", "cost = 0", "days_re_enable = 0", "visible = {", running] + war + ["}", "complete_effect = {",
-                 "custom_effect_tooltip = %s_tt" % z, "hidden_effect = {"] + drop + ["%s_update = yes" % p, "}", "}", "ai_will_do = { base = 100 }", "}", "}"]
+                 "custom_effect_tooltip = %s_tt" % z, "hidden_effect = {", "set_country_flag = %s_dropped" % p] + drop + ["%s_update = yes" % p, "}", "}", "ai_will_do = { base = 100 }", "}", "}"]
 
         # The screen.
         x0 = (502 - (n * PITCH - (PITCH - CARD_W))) // 2

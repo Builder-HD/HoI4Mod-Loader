@@ -31,16 +31,17 @@ fight each other (struggle.py). reparations: a debt to other countries, paid off
 change the government or hold down its parties (civil war, referendum, raids, bans, press censorship),
 and that don't get the game's events that do so. armies: the divisions a country starts with (army.py). foreign_aid:
 a country asks others with its ideology for divisions or guns (foreign_aid.py).
+cosmetic_tags: names, colours and flags for set_cosmetic_tag; files: script written by hand (extra.py).
 """
 import difflib
 import glob
 import os
 import re
 
-from . import army, foreign_aid, releasable, reparations, struggle
+from . import army, extra, foreign_aid, releasable, reparations, struggle
 
 KINDS = ("factions", "opinions", "spirits", "state_modifiers", "cores", "claims", "buildings", "names", "struggles", "reparations", "popularities", "no_flips",
-         "armies", "foreign_aid", "releasables")
+         "armies", "foreign_aid", "releasables", "cosmetic_tags", "files")
 
 
 class ScenarioError(ValueError):
@@ -332,6 +333,10 @@ def write(out, sc, names, tags, write_text, write_bytes, game, world):
         loc += foreign_aid.write(out, sc["foreign_aid"], lambda c: R.countries([c])[0], key, write_text, ScenarioError)
         count["foreign_aid"] = len(sc["foreign_aid"])
 
+    if sc.get("cosmetic_tags"):     # after the struggles, which write the same file
+        loc += extra.write_cosmetics(out, sc["cosmetic_tags"], game, list(struggle.IDEOLOGY), write_text, write_bytes)
+        count["cosmetic_tags"] = len(sc["cosmetic_tags"])
+
     popular = {}            # tag -> {ideology: percent}
     for pp in sc.get("popularities", []):
         if sum(pp["support"].values()) != 100:
@@ -391,4 +396,7 @@ def write(out, sc, names, tags, write_text, write_bytes, game, world):
         for p, levels in built.get(st, ()):
             text = set_province_buildings(text, p, levels)
         write_text(path, text)
+    if sc.get("files"):             # last: they may not replace a file from above
+        extra.write_files(out, sc["files"], R, write_text, ScenarioError)
+        count["files"] = len(sc["files"])
     return ", ".join("%d %s" % (n, k.replace("_", " ")) for k, n in count.items() if n)
