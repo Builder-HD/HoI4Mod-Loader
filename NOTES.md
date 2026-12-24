@@ -13029,3 +13029,9 @@ its own with a modifier "International Port" (recruitable population, defence) a
   cell. 22 states are 76% Norse or more, the next one is 45% and stays out. Lentia keeps its cores, so the game's own
   resistance (occupied land only) does nothing there; the modifier uses local_factories, local_manpower and the like.
 - Checked by the validator, the reference check and the script simulation. Not seen in game.
+
+## W25: States can be renamed (2026-12-24)
+
+- `names` takes `state` as well as `country`. The other parts find the state by its old or new name; its towns keep their names.
+- The state's file is named after it, so a copy of the mod must lose the old file, or the state exists twice.
+- First use: the one Capollan state between Cornelia and Alvania is now the Zuntalli Corridor. Not seen in game.

@@ -26,7 +26,7 @@ A–F; NOTES.md has the findings and test results behind each.
   (`lake_seas`); hand edits by map position (`edits`: new states, straits left out) survive a new
   generation. Sea regions are named by their shape and coast (gulfs, straits, seas off a coast, deeps in
   the open ocean). Politics by name (`scenario`: factions, opinions, national spirits, state modifiers,
-  cores, claims, province buildings, country names and a
+  cores, claims, province buildings, country and state names and a
   decision screen of fighting groups, war reparations, party popularity, civil wars, starting armies, foreign aid,
   releasable countries) are written into the history; a start date before 1936 moves the game's own.
 - **`province_limit` (engine tier, work in progress)** (NOTES.md V6, V8, V9). The border builder and
