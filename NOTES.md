@@ -13035,3 +13035,19 @@ its own with a modifier "International Port" (recruitable population, defence) a
 - `names` takes `state` as well as `country`. The other parts find the state by its old or new name; its towns keep their names.
 - The state's file is named after it, so a copy of the mod must lose the old file, or the state exists twice.
 - First use: the one Capollan state between Cornelia and Alvania is now the Zuntalli Corridor. Not seen in game.
+
+## W26: Lentia's focus tree, script files in the scenario (2026-12-24)
+
+- New part `files`: hand-written script that a new generation keeps, with `[[state:Name]]` and `[[tag:Name]]` as ids. It is
+  written last and can't replace a generated file. New part `cosmetic_tags`: names, colours and flags for `set_cosmetic_tag`,
+  written after the struggles because both extend the game's one common/countries/cosmetic.txt.
+- `reparations`: a payment costs the variable `<key>_cost`, so script can lower it; `<key>_dropped` is set by the first
+  dropped debt.
+- The tree has 112 focuses. A country tree needs `tag`, not `original_tag`, or the rebels of a civil war get it too. Localisation
+  goes to english/replace, because a focus id can also be a text key of the game (march_of_the_eagles).
+- A rebel country that wins is ROOT in on_civil_war_end and keeps its own flags; that is how a revolution started by Lentia
+  becomes its puppet.
+- Seen in game (1.20.2.1): the tree, tooltips, events and decisions; a self-test completed all 112 focuses one after the other
+  without an error from these files. Tested with script help: a won revolution gives a puppet (whose neighbours then count),
+  a Severian mission succeeds, the purge trial names a general. Not tested: a normal game to the end of a path, and balance.
+- This run also put W24's Norheim and W25's corridor on the live map without errors.
