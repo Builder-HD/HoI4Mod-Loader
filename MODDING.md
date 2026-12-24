@@ -52,6 +52,7 @@ Current features:
 | `production_line_pause` | engine (needs `lifecycle`) | `hoi4_loader_plugin_production_line_pause` | tools a mod switches on with global flags: production lines set to 0 factories, and how fast a paused line's efficiency decays; off until a mod sets them, see below |
 | `province_terrain` | engine (needs `lifecycle`) | `hoi4_loader_plugin_province_terrain` | `set_province_terrain`, `reset_province_terrain`, `province_has_terrain`, `state_has_terrain`: change provinces' terrain category at runtime (movement, combat, supply, attrition; not the map's look), saved, see below |
 | `engine_on_actions` | engine (needs `lifecycle`) | `hoi4_loader_plugin_engine_on_actions` | on_actions vanilla never fires: `on_construction_finished`, `on_technology_researched`, `on_battle_started`, `on_battle_won`, `on_battle_lost`, `on_division_trained`, `on_division_destroyed`, `on_naval_battle_won`, `on_naval_battle_lost`, `on_ship_sunk`, `on_decision_taken`, `on_province_captured`, `on_focus_completed`, and the data commands `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province`, see below |
+| `continuous_research` | engine (needs `lifecycle`) | `hoi4_loader_plugin_continuous_research` | technologies a mod lists that start over in their research slot each time they complete, see "Continuous research" |
 | `map_adjacency` | engine (needs `lifecycle`) | `hoi4_loader_plugin_map_adjacency` | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable`: close and open borders between provinces and whole states at runtime (as `map/adjacencies.csv`'s and `history/states`' impassable), saved, see below |
 | `attention_area` | engine (needs `lifecycle`) | `hoi4_loader_plugin_attention_area` | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `has_attention_area`: mark any set of provinces on the map (a line and a fill shader each, built-in or a mod's own) and move the camera to it; display only, not saved, see below |
 
@@ -168,6 +169,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `production_line_pause` (no commands; for guards only) | `scripted_triggers/hoi4_loader_feature_production_line_pause.txt` |
 | `set_province_terrain`, `reset_province_terrain`, `province_has_terrain`, `state_has_terrain` | `scripted_triggers/hoi4_loader_feature_province_terrain.txt` |
 | the engine on_actions, `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province` | `scripted_triggers/hoi4_loader_feature_engine_on_actions.txt` |
+| continuous research (`common/hoi4_loader_continuous_research`) | `scripted_triggers/hoi4_loader_feature_continuous_research.txt` |
 | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable` | `scripted_triggers/hoi4_loader_feature_map_adjacency.txt` |
 | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `has_attention_area` | `scripted_triggers/hoi4_loader_feature_attention_area.txt` |
 
@@ -2237,6 +2239,75 @@ battles (the Italian-Ethiopian war runs from the start); naval battles and ships
 country, focuses for every country. The decision "Events: France declares war on Italy" starts an
 AI-only naval war; "Events: complete Germany's first economy focus" (Germany only) completes a
 focus through `complete_national_focus`.
+
+## Continuous research (`continuous_research`)
+
+A technology that never finishes: each time it completes it gives what the mod says and starts over
+in the same research slot. This is a Hearts of Iron III mechanic reworked for Hearts of Iron IV.
+
+```
+# common/hoi4_loader_continuous_research/my_research.txt
+technologies = { my_improve_armor_speed }
+cost_variable = { my_improve_armor_speed = my_armor_cost }   # optional: a rising cost
+reset_on_stop = { my_improve_armor_speed }                   # optional: stopping loses the cycle's progress
+wide_box = { my_improve_armor_speed }                        # optional: the wide box with its name
+```
+
+The technology itself is an ordinary one in `common/technologies`; nothing about it is fixed by the
+loader:
+
+```
+my_improve_armor_speed = {
+    research_cost = 1                  # the length of a cycle
+    folder = { name = industry_folder position = { x = 0 y = 0 } }
+    allow = {                          # once false, the game takes it out of the slot: the cap
+        hoi4_loader_feature_continuous_research = yes
+        NOT = { check_variable = { my_speed_level > 9 } }
+    }
+    on_research_complete = {           # what a cycle gives
+        add_to_variable = { my_speed_level = 1 }
+        add_equipment_bonus = {
+            name = my_speed_bonus
+            bonus = { armor = { maximum_speed = 0.05 instant = yes } }
+        }
+        country_event = { id = my_events.1 }   # optional: a popup of your own
+    }
+    ai_will_do = { factor = 0 }
+}
+```
+
+- **Wide box:** the research tree shows a technology without equipment as a small square. Listed in
+  `wide_box`, it gets the wide box with its name that equipment has, where the folder has one
+  (`techtree_<folder>_item` in `countrytechtreeview.gui`).
+- **Stopping:** by default, taking the technology out of its slot keeps the current cycle's
+  progress, as in vanilla. Listed in `reset_on_stop`, that progress is thrown away. Completed cycles,
+  and the cost they raised, stay either way.
+- **Rising cost:** `cost_variable` names a country variable that multiplies the technology's cost
+  (`research_cost` x variable; unset or 0 counts as 1, limits 0.01 to 1000). Change it as you like,
+  usually in `on_research_complete`: `set_variable` for your own steps (1, then 1.2, then 1.8), or
+  `multiply_variable` / `add_to_variable` for a steady rise (set it to 1 first). It works by slowing
+  the research: the days left show the raised cost, the base cost in tooltips stays `research_cost`.
+- **Give the bonus in `on_research_complete`.** The technology's level goes back to 0 right after,
+  so its own modifiers and equipment stats do not stay, and `has_tech` is false again. What it
+  unlocks (`enable_equipments` and the like) is not taken back: do not list any.
+- **Popup:** the game's "research finished" window opens each cycle, as for any technology; no
+  script is needed for it. A `country_event` adds one with your own text.
+- **Like any technology** it needs a place in the tech tree: a gridbox
+  `<technology>_tree` in `interface/countrytechtreeview.gui`.
+- **Stopping:** the player picks another technology in the slot, or `allow` becomes false.
+- **AI:** an AI that starts one never picks something else in that slot. Keep `ai_will_do` at 0
+  unless that is wanted, or cap it with `allow`.
+- **Other ways to complete it** (`set_technology`, the research console commands) do not start it
+  over: it stays researched.
+- **`on_technology_researched`** (`engine_on_actions`) fires for every cycle.
+- **Without the loader** keep it out of reach, as the `allow` above does with the guard stub.
+- **If one of the hooks faults** the feature switches off for the session: the guard turns false, and
+  a listed technology completes once and stays researched, as in vanilla. `loader.log` says so.
+- **Multiplayer:** not tested. Every machine needs the same loader and the same definition files.
+
+**Example mod** (`mod/continuous_research_example`): "Improve Speed" (Armor folder; rising cost, wide
+box) and "Improve Industry Capacity" (Industry folder; `reset_on_stop`). Install it with `python -I tools/make_research_example.py "<game folder>" "<mod folder>"`, which adds the
+gridboxes to a copy of the game's tech tree GUI.
 
 ## Map connections (`map_adjacency`)
 

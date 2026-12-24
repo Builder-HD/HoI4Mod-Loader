@@ -1,0 +1,10 @@
+spriteTypes = {
+	spriteType = {
+		name = "GFX_hoi4_cr_armor_speed_medium"
+		texturefile = "gfx/interface/technologies/improved_medium_tank.dds"
+	}
+	spriteType = {
+		name = "GFX_hoi4_cr_industry_medium"
+		texturefile = "gfx/interface/technologies/concentrated_industry.dds"
+	}
+}

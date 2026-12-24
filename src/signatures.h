@@ -1547,6 +1547,47 @@ static const size_t kSigEvFocusCountryDisp = 0x38;
 SIG(kSigEvFocusName, "83 CE 03 49 8D 56 ?? 0F 57 C0 0F 11 44 24 50 66 0F 6F 15")
 static const size_t kSigEvFocusNameDisp = 6;
 
+// --- Continuous research (continuous_research, NOTES.md Part Z; addresses 1.20.0) ----------------
+// A research slot completes, FUN_140f61300(status, slot, levels) (start): slot->tech [disp8 +0x21];
+// the level setter (the ev_tech_level function) called at +0x7c after reading tech [disp32 +0x73];
+// the slot emptied through FUN_140f63720 (call at +0xcf).
+SIG(kSigResearchComplete, "48 89 5C 24 08 48 89 6C 24 18 56 57 41 56 48 81 EC 70 01 00 00 41 8B D8 48 8B EA 4C 8B F1 48 8B 72 18 48 85 F6")
+static const size_t kSigResearchCompleteSlotTechDisp = 0x21, kSigResearchCompleteLevelDisp = 0x73,
+                    kSigResearchCompleteLevelCall = 0x7c, kSigResearchCompleteAssignCall = 0xcf;
+// In between it clears the progress: two values (`mov qword [rsi+disp32],0`) and a record (lea, call).
+static const size_t kSigResearchCompleteClear = 0x81, kSigResearchCompleteClear2 = 0x8c,
+                    kSigResearchCompleteRecordLea = 0x97, kSigResearchCompleteRecordCall = 0x9e;
+// Putting a technology (or none) into a slot, FUN_140f63720(slot, tech, notify, extra) (start).
+SIG(kSigResearchAssign, "48 89 5C 24 20 44 88 44 24 18 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 60 48 8B 59 18 45 33 F6 48 89 51 18")
+// The daily research's loop over the slots (tech.daily, 0x140f59d2f): status count [disp32 +3] and
+// array [disp32 +0x24].
+SIG(kSigResearchSlots, "48 63 AE ?? ?? ?? ?? 48 85 ED 0F 8E ?? ?? ?? ?? 33 DB 49 BE ?? ?? ?? ?? ?? ?? ?? ?? 0F 1F 44 00 00 48 8B 86 ?? ?? ?? ?? 48 8B 3C D8")
+static const size_t kSigResearchSlotsCountDisp = 3, kSigResearchSlotsArrayDisp = 0x24;
+// The rising cost: a slot's daily progress (0x140f59b60(slot), start); a technology's daily research
+// speed (0x140f56900(tech, out), start; used by the daily progress and by the slot assignment); the
+// days left the research view shows (0x140f59e10(tech, ...), start).
+// A technology template's name, from the getter of its shown name (0x140b253e0): the key at +0x10. Its
+// twin follows it, which tells it from a third alike.
+SIG(kSigResearchName, "40 53 48 83 EC 30 48 83 B9 ?? ?? ?? ?? 00 49 8B C0 48 8B DA 4C 8D 41 ?? 48 8B D0 74 07 4C 8D 81 ?? ?? ?? ?? 48 8B CB E8 ?? ?? ?? ?? 48 8B C3 48 83 C4 30 5B C3 CC CC CC CC CC CC CC CC CC CC CC 40 53 48 83 EC 30 48 83 B9")
+static const size_t kSigResearchNameDisp = 0x17;
+// A technology's cached state for the research view (0x140f56ab0(tech, notify), start), recomputed
+// after the level was lowered again.
+SIG(kSigResearchRefresh, "40 55 57 41 57 48 83 EC 20 44 8B B9 ?? ?? ?? ?? 0F B6 EA 48 8B D1 48 8B F9 48 8B 89 ?? ?? ?? ?? E8")
+// Does a technology get the small square in the research tree (0x140f63e60(tech), start: true unless
+// it unlocks equipment)? And the tree builder's call to it (0x141475922, call at +3).
+SIG(kSigResearchSmallBox, "48 8B 81 60 01 00 00 48 85 C0 74 09 80 B8 ?? ?? ?? ?? 00 75 ?? 83 79 74 00")
+SIG(kSigResearchTreeBox, "48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 45 84 FF 0F 85 ?? ?? ?? ?? 48 8B B5 ?? ?? ?? ?? 48 63 56 20 3B 56 14")
+static const size_t kSigResearchTreeBoxCall = 3;
+SIG(kSigResearchDaily, "48 89 74 24 18 57 48 83 EC 20 48 8B 71 18 48 8B F9 48 85 F6 0F 84 ?? ?? ?? ?? 48 8B 41 10")
+SIG(kSigResearchSpeed, "48 89 5C 24 10 57 48 83 EC 50 44 0F B6 81 E8 01 00 00 48 8D 44 24 40 C6 44 24 38 00 48 8B FA 0F 28 44 24 30")
+SIG(kSigResearchDays, "4C 8B DC 49 89 5B 18 49 89 6B 20 56 57 41 56 48 81 EC 80 00 00 00 4C 8B B1 60 01 00 00 33 FF 0F 29 74 24 70")
+// A country's script variables: the
+// variable resolver's country branch has them at country [disp32 +0x2f]; the get-or-create of a
+// value slot by name (0x140c1d310(variables, name, target)).
+SIG(kSigScopeCountryVariables, "48 83 C1 18 E8 ?? ?? ?? ?? 84 C0 74 ?? 45 33 C9 4D 8B C6 48 8D 55 ?? 49 8D 4F 18 E8 ?? ?? ?? ?? 8B 08 89 0E 48 8B CE E8 ?? ?? ?? ?? 48 8B 98 ?? ?? ?? ??")
+static const size_t kSigScopeCountryVariablesDisp = 0x2f;
+SIG(kSigVariableSlot, "4C 89 44 24 18 48 83 EC 48 8B 42 08 48 83 C1 10 4C 8B 0A 4C 8B DA 41 B8 C5 9D 1C 81 85 C0 7E ?? 44 8B D0 41 0F B6 11 4D 8D 49 01 41 33 D0 44 69 C2 93 01 00 01 49 83 EA 01 75 ?? 48 8D 44 24 60 4D 8B CB 48 8D 54 24 30 48 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 44 24 30 48 83 C0 28")
+
 #undef CODE
 #undef SIG
 #undef ANCHOR

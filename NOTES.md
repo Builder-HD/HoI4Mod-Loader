@@ -8732,3 +8732,61 @@ Build and smoke test pass.
 - **Owner's second test (1.20.1, single player, with the X4 fix):** X3 items 1-5 all passed, and so
   did the shown efficiency (a paused line shows its stored efficiency, decaying day by day) and the
   rate change through the companion mod's console event. Multiplayer (item 6) is still not tested.
+
+# Part Z: research that starts over (`continuous_research`)
+
+Addresses 1.20.0; the signatures match once on 1.19.5, 1.20.0 and 1.20.2.1 copies. Not checked on
+1.19.4.2 and older (no copy here): a missing or disagreeing one leaves the feature, or the option that
+needs it, off.
+
+- **Daily research** (`tech.daily`, `FUN_140f59cf0(status)`): the slots are `status+0xa0`, count
+  `+0xac`. Per slot, `FUN_140f59b60` adds progress and takes a technology that may no longer be
+  researched out of the slot (read from the code; `allow` as the cap is to be confirmed in game).
+  When the progress reaches the cost, `FUN_140f61300(status, slot, 1)` completes it.
+- **A slot:** technology `+0x18`, banked days `+0x20`, days taken from the bank `+0x28`.
+- **Completion** `FUN_140f61300`: level up (`FUN_140f63590`), progress cleared, research bonuses used
+  up (`FUN_140f59a10`), effects and `on_research_complete` (`FUN_140f63f00`), then the slot emptied
+  with `FUN_140f63720(slot, 0, 1, 0)`. With a mutually exclusive technology already researched it
+  only empties the slot.
+- **The loader** hooks `FUN_140f61300`: after the original, for a listed technology whose level rose,
+  `FUN_140f63590(tech, old level)` and `FUN_140f63720(slot, tech, 1, 0)`, the call the research
+  view's command makes (`CSetResearchCommand`, `FUN_1411eaa40`). The slot is used only if it is
+  still in the status's list and empty. `FUN_140f63720` can complete at once (`FUN_140f64ae0`), so
+  restarts are limited to a depth of 4.
+
+**Rising cost.** The multiplier slows the research: the daily speed `FUN_140f56900(tech, out)` is
+divided by it, inside the daily progress (`FUN_140f59b60(slot)`) and the slot assignment
+(`FUN_140f63720`, banked days) only; the AI's own weighting (`FUN_140f55ab0`) is left alone. The
+research view's days left, `FUN_140f59e10`, are multiplied by the value last read there (never
+reading the variable from the UI: the read `FUN_140c1d310` creates a missing one). Country:
+`tech+0x158` -> status, `+0x130` -> country, variables `+0x218`.
+
+**Stopping** (`reset_on_stop`): the assignment (`FUN_140f63720`) is hooked; after it, the technology
+that left the slot has progress cleared as completion does it (the two values and the record,
+read out of the completion function).
+
+**Wide box** (`wide_box`): `FUN_140f63e60(tech)` is true ("small") unless the technology unlocks
+equipment. The detour answers false only for the call in the tree builder (`FUN_141474c30`, matched by
+return address): `FUN_140bd5750` and `FUN_141c7f320` read the first equipment type of a technology that
+is not small, which would crash here.
+
+**Technology names.** Technologies are told apart by the name string at template `+0x10` (the getter
+`FUN_140b253e0`). The int at template `+8` is not a token but the low half of a second vtable pointer:
+reading it as one matched nothing, and turning it into text crashed the game (2026-12-24).
+
+**Faults and failed hooks.** Each group of hooks is queued whole or not at all. A fault in any of them
+makes all of them vanilla at once; the main thread then deactivates the feature and clears its flag.
+
+**Threads and multiplayer.** Daily research runs serially on the main thread (Part Q); the first
+completion of a session logs its thread. The cost variable is read only there and in the slot
+assignment, both the same on every machine. The value kept for the days left is per machine, so it
+must stay display only: its callers on 1.20.0 are the research view
+(`0x141c684e0`-`0x141c7f320`) and tooltips (`0x140f5b110`, `0x141f968f0`).
+
+**In game** (1.20.2.1, single player, new game, 2026-12-24): the example technology completed three
+times, each time back in its slot at level 0, on the main thread, with no error in `loader.log`; the
+owner reports it looks good. In a second run the owner confirmed `reset_on_stop` and saving and
+loading (the log shows the loaded save, no errors).
+
+**Still to check in game:** a save with the technology in a slot, loaded without the loader; `allow`
+emptying the slot at the cap; the second example's bonus (no cycle of it completed yet); multiplayer.

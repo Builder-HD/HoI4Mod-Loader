@@ -219,6 +219,7 @@ def check(path, codes):
     results += check_province_terrain(img, codes, text_va, text)
     results += check_engine_on_actions(img, codes, text_va, text)
     results += check_map_adjacency(img, codes, text_va, text)
+    results += check_continuous_research(img, codes, text_va, text)
     return results
 
 
@@ -1143,6 +1144,48 @@ def check_engine_on_actions(img, codes, text_va, text):
     p = at['kSigEventScopeState']
     r.append(('kSigEventScopeState (state id +0x%x)' % u8(p + k['kSigEventScopeStateIdDisp']),
               u8(p + k['kSigEventScopeSetCountryCall']) == 0xE8 and u8(p + k['kSigEventScopeSetStateCall']) == 0xE8, hex(p)))
+    return r
+
+
+def check_continuous_research(img, codes, text_va, text):
+    """continuous_research (NOTES.md Part Z): the cross-checks engine_continuous_research.cpp makes."""
+    hdr = pathlib.Path(__file__).parent.parent / 'src' / 'signatures.h'
+    sigs, _ = cs.load_signatures(hdr)
+    sigs, k = dict(sigs), load_constants(hdr)
+    u8 = lambda va: img.d[img.va2off(va)]
+    u32 = lambda va: struct.unpack_from('<I', img.d, img.va2off(va))[0]
+    code = lambda va, n: img.d[img.va2off(va):img.va2off(va) + n]
+
+    names = ['kSigResearchComplete', 'kSigResearchAssign', 'kSigResearchSlots', 'kSigResearchName', 'kSigResearchRefresh',
+             'kSigResearchSmallBox', 'kSigResearchTreeBox', 'kSigEvTechLevel', 'kSigEvTechOwner',
+             'kSigScopeCountryVariables', 'kSigVariableSlot', 'kSigResearchDaily', 'kSigResearchSpeed', 'kSigResearchDays']
+    at = {}
+    for n in names:
+        m = [text_va + x.start() for x in cs.compile_pattern(sigs[n]).finditer(text)]
+        at[n] = m[0] if len(m) == 1 else None
+    missing = [n for n in names if not at[n]]
+    if missing:
+        return [('continuous_research signatures', False, 'missing ' + ', '.join(missing))]
+    p, level = at['kSigResearchComplete'], at['kSigEvTechLevel']
+    lvl = u32(p + k['kSigResearchCompleteLevelDisp'])
+    r = [('kSigResearchComplete (slot tech +0x%x, level +0x%x)' % (u8(p + k['kSigResearchCompleteSlotTechDisp']), lvl),
+          rel32(img, p + k['kSigResearchCompleteLevelCall']) == level and
+          rel32(img, p + k['kSigResearchCompleteAssignCall']) == at['kSigResearchAssign'] and
+          lvl == u32(level + k['kSigEvTechLevelDisp']), hex(p))]
+    c1, c2, lea = (p + k[n] for n in ('kSigResearchCompleteClear', 'kSigResearchCompleteClear2', 'kSigResearchCompleteRecordLea'))
+    call = p + k['kSigResearchCompleteRecordCall']
+    zero = b'\0' * 4
+    r.append(('research progress cleared (+0x%x, +0x%x, record +0x%x)' % (u32(c1 + 3), u32(c2 + 3), u32(lea + 3)),
+              code(c1, 3) == code(c2, 3) == b'\x48\xc7\x86' and code(c1 + 7, 4) == code(c2 + 7, 4) == zero and
+              code(lea, 3) == b'\x48\x8d\x8e' and u8(call) == 0xE8 and img.is_code(rel32(img, call)), hex(c1)))
+    s = at['kSigResearchSlots']
+    slots, count = u32(s + k['kSigResearchSlotsArrayDisp']), u32(s + k['kSigResearchSlotsCountDisp'])
+    r.append(('kSigResearchSlots (array +0x%x, count +0x%x)' % (slots, count), count == slots + 0xc, hex(s)))
+    n = at['kSigResearchName']
+    r.append(('kSigResearchName (name +0x%x)' % u8(n + k['kSigResearchNameDisp']), u8(n + k['kSigResearchNameDisp']) == 0x10, hex(n)))
+    t = at['kSigResearchTreeBox']
+    r.append(('kSigResearchTreeBox (calls the small box test)',
+              rel32(img, t + k['kSigResearchTreeBoxCall']) == at['kSigResearchSmallBox'], hex(t)))
     return r
 
 
