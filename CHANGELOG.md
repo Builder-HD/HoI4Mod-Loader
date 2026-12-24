@@ -6,6 +6,9 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Smooth borders for fill shaders** (`attention_area`; NOTES.md M18): fills no longer follow the 2 x 2 map
+  pixel blocks of the game's half-size texture but a rounded contour, and `HL_EdgeDistance` finds the exact
+  nearest edge, without cracks in `band` and `glow`. Specks of a single such block fade out.
 - **Fix: the `band` and `glow` fills draw again** (`attention_area`; NOTES.md M17), and so does every mod
   fill using `HL_EdgeDistance`. The shader compiler dropped the search for the edge, so they drew nothing.
   The distance is now also smooth and in map pixels, as documented.

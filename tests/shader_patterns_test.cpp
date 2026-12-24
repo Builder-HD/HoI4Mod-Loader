@@ -377,6 +377,31 @@ int main(int argc, char** argv) {
         if (worst >= 0.1f || jump >= 0.25f) printf("    size 1/%d: worst error %.2f, largest jump %.2f\n", half, worst, jump);
     }
 
+    {  // In two dimensions, the exact nearest texel: inside and outside a rectangle, corners included.
+        const int W = 2816, H = 1024;
+        const RECT box = {200, 200, 230, 215};
+        std::vector<float> uv, want, got;
+        for (int i = 0; i < 3000; ++i) {
+            float x = 190 + (i * 37 % 5000) * 0.01f, y = 190 + (i * 61 % 3500) * 0.01f;
+            bool in = x >= 200 && x < 230 && y >= 200 && y < 215;
+            float dx = std::max(std::max(200 - x, x - 230), 0.0f), dy = std::max(std::max(200 - y, y - 215), 0.0f);
+            uv.push_back(x / W), uv.push_back(y / H);
+            want.push_back(std::min(20.0f, 2 * (in ? std::min(std::min(x - 200, 230 - x), std::min(y - 200, 215 - y)) : std::sqrt(dx * dx + dy * dy))));
+        }
+        if (RunEdgeDistance(uv, "HL_EdgeDistance( HL_CheckMask, vAt, 20.0f )", W, H, box, &got)) {
+            float worst = got.size() == want.size() ? 0.0f : 1e9f;
+            for (size_t i = 0; i < got.size() && i < want.size(); ++i) worst = std::max(worst, std::fabs(got[i] - want[i]));
+            Check(worst < 0.1f, "edge distance: exact in every direction");
+            if (worst >= 0.1f) printf("    worst error %.2f\n", worst);
+        }
+        // The contour (NOTES.md M18): the fill (id 3, solid: 0.45) reaches the straight edge, not beyond
+        // it, and rounds the corner off.
+        std::vector<float> at = {215.0f / W, 207.0f / H, 215.0f / W, 200.4f / H, 215.0f / W, 198.8f / H, 200.1f / W, 200.1f / H, 150.0f / W, 150.0f / H}, shown;
+        if (RunEdgeDistance(at, "HL_Whole( vAt )", W, H, box, &shown, 3))
+            Check(shown.size() == 5 && shown[0] > 0.44f && shown[1] > 0.4f && shown[2] < 0.02f && shown[3] < 0.3f && shown[4] == 0.0f, "contour: full inside, nothing outside, corner rounded");
+        if (shown.size() == 5 && !(shown[1] > 0.4f && shown[2] < 0.02f && shown[3] < 0.3f)) printf("    %.3f %.3f %.3f %.3f %.3f\n", shown[0], shown[1], shown[2], shown[3], shown[4]);
+    }
+
     if (argc > 1) {  // the real files
         std::string dir = argv[1], fxh, shader;
         if (ReadFile(dir + "/standardfuncsgfx.fxh", &fxh)) CheckFill(PatchFillShader(fxh, two), 2, "real standardfuncsgfx.fxh");

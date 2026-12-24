@@ -6195,6 +6195,26 @@ happens at all.
 - `shader_patterns_test` runs the helper on Windows' software renderer (WARP), half-size and map-sized:
   error below 0.1 map pixels, no steps.
 
+## M18: smooth fill borders (2026-12-24, branch `feature/smooth-fill-borders`)
+
+Owner: can the "blockiness" be smoothed out? The blocks are texels of the half-size texture (M17), 2 x 2
+map pixels each; the bilinear blend of M12 softens the steps but follows them.
+
+- **Contour:** the dispatcher weights the 36 texels around a pixel with a Gaussian (exp(-0.6 d^2), sigma 0.9
+  texels). The total weight of texels with an id is a smooth field; `smoothstep( 0.25, 0.6 )` of it is the
+  fill's opacity. A 4 x 4 cubic B-spline was tried first: no steps, but still wavy coasts. Price of the wider
+  one: details of one texel fade (small islands, narrow straits close).
+- Two neighbouring areas now meet directly (before: both half faded over the ground), and texels are compared
+  whole, so two areas with the same shader and different colours no longer mix by id.
+- **`HL_EdgeDistance`:** eight rays missed the nearest texel by more than half a map pixel for 10 % of the
+  pixels (16 rays: 3 %, against an exhaustive search on real map data), seen as cracks in the band. Now
+  square rings of 2 x 2 blocks with `GatherAlpha`, outwards until a ring is farther than the best: exact.
+- **Cost** (offline on the test GPU, a real cut of the map with four areas, per 4 million pixels):
+  0.95 ms before, 2.7 ms now; without any area 0.45 ms before, 1.0 ms now (nine `GatherAlpha` find nothing
+  painted and it returns). Not measured in the game or on a weaker card.
+- **In game** (1.20.2.1, together with the stripe fix): solid, band, glow, stripes, matrix_rain and fire_edge
+  areas have rounded borders, no streaks. `fire_edge` is nearly white at the edge: its own numbers (core x 1.8).
+
 # Part N: equipment designers for other equipment (`equipment_designers`, investigation)
 
 Branch `feature/equipment-designers` (from `main`). Investigation only, nothing implemented.
