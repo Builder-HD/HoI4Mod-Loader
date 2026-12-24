@@ -6,6 +6,15 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **New feature `continuous_research`** (engine tier; guard
+  `hoi4_loader_feature_continuous_research`; NOTES.md Part Z, MODDING.md "Continuous research").
+  Technologies a mod lists in `common/hoi4_loader_continuous_research` start over in their research
+  slot each time they complete. `cost_variable` names a country variable that multiplies a
+  technology's cost, for a rising cost; `reset_on_stop` throws a cycle's progress away when the
+  research is stopped; `wide_box` gives the technology the wide box with its name. With nothing
+  listed, no hook is installed. Example mod `mod/continuous_research_example`. Tested in game on
+  1.20.2.1 in single player (repeating, `reset_on_stop`, save and load); multiplayer is not.
+
 ## 0.7.3-beta (2026-12-20), script version 3
 
 - **Game 1.20.2.1** (`v1.20.2.1.0f3f`, Steam update of 2026-12-18) is listed in `loader_config.ini`,

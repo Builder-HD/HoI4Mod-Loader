@@ -1,0 +1,9 @@
+# Technologies that start over in their research slot each time they complete (MODDING.md
+# "Continuous research").
+technologies = { hoi4_cr_armor_speed hoi4_cr_industry }
+# The wide box with the name in it, instead of the small square.
+wide_box = { hoi4_cr_armor_speed }
+# This country variable multiplies the technology's cost (unset: 1).
+cost_variable = { hoi4_cr_armor_speed = hoi4_cr_armor_cost }
+# Stopping throws the current cycle's progress away. Not listed (hoi4_cr_armor_speed): it is kept.
+reset_on_stop = { hoi4_cr_industry }
