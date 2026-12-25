@@ -6,6 +6,9 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Docs:** MODDING.md "Strategic region names" says when `strategic_region_has_custom_name` changes
+  (from the next frame) and to use the `hoi4_srn_*` flag in effects and in multiplayer.
+
 ## 0.7.3-beta (2026-12-20), script version 3
 
 - **Game 1.20.2.1** (`v1.20.2.1.0f3f`, Steam update of 2026-12-18) is listed in `loader_config.ini`,

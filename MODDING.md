@@ -408,9 +408,28 @@ Its requirement line reads e.g. "Strategic region Loader Test Sea A (42) has a c
 (negated: "does NOT have a custom name").
 
 **Timing:** a rename shows from the next frame. The loader applies flag changes on the main
-thread at the start of a frame, not inside the effect (see [DEVELOPING.md](DEVELOPING.md), "Threads and hooks"). So right after
-`set_strategic_region_name`, in the same effect block, the trigger still answers for the old
-name.
+thread at the start of a frame, not inside the effect (see [DEVELOPING.md](DEVELOPING.md), "Threads and hooks"). The
+trigger tells what the map shows, so in the same effect block it still answers for the old name:
+
+| Asked | after `set_strategic_region_name` | after `reset_strategic_region_name` |
+|---|---|---|
+| in the same effect block | no (yes if it already had a custom name) | yes |
+| from the next frame | yes | no |
+
+- **Use the trigger for display,** e.g. scripted localisation or showing a text.
+- **In effects, ask for the flag instead.** It changes at once, and it also tells which name was set
+  (see "Storage" below for how it is named):
+
+  ```
+  set_strategic_region_name = { region = 42 name = MY_LOC_KEY }
+  if = {
+      limit = { has_global_flag = hoi4_srn_42_MY_LOC_KEY }   # true already here
+      # ...
+  }
+  ```
+
+  The flag is saved with the game and stays when the loader is missing. Add
+  `hoi4_loader_feature_region_names = yes` if the name must really be on the map.
 
 **Storage: a plain global flag per region**, `hoi4_srn_<region id>_<localisation key>`. The
 native effects only manage these flags: set clears the region's other `hoi4_srn` flags, then
@@ -466,7 +485,11 @@ naval invasion and blockade texts, radar, theaters, trigger tooltips and map lab
 
 **Multiplayer:** names are cosmetic; the flags are ordinary game state set by script on every
 client. All players need the loader anyway, because it changes the files the game reads, which
-affects the checksum.
+affects the checksum. `strategic_region_has_custom_name` is not game state: it follows each
+machine's own frames, so for a moment after a rename players can get different answers. Don't let it
+decide anything that changes the game (effects, AI, `available` of something with effects); that
+could desync. Use the flag there. This follows from how it works and has not been tried in
+multiplayer.
 
 ## `on_game_loaded` (`game_loaded`)
 
