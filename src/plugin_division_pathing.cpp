@@ -185,10 +185,15 @@ void FriendlyTooltip(const Args& a, const Scope& s, bool negated, TooltipText& o
 }
 
 // --- travel_time (days) -------------------------------------------------------------------------
-// Parameters: 0 province, 1 naval.
+// Parameters: 0 province, 1 naval. A province that is none (0, an unset variable) has no route: home
+// is only meant without the parameter.
+Engine::Route TravelRoute(const Args& a, void* division, int64_t* t, bool* atHome = nullptr) {
+    if (a.has(0) && a.i(0) <= 0) return Engine::Route::None;
+    return RouteOf(division, a.has(0) ? a.i(0) : 0, t, atHome);
+}
 bool TravelValue(const Args& a, const Scope& s, int64_t* out) {
     int64_t t = 0;
-    Engine::Route r = RouteOf(Division(s), a.has(0) ? a.i(0) : 0, &t);
+    Engine::Route r = TravelRoute(a, Division(s), &t);
     bool naval = !a.has(1) || a.b(1);
     if (r != Engine::Route::Land && !(naval && r == Engine::Route::Naval)) return false;
     *out = Days(t);
@@ -205,7 +210,7 @@ void TravelSubject(const Args& a, const Scope& s, TooltipText& out) {
     }
     int64_t t = 0;
     bool atHome = false;
-    Engine::Route r = RouteOf(division, a.has(0) ? a.i(0) : 0, &t, &atHome);
+    Engine::Route r = TravelRoute(a, division, &t, &atHome);
     if (r == Engine::Route::Naval) out.add(" (by sea)");
 }
 

@@ -46,6 +46,7 @@ bool Average(bool organisation, const Args& a, const Scope& sc, int64_t* out) {
     if (!g_ok.load(std::memory_order_relaxed)) return false;
     Sum s{organisation, 0};
     int state = a.has(0) ? a.i(0) : (a.has(1) ? 0 : sc.stateId());
+    if (a.has(0) && state <= 0) return false;  // e.g. an unset variable: not "no state given"
     bool ok;
     if (state > 0) {
         s.filterTag = a.has(1) ? a.i(1) : 0;
@@ -64,7 +65,7 @@ bool OrgValue(const Args& a, const Scope& s, int64_t* out) { return Average(true
 void Subject(const char* what, const Args& a, const Scope& sc, TooltipText& out) {
     out.add("Average ").add(what).add(" of ");
     int state = a.has(0) ? a.i(0) : (a.has(1) ? 0 : sc.stateId());
-    if (state > 0) {
+    if (a.has(0) || state > 0) {
         out.add("divisions in state ").add(state);
         if (a.has(1)) out.add(" owned by ").add(Engine::CountryTagName(a.i(1)).c_str());
     } else {

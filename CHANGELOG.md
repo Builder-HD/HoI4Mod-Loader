@@ -6,6 +6,17 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Variables as parameters** (all features; MODDING.md "Variables instead of numbers", NOTES.md C6).
+  Every number a loader effect or trigger takes may be a variable (`province = my_target`), also in
+  the short form, repeated keys and blocks, and every country `var:<variable>`. Read per use in the
+  command's scope. States and countries stored as scopes work. It is done in the native script core,
+  so new features get it without code of their own.
+  Before, only `days` of the two send home effects took one.
+- **Fixed:** `avg_division_strength` / `avg_division_organisation` with `state = 0`, `travel_time`
+  with `province = 0` and `strategic_region` with `region = 0` inside a state scope acted as if the
+  parameter was left out (the country's army, the way home, the state's region). They are now false
+  / do nothing, as other unknown ids.
+
 ## 0.7.3-beta (2026-12-20), script version 3
 
 - **Game 1.20.2.1** (`v1.20.2.1.0f3f`, Steam update of 2026-12-18) is listed in `loader_config.ini`,

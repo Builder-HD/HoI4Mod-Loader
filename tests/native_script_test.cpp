@@ -75,6 +75,19 @@ public:
         bound.push_back(c.name);
         return true;
     }
+    // A "holder" is an int64 (fixed point); -1 stands for `this` state: what the scope says.
+    int reads = 0;
+    bool EvalValue(void* holder, const void* scope, int64_t* out) override {
+        ++reads;
+        int64_t v = *(int64_t*)holder;
+        if (v == -1) {
+            if (!scope) return false;
+            v = ((const FakeScope*)scope)->state * 100000LL;
+        }
+        *out = v;
+        return true;
+    }
+    int CountryFromValue(int64_t v) override { return v == 700000 || v == 900000 ? (int)(v / 100000) : 0; }
 };
 
 // --- Callbacks ---------------------------------------------------------------------------------
@@ -190,24 +203,10 @@ int main() {
     CHECK(!register_native_effect(Effect("bad_words", {{"levels", ParamType::Int, false, ScopeDefault::None, "All"}}), "f"),
           "int words must be lower case");
     {
-        ParamSpec vb{"flag", ParamType::Bool, false};
-        vb.variable = true;
-        CHECK(!register_native_effect(Effect("var_bool", {vb}), "f"), "variable bool parameter refused");
-        ParamSpec vr{"n", ParamType::Int, false};
-        vr.variable = true;
-        vr.repeat = true;
-        CHECK(!register_native_effect(Effect("var_repeat", {vr}), "f"), "repeated variable int refused");
-        ParamSpec vw{"n", ParamType::Int, false, ScopeDefault::None, "all"};
-        vw.variable = true;
-        CHECK(!register_native_effect(Effect("var_words", {vw}), "f"), "variable int with words refused");
-        ArgValue lit;
-        lit.present = true;
-        lit.i = 20;
-        CHECK(Args(&lit, 1).value(0, Scope(nullptr)) == 20, "variable int written as a number reads as the number");
         ArgValue var;
         var.present = true;
-        var.value = &var;  // a holder no backend can read
-        CHECK(Args(&var, 1).value(0, Scope(nullptr)) == 0, "unreadable variable reads as 0");
+        var.value = &var;
+        CHECK(Args(&var, 1).i(0) == 0, "a variable without an engine to read it is 0");
     }
 
     // 2. Valid registrations, loader-side duplicates.
@@ -678,6 +677,7 @@ int main() {
     docs = NativeScriptDocs();
     const char* expected9[] = {
         "TRUE under NOT",
+        "every int and number parameter also takes a variable",
         "- Usage: `num_ratio > <0..1>` or `num_ratio = { region = <int> value > <0..1> }`\n",
         "  - `region`: int, optional: from the strategic region scope\n",
         "as in vanilla, `=` also means above",
@@ -854,6 +854,97 @@ int main() {
                   "Args: both tokens in order, the last text");
         }
     }
+    // 14. Variables: any number, words, numbers with decimals, lists, blocks, countries.
+    {
+        ParamSpec intP{"n", ParamType::Int, false}, wordP{"n", ParamType::Int, false, ScopeDefault::None, "all"};
+        ParamSpec numP{"n", ParamType::Number, false}, tagP{"n", ParamType::Country, false}, boolP{"n", ParamType::Bool, false};
+        ParamSpec lateP = intP;
+        lateP.reserved = true;
+        for (const char* v : {"my_var", "ROOT.my_var", "global.x", "var:x", "my_list^3", "order_province", "infinite", "nan"})
+            CHECK(NativeIsVariable(intP, v) && NativeIsVariable(numP, v), "'%s' is a variable", v);
+        for (const char* v : {"", "5", "-5", "+5", "0.5", ".5", "4x", "my var", "a{b"})
+            CHECK(!NativeIsVariable(intP, v) && !NativeIsVariable(numP, v), "'%s' is not a variable", v);
+        CHECK(!NativeIsVariable(wordP, "all") && NativeIsVariable(wordP, "all_of_them"), "a parameter's own word is no variable");
+        CHECK(NativeIsVariable(tagP, "var:foe") && !NativeIsVariable(tagP, "var:") && !NativeIsVariable(tagP, "GRE") &&
+                  !NativeIsVariable(tagP, "ROOT"),
+              "a country variable needs var:");
+        CHECK(!NativeIsVariable(boolP, "my_var") && !NativeIsVariable(lateP, "my_var"), "no variables for yes/no and reserved keys");
+
+        int64_t v42 = 4299999, vHuge = INT64_MAX, vLow = INT64_MIN, vHere = -1, v12 = 1200000, vGer = 700000, vBad = 123;
+        FakeScope st;
+        st.state = 64;
+        st.country = 3;
+        ParsedCommand* p = NativeNewParsed(*setThing);
+        NativeSetVariable(*p, 0, &v42, "my_region");
+        NativeSetArg(*p, 1, "K", &err);
+        CHECK(NativeValidate(*p), "a variable counts as given");
+        NativeExecute(p, &st);
+        CHECK(g_lastRegion == 42, "variable read and cut to a whole number (%d)", g_lastRegion);
+        v42 = 0;
+        NativeExecute(p, &st);
+        CHECK(g_lastRegion == 0, "read again on every use (%d)", g_lastRegion);
+        NativeSetVariable(*p, 0, &vHere, "my_region");
+        NativeExecute(p, &st);
+        CHECK(g_lastRegion == 64, "read in the scope of the use (%d)", g_lastRegion);
+        NativeExecute(p, nullptr);
+        CHECK(g_lastRegion == 0, "unreadable: 0 (%d)", g_lastRegion);
+        NativeSetVariable(*p, 0, &vHuge, "my_region");
+        NativeExecute(p, &st);
+        CHECK(g_lastRegion == INT_MAX, "too large: the largest int (%d)", g_lastRegion);
+        NativeSetVariable(*p, 0, &vLow, "my_region");
+        NativeExecute(p, &st);
+        CHECK(g_lastRegion < 0 && IntWordIndex(g_lastRegion) == -1, "too small: never read as a word (%d)", g_lastRegion);
+        NativeSetArg(*p, 0, "5", &err);
+        NativeExecute(p, &st);
+        CHECK(g_lastRegion == 5, "a number written later replaces the variable (%d)", g_lastRegion);
+
+        // Triggers, numeric triggers, the value form's parameter, scope blocks.
+        ParsedCommand* tr = NativeNewParsed(*trig);
+        v42 = 4200000;
+        NativeSetVariable(*tr, 0, &v42, "my_region");
+        CHECK(NativeEvaluate(tr, &st), "trigger with a variable");
+        CHECK(NativeTooltip(tr, &st, false) == "set_thing: region=42", "generic tooltip shows the value: '%s'",
+              NativeTooltip(tr, &st, false).c_str());
+        ParsedCommand* nr = NativeNewParsed(*ratio);
+        NativeSetVariable(*nr, 0, &v12, "my_region");
+        CHECK(NativeNumericValue(nr, &st, &v) && v == 12000, "numeric trigger with a variable (%lld)", (long long)v);
+        ParsedCommand* bv = NativeNewParsed(*blockT);
+        NativeSetVariable(*bv, 0, &v12, "my_region");
+        CHECK(NativeScopeTarget(bv, &st, &t) && t.id == 12, "scope block with a variable (%d)", t.id);
+
+        // Countries.
+        ParsedCommand* cv = NativeNewParsed(*echo);
+        NativeSetArg(*cv, 0, "1", &err);
+        NativeSetVariable(*cv, 1, &vGer, "var:foe");
+        CHECK(NativeEvaluate(cv, &st) && g_echo[1] == 7, "country variable (%d)", g_echo[1]);
+        ParsedCommand* cb = NativeNewParsed(*echo);
+        NativeSetArg(*cb, 0, "1", &err);
+        NativeSetVariable(*cb, 1, &vBad, "var:foe");
+        const_cast<Command*>(echo)->scopeLogged = 0;
+        CHECK(!NativeEvaluate(cb, &st) && LogCount("'who' does not name a country here") == 1, "not a country: false, logged");
+
+        // Lists and blocks: read when asked for, each block's own list.
+        ParsedCommand* mv = NativeNewParsed(*mark);
+        int64_t vAlpha = 25000, vOne = 100000;
+        NativeSetVariable(*mv, 0, &vAlpha, "my_alpha");
+        NativeSetArg(*mv, 1, "5", &err);
+        NativeSetVariable(*mv, 1, &v12, "my_id");
+        NativeSetArg(*mv, 1, "7", &err);
+        NativeSetVariable(*mv, 1, &vHere, "my_id");
+        ParsedCommand* zv = NativeNewParsed(*zc);
+        NativeSetVariable(*zv, 0, &vOne, "a");
+        NativeSetVariable(*zv, 0, &vHere, "b");
+        NativeSetVariable(*zv, 1, &vGer, "var:foe");
+        CHECK(NativeAddBlock(*mv, 2, zv, &err), "block with variables added");
+        Args a(mv->args.data(), mv->args.size(), &st);
+        CHECK(a.num(0) == 0.25, "number with decimals from a variable (%g)", a.num(0));
+        CHECK(a.count(1) == 4 && a.at(1, 0) == 5 && a.at(1, 1) == 12 && a.at(1, 2) == 7 && a.at(1, 3) == 64,
+              "list of numbers and variables in script order");
+        Args b = a.block(2, 0);
+        CHECK(b.count(0) == 2 && b.at(0, 0) == 1 && b.at(0, 1) == 64 && native_country(b.i(1), Scope(&st)) == 7,
+              "variables inside a block, in the use's scope");
+    }
+
     CHECK(NativeTooltip(m1, &regionScope, false) == "" , "effect without tooltip callback: no line");
     docs = NativeScriptDocs();
     const char* expected13[] = {
