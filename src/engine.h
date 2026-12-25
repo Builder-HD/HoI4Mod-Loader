@@ -327,6 +327,40 @@ int StateOwner(int stateId);                 // tag, 0 if unknown
 int StateObjectOwner(const void* state);     // the same for a state object
 bool ProvinceRect(int id, int rect[4]);      // map pixels {x, y, width, height}
 
+// --- Enemy battle plans (attention_area's enemy_plan; engine_plans.cpp, NOTES.md M19) -----------
+// The battle plans (orders) of the countries the local player is at war with, and whether the player
+// knows of each: one of its divisions has been in view since it was drawn (a naval invasion: in view
+// aboard ship, or the game's own alert has it). This machine's player only: never let it change the game state.
+enum class PlanKind { NavalInvasion, Paradrop, FrontLine, OffensiveLine, Spearhead, FallbackLine };
+struct EnemyPlan {
+    PlanKind kind = PlanKind::FrontLine;
+    int country = 0;  // the tag of the army's owner
+    bool seen = false;
+    std::vector<int> provinces;  // its targets; a front or fallback line: where it stands; ascending
+    bool operator==(const EnemyPlan& o) const {
+        return kind == o.kind && country == o.country && seen == o.seen && provinces == o.provinces;
+    }
+};
+// The battle orders of one country, read when asked from game state alone (no fog of war), in the order
+// the game keeps them. Main thread.
+struct BattleOrder {
+    PlanKind kind = PlanKind::FrontLine;
+    int source = 0;              // naval invasion, paradrop: the province it starts from; else 0
+    int divisions = 0;           // assigned to it
+    std::vector<int> provinces;  // the target, or the line's provinces in the line's own order; never empty
+};
+bool HaveBattleOrders();
+std::vector<BattleOrder> BattleOrders(int tag);
+
+void ResolvePlans();     // after ResolveProvinceData
+bool HookEnemyPlans();   // queues the hook on the game's alert update; false if a signature was not found
+bool HaveEnemyPlans();   // the hook is in place
+// The list is read at each alert update (every second or so, also while paused), while it is wanted.
+void WantEnemyPlans(bool want);
+// False if nothing changed since *version (0: any), else true with the new list and version.
+bool EnemyPlans(unsigned* version, std::vector<EnemyPlan>* plans);
+void ForgetEnemyPlans();  // a new game is entered
+
 // --- Attention areas (attention_area; engine_attention.cpp, NOTES.md Part M) -------------------
 void ResolveAttention();     // after ResolveProvinceData
 bool HaveAttentionCamera();  // UI, camera, centre on province, look-at, target height

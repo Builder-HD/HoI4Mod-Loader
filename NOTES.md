@@ -6173,6 +6173,85 @@ happens at all.
 "... the map shaders will be patched" or "... left alone"), the compile check in the game process
 ("compile check of N mod shader(s)"), the alpha guard, the hover mark's white slot.
 
+## M19: the enemy's battle plans (2026-12-24, branch `feature/visible-invasions`)
+
+(M16 to M18 are on other branches.) The owner wants a coast marked when the player knows it will be
+invaded, and then the same for all plans the enemy has. Vanilla script has
+`has_naval_invasion_against_state`, but it knows nothing of the player's intel, and nothing in script
+tells whether a division is in view or asks for another kind of plan.
+
+**Engine findings (1.20.2.1).**
+- The alert update (`FUN_140b6f770`) takes one of its 82 alerts per frame, on the main thread, also
+  while paused. For the naval invasion alerts it calls `SeenInvasions(CCountry* player, out)`
+  (`FUN_140b5df60`, its only caller): every target province of the known invasions that the player or a
+  faction ally holds. About once a second in the test game.
+- Its walk: the player's diplomacy `+0xf88` -> enemies' tags `+0x98`; each enemy country's theatres
+  `+0x168`; each theatre's armies `+0x80` (army groups are at `+0x98`, same layout); an army's owner tag
+  `+0x3c` and first orders `+0x98`; an order's children `+0x1f8`. All `CPdxArray`s.
+- An order: type `+0x30` (1 advance arrow, 2 line, 3 naval invasion, 4 paradrop, 5 area defense), province
+  ids `+0x70`, divisions `+0x210`, flags blitz `+0x118`, withdraw `+0x119`, fallback `+0x298`, virtual `+0x299`
+  (from the names the arrow graphics use).
+- An invasion is known (`FUN_140b65040`) when one of its divisions is aboard (`unit+0x2f8`, its
+  transport, is set) and visible to the player (`FUN_1416bb000`), or is on land of the player's side
+  already. Known orders stay known. The pointer is null for every division on land, so it must not be
+  asked for in the other kinds.
+- An army has three lists of orders (the game's "order by id", `FUN_140c44050`): `+0x98`; the pieces of its
+  fallback lines at `+0xb0` (fallback flag); each fallback line as a whole at `+0xc8` (fallback and virtual
+  flags). The front command also makes a virtual line for the whole of a drawn line.
+- Dump of the orders in a China against Japan game, January to April 1936: front lines are lines without a
+  parent and list the enemy's own provinces; an advance is front line -> arrow -> line, and that
+  line lists provinces on the player's land; invasions list the landing provinces; area defense
+  orders list none (where they keep their states is not known).
+- Paradrops: the launch code (the order update, from `0x1410c2ba8`) takes a type 4 order's source province
+  from `+0xb8` and its target from the first entry of `+0x70`. It drops only divisions that stand in the
+  source province, and gives their transport wings the target (`FUN_140ff12b0`). So the province list is the
+  drop zone, never the airfield. The AI has no paradrop define but one marked "Currently unused", and drew
+  none in 100 days with paratroopers and 300 transports at hand.
+- Scenario tests: a test-only build (not in the repository) had Japan give orders through the game's own
+  command objects. Paradrop: a source alone marks nothing; the target's state is marked, follows a new
+  target, goes when the target is cleared or the order deleted; known once a paratrooper division is in
+  view. Fallback line, spearhead (front line -> arrow -> line, both with the blitz flag) and plain
+  advance were found as such; the wrong `enemy_plan_country` or `controller` marked nothing. These runs
+  found two faults, fixed: fallback lines were not read, and land plans and paradrops were never known
+  because the transport pointer was asked for. Not tested: a withdrawal line (the command made none on
+  the paths tried), an actual drop, multiplayer.
+
+**Design.** The hook on `SeenInvasions` runs the same walk for every order type, at a moment the game
+does it itself, only while an area asks for it (`WantEnemyPlans`). Known: `IsVisible` for one of the
+order's divisions (an invasion: only those aboard), now or in an earlier pass (kept by address and
+dropped with the order), or for an invasion a target in the game's own list. The area keeps what the block's other keys selected; the
+provinces are picked again when the plans change, and once a second because land changes hands
+(`AreaSelect::Followed`, `Holds`). `enemy_plan_unseen` leaves the rule about knowing to the mod.
+
+**Multiplayer.** The answer is this machine's player's. The keys are only offered to commands that just
+show something (`BlockParam(..., display = true)`), there is no trigger, and a general area selector
+must not offer them. `enemy_plan_exact` matches the plan's provinces instead of their states.
+
+## M20: battle orders in script (`battle_orders`, 2026-12-24, branch `feature/visible-invasions`)
+
+The owner wants the provinces of airdrops, naval invasions and lines for ideas of their own. Unlike M19
+this is no question of what the player knows: `every_order_province` reads the orders of any country from
+game state, on demand (`Engine::BattleOrders`, the walk of M19 over one country's own theatres).
+
+- **Writing to script:** nothing in the loader writes script variables or arrays. A block of effects with
+  the current province as a game variable needs no such code: the mod's own `add_to_array` or
+  `set_variable` stores it where it likes. The values follow `constructed_province` (main thread, 0
+  elsewhere). The orders are copied before the effects run, as those may change them.
+- **Any effect inside:** the effect blocks took a list of allowed effects; `anyChildren` lets the
+  engine's factory read all, with the block's own scope.
+- **Start province:** `+0xb8` of the order, for paradrops and naval invasions alike. `kSigPlanSource` reads
+  it from the paradrop launch code, with the type, divisions and provinces checked against M19's. Unique in
+  1.20.2.1, 1.20.0.0 and 1.19.5.0; without it only this feature is off.
+- **Tested in the game** (1.20.2.1, China against Japan, a test-only build giving Japan's orders through the
+  game's own commands): a paradrop gave its drop zone 7099 in state 595 from 7186, then 1096 after a new
+  target, nothing after clearing or deleting it; `add_to_array` and `set_variable` stored it. The exact area
+  marked 1 province where the whole-state one marked 24 and 23. The AI's own invasions gave 1029, 4031 and
+  12067 from 1150; a drawn fallback line came in the order it was drawn. Outside a block the values are 0.
+  Germany's front lines gave 57 provinces, 6 divisions on the first; a block inside a block left the
+  outer one's values alone. The build without test code did the last two runs.
+- **Not tested:** multiplayer; older versions in the game; front lines' order of provinces beyond what the game
+  keeps.
+
 # Part N: equipment designers for other equipment (`equipment_designers`, investigation)
 
 Branch `feature/equipment-designers` (from `main`). Investigation only, nothing implemented.

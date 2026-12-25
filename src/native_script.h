@@ -321,10 +321,11 @@ struct NativeEffectBlock {
     const char* help;
     std::vector<ParamSpec> params;      // the block's own keys; may be empty
     uint32_t scopes;                    // ScopeMask bits, 0 = any
-    std::vector<const char*> children;  // the effects allowed inside (must exist in the game)
+    std::vector<const char*> children;  // the effects allowed inside (must exist in the game); see anyChildren
     void (*execute)(const Args&, const Scope&, const EffectChildren&);
     void (*tooltip)(const Args&, const Scope&, TooltipText&);  // optional: the block's own line
     std::vector<LocText> texts = {};
+    bool anyChildren = false;  // every effect that fits the scope is allowed inside; `children` stays empty
 };
 
 bool register_native_effect_block(const NativeEffectBlock& def, const char* feature);
@@ -375,6 +376,7 @@ struct Command {
     std::string keysDoc;  // iterators: the block keys the engine's template reads (set when bound)
     // Effect blocks.
     bool effectBlock = false;
+    bool anyChildren = false;  // effect block: any effect inside
     std::vector<std::string> childNames;
     std::vector<int> childTokens;  // engine tokens of childNames (set at engine registration)
     void (*blockExecute)(const Args&, const Scope&, const EffectChildren&) = nullptr;
