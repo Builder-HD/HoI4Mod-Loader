@@ -505,6 +505,7 @@ bool Resolve() {
     ResolveSendHome();  // after ResolveArmies, ResolveData and ResolveProvinceData
     ResolveDivisionPathing();  // after ResolveSendHome (cross-check), ResolveData and ResolveProvinceData
     ResolveAttention();
+    ResolvePlans();
     ResolveTerrain();  // HaveTerrain needs ResolveProvinceData, ResolveData and ResolveRailways
     ResolveAdjacency();  // after ResolveProvinceData
     ResolveEngineEvents();  // after ResolveOnActions and ResolveData (unit owner)

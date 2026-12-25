@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "../src/area_select.h"
 #include "../src/native_script.h"
 
 // --- Stubs for what the core links against -------------------------------------------------
@@ -350,6 +351,11 @@ int main() {
     CHECK(!register_native_effect_block(NativeEffectBlock{"empty_group", "Block.", kBlockParams, 0, {}, &ExecBlock, nullptr},
                                         "feat_k"),
           "effect block without children refused");
+    CHECK(register_native_effect_block(NativeEffectBlock{"open_group", "Block.", {}, 0, {}, &ExecBlock, nullptr, {}, true}, "feat_k"),
+          "effect block that allows any effect queued");
+    CHECK(!register_native_effect_block(
+              NativeEffectBlock{"both_group", "Block.", {}, 0, {"set_province_name"}, &ExecBlock, nullptr, {}, true}, "feat_k"),
+          "any effect and a list together refused");
     CHECK(!register_native_effect_block(NativeEffectBlock{"clash_group", "Block.", kBlockParams, 0, {"leader"}, &ExecBlock,
                                                           nullptr},
                                         "feat_k"),
@@ -406,7 +412,7 @@ int main() {
     be.failBind.insert("bind_fails");
     document_on_action("on_test_loaded", "feat_d", "Fires in tests.");
     int n = NativeScriptFinalize(be, L"");
-    CHECK(n == 21, "21 commands registered (got %d)", n);
+    CHECK(n == 22, "22 commands registered (got %d)", n);
     CHECK(NativeFeatureComplete("feat_k") && !NativeFeatureComplete("feat_g"), "effect block features: complete / unknown child");
     CHECK(LogCount("the game has no effect 'no_such_effect' to allow inside") == 1, "unknown child effect logged");
     CHECK(NativeScriptFinalized(), "window closed after finalize");
@@ -757,6 +763,7 @@ int main() {
     for (const Command* c : NativeCommands()) {
         if (c->name == "make_group") group = c;
         if (c->name == "crash_group") crashGroup = c;
+        if (c->name == "open_group") CHECK(NativeIsChild(*c, be.Intern("set_thing")), "any effect allowed inside");
     }
     CHECK(group && crashGroup, "effect blocks found");
     if (!group || !crashGroup) return g_fail;
@@ -865,6 +872,39 @@ int main() {
     };
     for (const char* e : expected13)
         CHECK(docs.find(e) != std::string::npos, "docs contain: %.70s", e);
+
+    // --- Area blocks that follow the enemy's battle plans (area_select.h) ----------------------
+    {
+        using AreaSelect::Follow;
+        using AreaSelect::PlanTarget;
+        using Ids = std::vector<int>;
+        const std::vector<std::pair<int, int>> land = {{10, 1}, {11, 1}, {20, 2}, {30, 3}};
+        Follow any, invasion, one, unseen, held, exact;
+        for (Follow* f : {&any, &invasion, &one, &unseen, &held, &exact}) f->provinces = land;
+        invasion.kind = 0;
+        one.country = 7;
+        unseen.unseen = true;
+        held.controller = 5;
+        exact.exact = true;
+        PlanTarget sea, line, hidden;
+        sea.kind = 0, sea.country = 7, sea.seen = true, sea.states = {1}, sea.provinces = {11};
+        line.kind = 3, line.country = 8, line.seen = true, line.states = {3, 9}, line.provinces = {30, 90};
+        hidden.kind = 0, hidden.country = 7, hidden.states = {2}, hidden.provinces = {20};
+        const std::vector<PlanTarget> plans = {sea, line, hidden};
+        auto all = [](const Follow&, int, int) { return true; };
+        auto not11 = [](const Follow& f, int province, int) { return f.controller != 5 || province != 11; };
+        CHECK(AreaSelect::Followed({}, {any}, {}, all).empty(), "enemy_plan: no plans, nothing");
+        CHECK(AreaSelect::Followed({}, {any}, plans, all) == Ids({10, 11, 30}), "enemy_plan = any: every known plan's states");
+        CHECK(AreaSelect::Followed({}, {invasion}, plans, all) == Ids({10, 11}), "enemy_plan: only this kind");
+        CHECK(AreaSelect::Followed({}, {one}, plans, all) == Ids({10, 11}), "enemy_plan_country: only this enemy");
+        CHECK(AreaSelect::Followed({}, {unseen}, plans, all) == Ids({10, 11, 20, 30}), "enemy_plan_unseen: unknown plans too");
+        CHECK(AreaSelect::Followed({}, {held}, plans, not11) == Ids({10, 30}), "enemy_plan: the controller is asked each time");
+        CHECK(AreaSelect::Followed({5, 11}, {invasion}, plans, all) == Ids({5, 10, 11}), "enemy_plan: added to the fixed, no duplicates");
+        CHECK(AreaSelect::Followed({5}, {}, plans, all) == Ids({5}), "no enemy_plan block: the fixed ones");
+        CHECK(AreaSelect::Followed({}, {invasion, one, any}, plans, all) == Ids({10, 11, 30}), "enemy_plan: several blocks add up");
+        CHECK(AreaSelect::Followed({}, {exact}, plans, all) == Ids({11, 30}), "enemy_plan_exact: only the plans' own provinces");
+        CHECK(AreaSelect::Followed({}, {exact, invasion}, plans, all) == Ids({10, 11, 30}), "enemy_plan_exact: per block");
+    }
 
     printf("%s (%d checks, %d failure(s))\n", g_fail ? "FAILED" : "PASSED", g_checks, g_fail);
     return g_fail;

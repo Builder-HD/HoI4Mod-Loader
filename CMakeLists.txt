@@ -87,7 +87,9 @@ add_library(hoi4_loader SHARED
     src/engine_events.cpp
     src/plugin_engine_on_actions.cpp
     src/plugin_attention_area.cpp
+    src/plugin_battle_orders.cpp
     src/engine_attention.cpp
+    src/engine_plans.cpp
     src/engine_province_data.cpp
     src/area_select.cpp
     src/area_select.h

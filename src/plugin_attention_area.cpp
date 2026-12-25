@@ -18,6 +18,10 @@
 // effect runs, from game state only, in province id order: the same on every machine. The block
 // and the selection are the shared area selector (area_select.h, NOTES.md M14).
 //
+// enemy_plan in a block is the exception: the states an enemy battle plan aims at that this machine's
+// player knows of. It follows the game, so such an area grows and shrinks by itself (NOTES.md M19),
+// and differs between machines.
+//
 // Areas are display state of this session: not saved, dropped when another game is entered (mods
 // add them again from on_startup / on_game_loaded). The drawing happens on the main thread at the
 // next frame.
@@ -47,7 +51,9 @@ struct Area {
     int fillId = 0;         // fill shader id (0: no fill)
     float r = 1, g = 0.9f, b = 0.1f, a = 1;  // the area's colour
     std::vector<std::pair<std::string, float>> vars;  // shader_variables given in script
-    std::vector<int> provinces;
+    std::vector<int> provinces;               // marked now
+    std::vector<int> fixed;                   // of them, those selected when the effect ran
+    std::vector<AreaSelect::Follow> follow;   // blocks with enemy_plan
     int box[4] = {};        // bounding box in map pixels {x, y, w, h}
     int ref = 0, ref2 = 0;  // camera calibration provinces
     float refDist = 0;      // map pixels from the box centre to the nearest province centre
@@ -70,6 +76,7 @@ void SyncMarked() {
 std::vector<Engine::OutlineRef> g_outlines;  // the outlines shown for areas with a line
 const int kAreaPriority = 90;                // below the railway hover mark (100)
 volatile long g_noColourLogged = 0, g_noOutlineLogged = 0, g_noStripesLogged = 0, g_unpatchedLogged = 0;
+volatile long g_noPlansLogged = 0;
 bool g_dirty = false;
 int g_focusToken = 0;
 float g_focusHeight = 0;
@@ -231,6 +238,69 @@ Area* FindArea(int token) {
 
 float Clamp01(double v) { return v < 0 ? 0.0f : v > 1 ? 1.0f : (float)v; }
 
+// --- Enemy battle plans (NOTES.md M19) --------------------------------------------------------------
+unsigned g_plansVersion = 0;                      // the engine's list g_planTargets was made from
+std::vector<AreaSelect::PlanTarget> g_planTargets;
+bool g_plansChanged = false;  // since the areas were last matched with them
+ULONGLONG g_followedAt = 0;
+int g_followLogs = 0;
+
+bool AnyFollows() {
+    return std::any_of(g_areas.begin(), g_areas.end(), [](const Area& a) { return !a.follow.empty(); });
+}
+
+// Takes over the engine's list, with the states, if it changed. Main thread.
+void UpdatePlanTargets() {
+    std::vector<Engine::EnemyPlan> plans;
+    if (!Engine::EnemyPlans(&g_plansVersion, &plans)) return;
+    std::vector<AreaSelect::PlanTarget> targets;
+    if (!plans.empty()) {
+        std::vector<int> stateOf = AreaSelect::ProvinceStates();
+        for (const Engine::EnemyPlan& p : plans) {
+            AreaSelect::PlanTarget t;
+            t.kind = (int)p.kind;
+            t.country = p.country;
+            t.seen = p.seen;
+            for (int id : p.provinces)
+                if (id > 0 && id < (int)stateOf.size() && stateOf[id]) {
+                    t.states.push_back(stateOf[id]);
+                    t.provinces.push_back(id);
+                }
+            std::sort(t.states.begin(), t.states.end());
+            t.states.erase(std::unique(t.states.begin(), t.states.end()), t.states.end());
+            if (!t.states.empty()) targets.push_back(std::move(t));
+        }
+    }
+    if (targets == g_planTargets) return;
+    g_planTargets.swap(targets);
+    g_plansChanged = true;
+}
+
+void FollowPlans() {
+    bool any = AnyFollows();
+    Engine::WantEnemyPlans(any);
+    if (!any) return;
+    UpdatePlanTargets();
+    ULONGLONG now_ms = GetTickCount64();  // land also changes hands without a change of plans
+    if (!g_plansChanged && now_ms - g_followedAt < 1000) return;
+    g_plansChanged = false;
+    g_followedAt = now_ms;
+    for (Area& a : g_areas) {
+        if (a.follow.empty()) continue;
+        std::vector<int> now = AreaSelect::Followed(a.fixed, a.follow, g_planTargets, AreaSelect::Holds);
+        if (now == a.provinces) continue;
+        a.provinces.swap(now);
+        a.ref = a.ref2 = 0;
+        Measure(&a);
+        g_dirty = true;
+        if (g_followLogs < 10) {
+            ++g_followLogs;
+            Log("attention_area: '%s' follows the enemy's plans: %zu provinces marked%s", a.name.c_str(), a.provinces.size(),
+                g_followLogs == 10 ? " (last such line this game)" : "");
+        }
+    }
+}
+
 // --- Effects and trigger ----------------------------------------------------------------------------
 // A line / fill shader name -> its id (0 when not given). An unknown name falls back to the built-in
 // solid line or stripes fill, so the area still shows; logged once per name.
@@ -272,7 +342,13 @@ void ExecAdd(const Args& a, const Scope& s) {
         for (size_t i = 0; i < g_varNames.size(); ++i)
             if (v.has((int)i + 1)) area.vars.push_back({g_varNames[i], (float)v.num((int)i + 1)});
     }
-    area.provinces = AreaSelect::Select(a, kArea, s);  // the shared area selector (NOTES.md M14)
+    area.fixed = AreaSelect::Select(a, kArea, s, &area.follow);  // the shared area selector (NOTES.md M14)
+    if (!area.follow.empty()) {
+        if (!Engine::HaveEnemyPlans() && InterlockedExchange(&g_noPlansLogged, 1) == 0)
+            Log("attention_area: the enemy's plans cannot be read: enemy_plan finds none (logged once)");
+        UpdatePlanTargets();
+    }
+    area.provinces = AreaSelect::Followed(area.fixed, area.follow, g_planTargets, AreaSelect::Holds);
     Measure(&area);
     Log("attention_area: '%s' marks %zu provinces (box %d,%d %dx%d)", area.name.c_str(), area.provinces.size(), area.box[0],
         area.box[1], area.box[2], area.box[3]);
@@ -421,6 +497,7 @@ void Frame() {
         if (!line.provinces.empty() && line.ref > 0)
             Engine::FocusCamera(line.box, line.ref, line.ref2 == line.ref ? 0 : line.ref2, 0.0f, kFitFactor);
     }
+    FollowPlans();
     if (g_dirty) {
         g_dirty = false;
         Redraw();
@@ -452,6 +529,11 @@ void OnEntering() {
     g_areas.clear();
     SyncMarked();
     AreaSelect::ResetSession();  // random_provinces: every machine of a multiplayer game enters it fresh
+    Engine::ForgetEnemyPlans();
+    g_plansVersion = 0;
+    g_planTargets.clear();
+    g_plansChanged = false;
+    g_followLogs = 0;
     g_dirty = false;
     g_focusPending = false;
     g_hoverPath.clear();
@@ -524,7 +606,7 @@ bool AttentionAreaInit() {
         {"blue", ParamType::Number, false},
         {"alpha", ParamType::Number, false},
         VarsParam(),
-        AreaSelect::BlockParam(),
+        AreaSelect::BlockParam("area", true, true),  // display only
     };
     bool ok = register_native_effect(
         {"add_attention_area",
@@ -535,8 +617,11 @@ bool AttentionAreaInit() {
          "values for the variables the shaders declare (up to 4 per shader; see the shader_patterns lines at startup). "
          "Each area = { } block selects provinces: "
          "province, state (or state = this) and strategic_region ids (any number, added up; none: every land province), "
-         "then owner, controller and coastal keep those that match, and random_provinces = n keeps n of them. Several "
-         "area blocks add up. Not saved: add areas again after loading (on_game_loaded).",
+         "then owner, controller and coastal keep those that match, and random_provinces = n keeps n of them. "
+         "enemy_plan = <kind> then keeps the states an enemy battle plan of that kind aims at (front and fallback lines: stands "
+         "in) that the local player knows of, "
+         "and follows the plans from then on (enemy_plan_country: only that enemy's; enemy_plan_unseen = yes: also unknown "
+         "ones). Several area blocks add up. Not saved: add areas again after loading (on_game_loaded).",
          Form::Block, add, ScopeMask::Any, &ExecAdd, nullptr},
         kFeature);
     ok = register_native_effect({"remove_attention_area", "Removes the attention area with this id, or every area with `all`.",
@@ -558,6 +643,7 @@ bool AttentionAreaInit() {
                                  kFeature) &&
          ok;
     if (!ok) return false;
+    if (!Engine::HookEnemyPlans()) Log("attention_area: the enemy's plans cannot be read: enemy_plan finds none");
     if (!Engine::HookStripes()) Log("attention_area: the stripe paint hook is not there: fills are not drawn");
     if (!Engine::HaveHighlight()) Log("attention_area: the game's outline functions are not there: lines are not drawn");
     OnMainThreadFrame(&Frame);

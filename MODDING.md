@@ -54,6 +54,7 @@ Current features:
 | `engine_on_actions` | engine (needs `lifecycle`) | `hoi4_loader_plugin_engine_on_actions` | on_actions vanilla never fires: `on_construction_finished`, `on_technology_researched`, `on_battle_started`, `on_battle_won`, `on_battle_lost`, `on_division_trained`, `on_division_destroyed`, `on_naval_battle_won`, `on_naval_battle_lost`, `on_ship_sunk`, `on_decision_taken`, `on_province_captured`, `on_focus_completed`, and the data commands `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province`, see below |
 | `map_adjacency` | engine (needs `lifecycle`) | `hoi4_loader_plugin_map_adjacency` | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable`: close and open borders between provinces and whole states at runtime (as `map/adjacencies.csv`'s and `history/states`' impassable), saved, see below |
 | `attention_area` | engine (needs `lifecycle`) | `hoi4_loader_plugin_attention_area` | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `has_attention_area`: mark any set of provinces on the map (a line and a fill shader each, built-in or a mod's own) and move the camera to it; display only, not saved, see below |
+| `battle_orders` | engine (needs `lifecycle`) | `hoi4_loader_plugin_battle_orders` | `every_order_province` and the values `order_province`, `order_state`, `order_number`, `order_position`, `order_length`, `order_source_province`, `order_divisions`, `order_type`: read which provinces a country's battle orders aim at, see below |
 
 On an unknown build the file tier stays on, the engine tier is off, and `loader.log` lists the
 disabled features and prints the exact line to add to `loader_config.ini`. A feature whose init
@@ -170,6 +171,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | the engine on_actions, `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province` | `scripted_triggers/hoi4_loader_feature_engine_on_actions.txt` |
 | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable` | `scripted_triggers/hoi4_loader_feature_map_adjacency.txt` |
 | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `has_attention_area` | `scripted_triggers/hoi4_loader_feature_attention_area.txt` |
+| `every_order_province`, `order_province`, `order_state`, `order_number`, `order_position`, `order_length`, `order_source_province`, `order_divisions`, `order_type` | `scripted_triggers/hoi4_loader_feature_battle_orders.txt` |
 
 - **Combinations:** a block that combines features needs each feature's stub and guard, e.g.
   `air_superiority` inside `strategic_region` needs both `region_control` and `region_scope`.
@@ -2364,7 +2366,48 @@ has_attention_area = chi_coast                         # trigger
   a running game may see other picks.
 - The selection is made when the effect runs, from the game state then. To follow later changes
   (a front line), run the effect again (for example from `on_daily`/`on_weekly`): the area is
-  replaced.
+  replaced. `enemy_plan` is the exception.
+
+**Enemy battle plans** (in an `area = { }` block). Keeps the provinces in states that a battle plan of
+a country the player is at war with aims at, and follows the plans: add the area once and it grows
+and shrinks by itself.
+
+```
+add_attention_area = {
+    id = my_invasion_warning
+    line = pulse
+    color = red
+    area = { enemy_plan = naval_invasion controller = THIS coastal = yes }
+}
+```
+
+- `enemy_plan = <kind>`: one kind per block (several blocks add up).
+
+| Kind | The states it selects |
+|---|---|
+| `naval_invasion`, `paradrop` | where the troops are to land |
+| `offensive_line`, `spearhead` | where the advance is to end |
+| `front_line`, `fallback_line` | where the line stands, as a rule the enemy's own land |
+| `any` | all of these; with `controller = THIS` in practice the attacks on your land |
+
+- `paradrop` is the drop zone, not the airfield the troops start from. They wait there out of view, so
+  without good intel (or `enemy_plan_unseen`) a paradrop is rarely known before it happens.
+- `enemy_plan_country = <country>`: only this enemy's plans.
+- Only plans **the player knows of**: a division assigned to the plan has been in view (fog of war and
+  intel). Once known, a plan stays known until it is dropped or a save is loaded. A naval invasion
+  follows the game's own alert: known once such a division is in view aboard its ships, or lands; not
+  while it waits in port.
+  `enemy_plan_unseen = yes` adds the plans the player does not know of. The mod decides when that is
+  fair, e.g. while the player holds an operation token of `enemy_plan_country`.
+- `owner` and `controller` are checked anew as land changes hands (not together with
+  `random_provinces`, which picks once).
+- It works on whole states, as the game's invasion alert does: every selected province of the state is
+  marked, not only the plan's target. `enemy_plan_exact = yes` marks only the plan's own provinces: the
+  landing or drop province, the provinces of a line. Area defense orders are not covered.
+- It is updated about every second of real time, also while paused.
+- Each player sees the plans of their own enemies, by what they know themselves, also in multiplayer.
+  So script cannot ask for it: there is no trigger, and `has_attention_area` is true while the area
+  exists, with or without provinces. To read the orders themselves see "Battle orders in script".
 
 **Built-in shaders.**
 
@@ -2449,7 +2492,8 @@ is far from all of its provinces, like Gotland plus Hainan) the camera stays whe
 
 **Not saved.** Areas belong to the session: they are gone after loading a save or starting another
 game. Add them again from `on_startup` and from `on_game_loaded` (feature `game_loaded`). In
-multiplayer every machine runs the same effects, so every player sees the same areas.
+multiplayer every machine runs the same effects, so every player sees the same areas (except what
+`enemy_plan` selects, which is each player's own).
 
 **Don't let `has_attention_area` drive game logic in multiplayer.** A player who joins a running
 game (hot-join) has no areas: they were never added on that machine. So the trigger can be false
@@ -2468,6 +2512,62 @@ Examples: the test mod's "Attention Areas" decisions
 Sweden's controlled coast, Gotland plus two provinces, each built-in fill, matrix rain (a state, all
 of China, a random state, a random country), inferno, a fire line and a DNA helix border (both with
 `shader_variables`), clear all.
+
+## Battle orders in script (`battle_orders`)
+
+`every_order_province` runs the effects inside once per province of a country's battle orders, in the
+scope it stands in (a country or a state):
+
+```
+if = {
+    limit = { hoi4_loader_feature_battle_orders = yes }
+    clear_array = jap_drop_zones
+    every_order_province = {
+        country = JAP            # default: the country in scope
+        order = paradrop
+        add_to_array = { jap_drop_zones = order_province }
+        # any other effects
+    }
+}
+```
+
+`order` is one of these, or `any`:
+
+| Order | Its provinces | `order_source_province` |
+|---|---|---|
+| `naval_invasion` | where the troops are to land | where they embark |
+| `paradrop` | the drop zone | the airfield's province |
+| `front_line`, `fallback_line` | the line's provinces, in the order the game keeps them (a drawn line: from one end to the other) | 0 |
+| `offensive_line`, `spearhead` | the line the advance is to end at | 0 |
+
+While the effects run, these hold the current province and its order; elsewhere they are 0 (false):
+
+| Name | Value |
+|---|---|
+| `order_province` | the province's id |
+| `order_state` | its state (0: none) |
+| `order_number` | which order, from 1; it changes when the next order begins |
+| `order_position`, `order_length` | the province's place in its order from 1, and how many the order has |
+| `order_source_province` | see above |
+| `order_divisions` | divisions assigned to the order |
+| `order_type = <kind>` | trigger: is the order of this kind (useful with `order = any`) |
+
+All but `order_type` are game variables and numeric triggers: `set_variable = { x = order_province }`,
+`order_length > 3`, `order_province = { value > 0 }`.
+
+- **It reads the real orders, without fog of war or intel.** Whether a player may be told is up to the
+  mod. To show an enemy's plans as far as the player knows them, use `enemy_plan` (above).
+- It is a snapshot: orders change all the time, so run it again (`on_daily`, a decision). A paradrop
+  or invasion without a target yet is not listed. Area defense orders are not covered.
+- A front line's provinces are as a rule the enemy's own land, along the front.
+- A province is a number, not a scope. Effects of the loader that take a province want it written out,
+  they do not read a variable.
+- Only armies of the country itself in its own theatres are read, not divisions lent to another country.
+- The orders are part of the game state, so it is meant to be the same on every machine; not yet tested
+  in multiplayer.
+
+**Guard** with `hoi4_loader_feature_battle_orders = yes` (stub:
+`stubs/common/scripted_triggers/hoi4_loader_feature_battle_orders.txt`).
 
 **Hovering a railway queue entry** (with `attention_area` on as well) outlines the line's provinces
 on the map with the game's thin province outline in white (a colour slot the loader appends to the

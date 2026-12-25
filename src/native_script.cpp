@@ -242,6 +242,7 @@ std::string Usage(const Command& c) {
         for (const ParamSpec& p : c.params)
             if (!p.reserved) s += std::string(" ") + p.name + " = " + ParamUsage(p);
         for (const std::string& child : c.childNames) s += " " + child + " = { ... }";
+        if (c.anyChildren) s += " <effects>";
         return s + " }`";
     }
     if (c.numeric) {
@@ -552,7 +553,8 @@ bool register_native_effect_block(const NativeEffectBlock& d, const char* featur
     else if (!ValidIdentifier(d.name)) why = "name must be 1-64 characters of a-z 0-9 _";
     else if (!d.help || !*d.help) why = "help text is required";
     else if (!d.execute) why = "execute callback is required";
-    else if (d.children.empty()) why = "an effect block needs at least one allowed child effect";
+    else if (d.children.empty() && !d.anyChildren) why = "an effect block needs at least one allowed child effect";
+    else if (!d.children.empty() && d.anyChildren) why = "an effect block that allows any effect lists none";
     else why = CheckParams(d.params);
     for (size_t i = 0; why.empty() && i < d.children.size(); ++i) {
         const char* child = d.children[i];
@@ -571,6 +573,7 @@ bool register_native_effect_block(const NativeEffectBlock& d, const char* featur
     if (!why.empty()) return Refuse(CommandKind::Effect, d.name, feature, why);
     Command* c = NewCommand(CommandKind::Effect, feature, d.name, d.help, Form::Block, d.params, d.scopes);
     c->effectBlock = true;
+    c->anyChildren = d.anyChildren;
     for (const char* child : d.children) c->childNames.push_back(child);
     c->blockExecute = d.execute;
     c->effectTooltip = d.tooltip;
@@ -704,7 +707,9 @@ std::string NativeScriptDocs() {
             s += "- Usage: " + Usage(*c) + "\n";
             if (c->scopeBlock || c->iterator) s += "- Children run in: " + ScopeNames(c->childScope) + " scope\n";
             if (c->iterator && !c->keysDoc.empty()) s += "- Keys (as the game's state iterator): " + c->keysDoc + "\n";
-            if (c->effectBlock) {
+            if (c->effectBlock && c->anyChildren) {
+                s += "- Effects allowed inside: any, run in the block's scope\n";
+            } else if (c->effectBlock) {
                 s += "- Effects allowed inside (any number, run in the block's scope; any other key is an error):";
                 for (size_t i = 0; i < c->childNames.size(); ++i) s += (i ? ", `" : " `") + c->childNames[i] + "`";
                 s += "\n";
@@ -999,6 +1004,7 @@ void NativeExecuteBlock(const ParsedCommand* pc, const void* engineScope, const 
 }
 
 bool NativeIsChild(const Command& cmd, int token) {
+    if (cmd.anyChildren) return true;  // the engine refuses what is no effect
     for (int t : cmd.childTokens)
         if (t && t == token) return true;
     return false;
