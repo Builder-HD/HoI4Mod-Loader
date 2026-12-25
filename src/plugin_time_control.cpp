@@ -175,7 +175,7 @@ void ForceTooltip(const Args& a, const Scope&, TooltipText& out) {
     if (a.has(kUntil))
         out.add(native_localize(kForceUntil, {{"SPEED", speed}, {"DATE", a.key(kUntil)}}).c_str());
     else if (a.has(kHours))
-        out.add(native_localize(kForceHours, {{"SPEED", speed}, {"HOURS", std::to_string(a.i(kDays) * 24 + a.i(kHours))}}).c_str());
+        out.add(native_localize(kForceHours, {{"SPEED", speed}, {"HOURS", std::to_string(a.i(kDays) * 24LL + a.i(kHours))}}).c_str());
     else if (a.has(kDays))
         out.add(native_localize(kForceDays, {{"SPEED", speed}, {"DAYS", std::to_string(a.i(kDays))}}).c_str());
     else

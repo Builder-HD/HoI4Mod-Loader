@@ -334,6 +334,36 @@ gets one line. Inside `NOT` that counts as true.
   A wrong key inside is the game's own "Unexpected token" error with file and line, and that use
   does nothing. A country inside a block may be a tag or THIS/ROOT/FROM/PREV.
 
+**Variables instead of numbers.** Every number a loader effect or trigger takes (a province, a
+state, a strategic region, days, levels, `alpha`, ...) may also be a variable, and every country
+may be `var:<variable>`, as in vanilla's `tag = var:x`:
+
+```
+set_variable = { my_target = 6521 }
+downgrade_railway = { start_province = my_target target_province = global.my_hub levels = all }
+set_province_terrain = { province = my_list^0 province = my_list^1 terrain = marsh }
+divisions_count = { state = var:my_state owner = var:my_enemy count > 5 }
+add_attention_area = { id = my_mark alpha = my_alpha area = { province = my_target } }
+```
+
+- **What works:** country, state and `global.` variables, temporary variables, array elements
+  (`my_list^0`), scoped ones (`ROOT.my_target`, `FRA.my_target`) and the game's own variables.
+- **When:** the variable is read each time the effect or trigger runs, in the scope it is used in.
+  Inside a division or strategic region scope write `ROOT.my_target` or `global.my_target`.
+- **Whole numbers:** a fraction is cut off, as vanilla does (6521.9 is 6521).
+- **States and countries** may be stored as scopes (`set_variable = { my_state = THIS }`,
+  `set_variable = { my_enemy = GER }`) or come from the game's arrays (`owned_states^0`). A state may
+  also be its plain id (64). A country can't be a plain number.
+- **Not set, or no such province, state or region:** same as writing a wrong number: the effect
+  does nothing (most say why in `loader.log`), the trigger is false. A variable that was never set
+  is 0. The same goes for `var:` naming no country.
+- **Typing errors:** a word where a number belongs is now read as a variable, so `levels = al` is
+  not an error but 0. A misspelled country (without `var:`) still is one.
+- **Not variables:** `yes`/`no`, names (`terrain`, `leader`, `equipment`, `id`), choices (`color`)
+  and dates.
+- Loader versions up to 0.7.3-beta take a variable only for `days` of `send_home` and
+  `send_divisions_home`; elsewhere it is an error there and that use does nothing.
+
 ## Versions and compatibility
 
 There are two version numbers:
@@ -982,7 +1012,7 @@ send_home = { travel_time = yes }        # away for its travel time home (divisi
     division would come back as an army of its own). To bring armies back whole, use
     `send_divisions_home`.
 - **`days`:** default the game's `NDiplomacy.VOLUNTEERS_TRANSFER_SPEED` (14 in vanilla). 0 or 1
-  means the next day. A number or a variable. A variable is read in the effect's scope, which
+  means the next day. A variable ("Variables instead of numbers") is read in the effect's scope, which
   for `send_home` is the division: use `ROOT.my_days`, `global.my_days` or similar. A fraction is
   cut to whole days, as vanilla does.
 - **`travel_time = yes`** (`send_home` only): the division is away for its travel time home, as

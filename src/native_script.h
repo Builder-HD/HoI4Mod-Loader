@@ -26,6 +26,11 @@
 // Args::i = kIntWord0 + its index; IntWordIndex tells them apart (-1 for a number).
 // Number: a decimal such as 0.8 or -2.5 (|x| <= 1000000), kept in thousandths: Args::i = 800,
 // Args::num = 0.8.
+// Variables: every Int and Number, in every form (value, block, repeated, inside a Block), may also be
+// written as a game variable (`province = my_target`, `days = ROOT.my_days`), and every Country as
+// `var:<variable>` (as vanilla's `tag = var:x`). The core reads it per use in the scope the command
+// runs in, so callbacks just see the value through Args; it can be anything (0 if unset), so check
+// ranges when the callback runs. An Int is cut to a whole number, as vanilla does.
 // Block: a nested `key = { <sub keys> }` with its own schema (ParamSpec::block). Its keys are read
 // by the game's own clause reader, so errors carry file and line. Args::count / Args::block read it.
 enum class ParamType { Int, Bool, Key, Country, Choice, Token, Text, Number, Block };
@@ -80,10 +85,6 @@ struct ParamSpec {
     // Block: the keys allowed inside (any types but Block; no scope defaults). Must outlive the
     // registration call (copied then).
     const std::vector<ParamSpec>* block = nullptr;
-    // Int only (not repeated, no words): the value may also be a game variable (`days = my_days`,
-    // `days = ROOT.my_days`), read by the game's own reader and evaluated per use in the scope the
-    // command runs in. Read it with Args::value; Args::i is then 0. A number works as before.
-    bool variable = false;
 };
 
 // Country parameter values below 1 are scope keywords, resolved per evaluation; kCountryAny
@@ -100,23 +101,26 @@ struct ArgValue {
     bool fromScope = false;  // filled in from the scope (ParamSpec::fromScope), not written in script
     const std::vector<int>* ints = nullptr;                // repeat Int: every value written
     const std::vector<ParsedCommand*>* blocks = nullptr;  // Block: every block written
-    void* value = nullptr;  // variable Int read by the engine: its value holder (CScopedVariable)
+    // Written as a variable: the engine's holder for it (CScopedVariable), and what it holds. A
+    // command's own arguments are read before its callback runs (value is then null, i the result);
+    // those of a repeated Int or inside a Block when the callback asks for them.
+    void* value = nullptr;
+    ParamType type = ParamType::Int;                  // Int, Number or Country
+    const std::vector<void*>* values = nullptr;       // repeat Int: a holder per value, null = a number
 };
 class Scope;
 
 // Typed arguments in schema order. Plain reads: safe in trigger evaluate (no allocation).
 class Args {
 public:
-    Args(const ArgValue* v, size_t n) : v_(v), n_(n) {}
+    // `scope`: the engine scope variables are read in.
+    Args(const ArgValue* v, size_t n, const void* scope = nullptr) : v_(v), n_(n), scope_(scope) {}
     size_t size() const { return n_; }
     bool has(size_t i) const { return i < n_ && v_[i].present; }
-    int i(size_t i) const { return i < n_ ? v_[i].i : 0; }
+    int i(size_t i) const { return i >= n_ ? 0 : v_[i].value ? variable(v_[i].value, v_[i].type) : v_[i].i; }
     bool b(size_t i) const { return i < n_ && v_[i].b; }
     const char* key(size_t i) const { return i < n_ ? v_[i].s : ""; }
-    double num(size_t i) const { return i < n_ ? v_[i].i / 1000.0 : 0.0; }  // Number
-    // Variable Int (ParamSpec::variable): the number, or the variable's value in scope `s`,
-    // truncated to a whole number as vanilla does; 0 if the variable can't be read.
-    int value(size_t i, const Scope& s) const;
+    double num(size_t i) const { return this->i(i) / 1000.0; }  // Number
     // True when the value came from the scope, e.g. a region inside a strategic region block.
     // Tooltips use it to leave out what the scope's header already names.
     bool fromScope(size_t i) const { return i < n_ && v_[i].fromScope; }
@@ -128,15 +132,19 @@ public:
         return 1;
     }
     int at(size_t i, size_t k) const {
-        return i < n_ && v_[i].ints && k < v_[i].ints->size() ? (*v_[i].ints)[k] : (k == 0 ? this->i(i) : 0);
+        if (i >= n_ || !v_[i].ints || k >= v_[i].ints->size()) return k == 0 ? this->i(i) : 0;
+        void* holder = v_[i].values && k < v_[i].values->size() ? (*v_[i].values)[k] : nullptr;
+        return holder ? variable(holder, v_[i].type) : (*v_[i].ints)[k];
     }
     // The k-th block's own arguments, in its schema's order. Country values inside a block are as
     // written (a tag, or a scope keyword code): resolve them with native_country().
     Args block(size_t i, size_t k) const;
 
 private:
+    int variable(void* holder, ParamType type) const;  // its value in scope_, as Args::i stores it
     const ArgValue* v_;
     size_t n_;
+    const void* scope_;
 };
 
 // Read-only view of the engine's current script scope (CEventScope). Invalid views read as 0.
@@ -410,6 +418,7 @@ struct ParsedCommand {
     // never move: ArgValue::ints / ::blocks point at them).
     std::vector<std::vector<int>> lists;
     std::vector<std::vector<ParsedCommand*>> children;
+    std::vector<std::vector<void*>> holders;  // repeated Int with variables: ArgValue::values
     bool parseError = false;
     // Numeric triggers: which form was written; block form needs its compare key.
     bool valueForm = false;
@@ -429,11 +438,13 @@ public:
         (void)key, (void)args, (void)out;
         return false;
     }
-    // A variable Int's value holder evaluated in an engine scope (fixed point, 100000 = 1).
+    // A variable's holder evaluated in an engine scope (fixed point, 100000 = 1).
     virtual bool EvalValue(void* holder, const void* engineScope, int64_t* out) {
         (void)holder, (void)engineScope, (void)out;
         return false;
     }
+    // The country a variable's value names: its tag, 0 if it is none.
+    virtual int CountryFromValue(int64_t value) { (void)value; return 0; }
 };
 
 // Engine registration for all pending commands; closes the window; writes the docs file
@@ -447,6 +458,10 @@ int NativeParamIndex(const Command& cmd, int keyToken);
 ParsedCommand* NativeNewParsed(const Command& cmd);
 // Converts text by the parameter's type. Returns false and fills *error on a type error.
 bool NativeSetArg(ParsedCommand& pc, size_t index, const char* text, std::string* error);
+// Is `text` a variable for this parameter (see "Variables" above)? Then the binding reads it with the
+// game's own reader and hands the holder to NativeSetVariable instead of calling NativeSetArg.
+bool NativeIsVariable(const ParamSpec& spec, const char* text);
+void NativeSetVariable(ParsedCommand& pc, size_t index, void* holder, const char* text);
 // Block parameters: adds a parsed (and validated) child block. False and *error if index is not a
 // Block parameter, the child is invalid, or a non-repeat block was already written.
 bool NativeAddBlock(ParsedCommand& pc, size_t index, ParsedCommand* child, std::string* error);

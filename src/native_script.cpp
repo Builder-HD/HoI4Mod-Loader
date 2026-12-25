@@ -105,8 +105,6 @@ std::string CheckParams(const std::vector<ParamSpec>& params, bool inBlock = fal
                 if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '|'))
                     return std::string("choices of '") + p.name + "' must be a-z 0-9 _ separated by |";
         }
-        if (p.variable && (p.type != ParamType::Int || p.repeat || p.choices))
-            return std::string("only a single int parameter without words can be a variable ('") + p.name + "')";
         if (p.type == ParamType::Country && p.choices && strcmp(p.choices, "any") != 0)
             return std::string("country parameter '") + p.name + "' accepts only \"any\" as extra choice";
         if (p.reserved && (p.required || p.fromScope != ScopeDefault::None))
@@ -406,11 +404,16 @@ bool ResolveArgs(const ParsedCommand& pc, const Scope& s, ArgValue* out, bool pa
             out[i].fromScope = true;
             continue;
         }
+        bool variable = out[i].value != nullptr;
+        if (variable) {  // read once, here: the callback sees one value however often it asks
+            out[i].i = Args(out, i + 1, s.raw()).i(i);
+            out[i].value = nullptr;
+        }
         if (out[i].present && p.type == ParamType::Country && out[i].i != kCountryAny) {
-            out[i].i = CountryFromKeyword(out[i].i, s);
+            if (!variable) out[i].i = CountryFromKeyword(out[i].i, s);
             if (out[i].i <= 0) {
                 LogOnce(&const_cast<Command&>(c).scopeLogged,
-                        "Native command '%s': '%s' names a scope that is not a country here; it does nothing / is "
+                        "Native command '%s': '%s' does not name a country here; it does nothing / is "
                         "false (logged once)",
                         c.name.c_str(), p.name);
                 return false;
@@ -666,7 +669,6 @@ static std::string ParamDoc(const ParamSpec& p, const char* indent) {
     std::string s = std::string(indent) + "- `" + p.name + "`: " + TypeName(p.type);
     if (p.type == ParamType::Choice) s += " (" + ParamUsage(p) + ")";
     if (p.type == ParamType::Int && p.choices) s += " (a number or " + ParamUsage(p).substr(6) + ")";
-    if (p.variable) s += " (a number or a variable)";
     if (p.type == ParamType::Country)
         s += p.choices ? " (tag, THIS, ROOT, FROM, PREV or any)" : " (tag, THIS, ROOT, FROM or PREV)";
     if (p.type == ParamType::Number) s += " (a decimal such as 0.5)";
@@ -686,7 +688,10 @@ std::string NativeScriptDocs() {
         "triggers with `hoi4_loader_feature_<feature> = yes` in the same AND block (see MODDING.md).\n\n"
         "Parameters marked \"from scope\" may be left out; the value then comes from the current scope. "
         "If the scope does not provide it, an effect does nothing and a trigger is false, so a trigger "
-        "inside `NOT = { ... }` is then TRUE (logged once in loader.log).\n";
+        "inside `NOT = { ... }` is then TRUE (logged once in loader.log).\n\n"
+        "Variables: every int and number parameter also takes a variable (`province = my_target`), every "
+        "country parameter `var:<variable>` (`country = var:my_enemy`). It is read each time the command "
+        "runs, in the scope the command is used in.\n";
     for (CommandKind kind : {CommandKind::Effect, CommandKind::Trigger}) {
         s += kind == CommandKind::Effect ? "\n## Effects\n" : "\n## Triggers\n";
         bool any = false;
@@ -767,6 +772,7 @@ ParsedCommand* NativeNewParsed(const Command& cmd) {
     pc->storage.resize(cmd.params.size());
     pc->lists.resize(cmd.params.size());
     pc->children.resize(cmd.params.size());
+    pc->holders.resize(cmd.params.size());
     return pc;
 }
 
@@ -792,18 +798,51 @@ bool NativeAddBlock(ParsedCommand& pc, size_t index, ParsedCommand* child, std::
 Args Args::block(size_t i, size_t k) const {
     if (i >= n_ || !v_[i].blocks || k >= v_[i].blocks->size()) return Args(nullptr, 0);
     const ParsedCommand* c = (*v_[i].blocks)[k];
-    return Args(c->args.data(), c->args.size());
+    return Args(c->args.data(), c->args.size(), scope_);
 }
 
-int Args::value(size_t k, const Scope& s) const {
-    if (k >= n_) return 0;
-    if (!v_[k].value) return v_[k].i;
+// Hot path (triggers): no allocation, no logging. An unreadable variable is 0, as an unset one.
+int Args::variable(void* holder, ParamType type) const {
     int64_t v = 0;
-    if (!g_backend || !g_backend->EvalValue(v_[k].value, s.raw(), &v)) return 0;
-    return (int)(v / 100000);  // vanilla truncates variables to whole numbers
+    if (!g_backend || !g_backend->EvalValue(holder, scope_, &v)) return 0;
+    if (type == ParamType::Country) return g_backend->CountryFromValue(v);
+    // Number: thousandths, in its literal's range. Int: whole, clear of the values that stand for words.
+    int64_t lowest = type == ParamType::Number ? -1000000000LL : (int64_t)kIntWord0 + 64;
+    int64_t highest = type == ParamType::Number ? 1000000000LL : (int64_t)INT_MAX;
+    v /= type == ParamType::Number ? 100 : 100000;
+    return (int)(v < lowest ? lowest : v > highest ? highest : v);
 }
 
 int native_country(int code, const Scope& s) { return code == kCountryAny ? code : CountryFromKeyword(code, s); }
+
+bool NativeIsVariable(const ParamSpec& spec, const char* text) {
+    if (spec.reserved || !text || !*text) return false;
+    for (const char* p = text; *p; ++p)  // no name: left to NativeSetArg's error
+        if ((unsigned char)*p <= ' ' || *p == '"' || *p == '{' || *p == '}') return false;
+    if (spec.type == ParamType::Country) return _strnicmp(text, "var:", 4) == 0 && text[4];
+    if (spec.type != ParamType::Int && spec.type != ParamType::Number) return false;
+    if (strchr("0123456789+-.", *text)) return false;  // meant as a number
+    return !spec.choices || ChoiceIndex(spec.choices, text) < 0;
+}
+
+void NativeSetVariable(ParsedCommand& pc, size_t index, void* holder, const char* text) {
+    const ParamSpec& spec = pc.cmd->params[index];
+    ArgValue& v = pc.args[index];
+    v.type = spec.type;
+    v.present = true;
+    v.i = 0;
+    pc.storage[index] = text ? text : "";
+    v.s = pc.storage[index].c_str();
+    if (!spec.repeat) {
+        v.value = holder;
+        return;
+    }
+    pc.holders[index].resize(pc.lists[index].size(), nullptr);
+    pc.lists[index].push_back(0);
+    pc.holders[index].push_back(holder);
+    v.ints = &pc.lists[index];
+    v.values = &pc.holders[index];
+}
 
 bool NativeSetArg(ParsedCommand& pc, size_t index, const char* text, std::string* error) {
     if (index >= pc.args.size()) {
@@ -831,7 +870,7 @@ bool NativeSetArg(ParsedCommand& pc, size_t index, const char* text, std::string
             long lowest = spec.choices ? (long)kIntWord0 + 64 : (long)INT_MIN;
             if (!*text || *end || errno == ERANGE || n < lowest || n > INT_MAX) {
                 *error = std::string("'") + spec.name + "' expects an integer" +
-                         (spec.choices ? " or " + ParamUsage(spec).substr(6) : std::string()) + ", got '" + text + "'";
+                         (spec.choices ? " or " + ParamUsage(spec).substr(6) : std::string()) + " (or a variable), got '" + text + "'";
                 return false;
             }
             v.i = (int)n;
@@ -846,7 +885,7 @@ bool NativeSetArg(ParsedCommand& pc, size_t index, const char* text, std::string
             errno = 0;
             double x = strtod(text, &end);
             if (!*text || *end || errno == ERANGE || !(x >= -1000000.0 && x <= 1000000.0)) {
-                *error = std::string("'") + spec.name + "' expects a number such as 0.5, got '" + text + "'";
+                *error = std::string("'") + spec.name + "' expects a number such as 0.5 (or a variable), got '" + text + "'";
                 return false;
             }
             v.i = (int)(x * 1000.0 + (x < 0 ? -0.5 : 0.5));
@@ -919,7 +958,7 @@ bool NativeSetArg(ParsedCommand& pc, size_t index, const char* text, std::string
             }
             if (!code && g_backend) code = g_backend->CountryTag(text);
             if (!code) {
-                *error = std::string("'") + spec.name + "' expects a country tag or THIS/ROOT/FROM/PREV, got '" + text + "'";
+                *error = std::string("'") + spec.name + "' expects a country tag, THIS/ROOT/FROM/PREV or var:<variable>, got '" + text + "'";
                 return false;
             }
             v.i = code;
@@ -940,6 +979,7 @@ bool NativeSetArg(ParsedCommand& pc, size_t index, const char* text, std::string
         }
     }
     v.present = true;
+    v.value = nullptr;  // replaces a variable written before
     return true;
 }
 
@@ -983,7 +1023,7 @@ void NativeExecute(const ParsedCommand* pc, const void* engineScope) {
     Scope scope(engineScope);
     ArgValue resolved[kMaxParams];
     if (!ResolveArgs(*pc, scope, resolved)) return;
-    Args args(resolved, pc->args.size());
+    Args args(resolved, pc->args.size(), engineScope);
     DWORD code = 0;
     if (!SafeExecute(pc->cmd->execute, &args, &scope, &code)) LogException(*pc->cmd, "execute", code);
 }
@@ -993,7 +1033,7 @@ void NativeExecuteBlock(const ParsedCommand* pc, const void* engineScope, const 
     Scope scope(engineScope);
     ArgValue resolved[kMaxParams];
     if (!ResolveArgs(*pc, scope, resolved)) return;
-    Args args(resolved, pc->args.size());
+    Args args(resolved, pc->args.size(), engineScope);
     DWORD code = 0;
     if (!SafeExecuteBlock(pc->cmd->blockExecute, &args, &scope, &children, &code)) LogException(*pc->cmd, "execute", code);
 }
@@ -1009,7 +1049,7 @@ bool NativeEvaluate(const ParsedCommand* pc, const void* engineScope) {
     Scope scope(engineScope);
     ArgValue resolved[kMaxParams];
     if (!ResolveArgs(*pc, scope, resolved)) return false;
-    Args args(resolved, pc->args.size());
+    Args args(resolved, pc->args.size(), engineScope);
     bool result = false;
     DWORD code = 0;
     if (!SafeEvaluate(pc->cmd->evaluate, &args, &scope, &result, &code)) {
@@ -1029,7 +1069,7 @@ bool NativeNumericValue(const ParsedCommand* pc, const void* engineScope, int64_
     ArgValue resolved[kMaxParams];
     bool ok = false;
     if (ResolveArgs(*pc, scope, resolved)) {
-        Args args(resolved, pc->args.size());
+        Args args(resolved, pc->args.size(), engineScope);
         DWORD code = 0;
         if (!SafeValue(c.value, &args, &scope, out, &ok, &code)) {
             LogException(c, "value", code);
@@ -1052,7 +1092,7 @@ bool NativeScopeTarget(const ParsedCommand* pc, const void* engineScope, ScopeTa
     Scope scope(engineScope);
     ArgValue resolved[kMaxParams];
     if (!ResolveArgs(*pc, scope, resolved)) return false;
-    Args args(resolved, pc->args.size());
+    Args args(resolved, pc->args.size(), engineScope);
     bool ok = false;
     DWORD code = 0;
     if (!SafeTarget(c.target, &args, &scope, out, &ok, &code)) {
@@ -1086,7 +1126,7 @@ std::string NativeNumericTooltip(const ParsedCommand* pc, const void* engineScop
     bool resolvedOk = !pc->parseError && ResolveArgs(*pc, scope, resolved, true, &missing);
     bool argsOk = resolvedOk && !missing;
     if (resolvedOk && c.subject) {
-        Args args(resolved, pc->args.size());
+        Args args(resolved, pc->args.size(), engineScope);
         DWORD code = 0;
         if (!SafeEffectTooltip(c.subject, &args, &scope, &subject, &code)) {
             LogException(c, "tooltip", code);
@@ -1170,7 +1210,7 @@ std::string NativeTooltip(const ParsedCommand* pc, const void* engineScope, bool
     bool missing = false;
     bool resolvedOk = !pc->parseError && ResolveArgs(*pc, scope, resolved, true, &missing);
     bool argsOk = resolvedOk && !missing;
-    Args args(resolvedOk ? resolved : pc->args.data(), pc->args.size());
+    Args args(resolvedOk ? resolved : pc->args.data(), pc->args.size(), engineScope);
     if (c.kind == CommandKind::Effect) {
         if (!c.effectTooltip || !argsOk) return "";
         if (!SafeEffectTooltip(c.effectTooltip, &args, &scope, &out, &code)) {
@@ -1193,22 +1233,15 @@ std::string NativeTooltip(const ParsedCommand* pc, const void* engineScope, bool
         s += std::string(" ") + c.params[i].name + "=";
         switch (c.params[i].type) {
             case ParamType::Int:
-                if (pc->args[i].value) {
-                    s += "<variable>";
-                    break;
+                for (size_t k = 0; k < args.count(i); ++k) {  // variables: their value now
+                    int v = args.at(i, k), word = IntWordIndex(v);
+                    s += (k ? "," : "") + (word >= 0 ? ChoiceText(c.params[i].choices, word) : std::to_string(v));
                 }
-                if (pc->args[i].ints) {
-                    for (size_t k = 0; k < pc->args[i].ints->size(); ++k)
-                        s += (k ? "," : "") + std::to_string((*pc->args[i].ints)[k]);
-                    break;
-                }
-                s += IntWordIndex(pc->args[i].i) >= 0 ? ChoiceText(c.params[i].choices, IntWordIndex(pc->args[i].i))
-                                                      : std::to_string(pc->args[i].i);
                 break;
             case ParamType::Bool: s += pc->args[i].b ? "yes" : "no"; break;
             case ParamType::Number: {
                 char buf[32];
-                sprintf_s(buf, "%g", pc->args[i].i / 1000.0);
+                sprintf_s(buf, "%g", args.num(i));
                 s += buf;
                 break;
             }
