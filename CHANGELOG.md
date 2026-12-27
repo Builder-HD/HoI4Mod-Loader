@@ -6,6 +6,12 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Fix: the `band` and `glow` fills draw again** (`attention_area`; NOTES.md M17), and so does every mod
+  fill using `HL_EdgeDistance`. The shader compiler dropped the search for the edge, so they drew nothing.
+  The distance is now also smooth and in map pixels, as documented.
+- **Fix: fills had the wrong strength for many colours**, cyan none at all, and `shader_variables` reached
+  fill shaders changed (0.5 as 0.21) (`attention_area`; NOTES.md M17). The game hands the shaders this texture
+  converted from sRGB; the loader now converts it back before unpacking.
 - **Fix: stripes along the border of an attention area with a fill shader** (`attention_area`; NOTES.md
   M16). The game halves the stripe texture before the shaders read it, which mixed the fill shader's
   id with its neighbour's value along the border; the map then drew that as faint diagonal stripes in the
