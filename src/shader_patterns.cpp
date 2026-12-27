@@ -59,30 +59,96 @@ bool IsReservedVarName(const std::string& n) {
 }
 
 // HL_EdgeDistance(Mask, vUV, fMaxPixels): map pixels from vUV to the nearest texel whose code
-// (alpha) differs, i.e. to the area's edge, searched on 8 rays at 6 radii up to fMaxPixels. Exact
-// texels (Load), as the mask's sampler filters; non-DX11 builds report no edge.
+// (alpha) differs, i.e. to the area's edge, up to fMaxPixels: the distance to that texel's square, so
+// it changes smoothly. The texture is smaller than the map (half its size, NOTES.md M17), hence fScale.
+// Two searches (NOTES.md M18), chosen by HL_Smooth, which the dispatcher sets per pixel:
+// - normal, HL_EdgeRays: eight rays find a texel across the edge, then the nearest one around it. Cheap,
+//   but misses the nearest texel for one pixel in ten, which leaves small cracks.
+// - high quality, HL_EdgeRings: outwards in square rings of 2 x 2 blocks (GatherAlpha: four exact texels
+//   per read, not filtered) until a ring is farther away than the best found. Exact.
+// Non-DX11 builds report no edge. No `return` inside the loops: fxc dropped the whole search for one in
+// an [unroll] inside a [loop].
 const char kEdgeHelper[] =
-    "\tfloat HL_EdgeDistance( in sampler2D Mask, float2 vUV, float fMaxPixels )\n"
+    "\tstatic bool HL_Smooth = false;\n"
+    "\tfloat HL_EdgeRays( in sampler2D Mask, float2 vUV, float fMaxPixels )\n"
     "\t{\n"
+    "\t\tfloat fHlBest = fMaxPixels;\n"
     "\t#ifdef PDX_DIRECTX_11\n"
     "\t\tfloat2 vSize;\n"
     "\t\tMask._Texture.GetDimensions( vSize.x, vSize.y );\n"
-    "\t\tint2 nCentre = int2( frac( vUV ) * vSize );\n"
-    "\t\tfloat fCode = Mask._Texture.Load( int3( nCentre, 0 ) ).a;\n"
-    "\t\tfloat2 vDirs[8] = { float2( 1, 0 ), float2( 0.7071f, 0.7071f ), float2( 0, 1 ), float2( -0.7071f, 0.7071f ),\n"
-    "\t\t                    float2( -1, 0 ), float2( -0.7071f, -0.7071f ), float2( 0, -1 ), float2( 0.7071f, -0.7071f ) };\n"
-    "\t\t[loop] for ( int r = 1; r <= 6; ++r )\n"
+    "\t\tfloat fScale = MAP_SIZE_X / vSize.x;\n"
+    "\t\tfloat2 vPos = frac( vUV ) * vSize;\n"
+    "\t\tfloat fCode = Mask._Texture.Load( int3( int2( vPos ), 0 ) ).a;\n"
+    "\t\tstatic const float2 vDirs[8] = { float2( 1, 0 ), float2( 0.7071f, 0.7071f ), float2( 0, 1 ), float2( -0.7071f, 0.7071f ),\n"
+    "\t\t                                 float2( -1, 0 ), float2( -0.7071f, -0.7071f ), float2( 0, -1 ), float2( 0.7071f, -0.7071f ) };\n"
+    "\t\tfloat fReach = fMaxPixels / fScale + 1.0f;\n"
+    "\t\tfloat fStep = max( 1.0f, fReach / 48.0f );\n"
+    "\t\tint nSteps = (int)ceil( fReach / fStep );\n"
+    "\t\tint2 nHit = int2( 0, 0 );\n"
+    "\t\tbool bHit = false;\n"
+    "\t\t[loop] for ( int r = 1; r <= nSteps && !bHit; ++r )\n"
     "\t\t{\n"
-    "\t\t\tfloat fRadius = fMaxPixels * (float)r / 6.0f;\n"
-    "\t\t\t[unroll] for ( int k = 0; k < 8; ++k )\n"
+    "\t\t\t[loop] for ( int k = 0; k < 8; ++k )\n"
     "\t\t\t{\n"
-    "\t\t\t\tint2 nAt = nCentre + int2( round( vDirs[k] * fRadius ) );\n"
-    "\t\t\t\tif ( abs( Mask._Texture.Load( int3( nAt, 0 ) ).a - fCode ) > 0.5f / 255.0f )\n"
-    "\t\t\t\t\treturn fMaxPixels * (float)( r - 1 ) / 6.0f + fMaxPixels / 12.0f;\n"
+    "\t\t\t\tint2 nAt = int2( floor( vPos + vDirs[k] * ( fStep * (float)r ) ) );\n"
+    "\t\t\t\tif ( !bHit && abs( Mask._Texture.Load( int3( nAt, 0 ) ).a - fCode ) > 0.5f / 255.0f )\n"
+    "\t\t\t\t{\n"
+    "\t\t\t\t\tbHit = true;\n"
+    "\t\t\t\t\tnHit = nAt;\n"
+    "\t\t\t\t}\n"
+    "\t\t\t}\n"
+    "\t\t}\n"
+    "\t\tif ( bHit )\n"
+    "\t\t{\n"
+    "\t\t\t[loop] for ( int y = -2; y <= 2; ++y )\n"
+    "\t\t\t{\n"
+    "\t\t\t\t[loop] for ( int x = -2; x <= 2; ++x )\n"
+    "\t\t\t\t{\n"
+    "\t\t\t\t\tint2 nAt = nHit + int2( x, y );\n"
+    "\t\t\t\t\tif ( abs( Mask._Texture.Load( int3( nAt, 0 ) ).a - fCode ) > 0.5f / 255.0f )\n"
+    "\t\t\t\t\t\tfHlBest = min( fHlBest, fScale * length( max( abs( float2( nAt ) + 0.5f - vPos ) - 0.5f, 0.0f ) ) );\n"
+    "\t\t\t\t}\n"
     "\t\t\t}\n"
     "\t\t}\n"
     "\t#endif\n"
-    "\t\treturn fMaxPixels;\n"
+    "\t\treturn fHlBest;\n"
+    "\t}\n"
+    "\tfloat HL_EdgeRings( in sampler2D Mask, float2 vUV, float fMaxPixels )\n"
+    "\t{\n"
+    "\t\tfloat fHlBest = fMaxPixels;\n"
+    "\t#ifdef PDX_DIRECTX_11\n"
+    "\t\tfloat2 vSize;\n"
+    "\t\tMask._Texture.GetDimensions( vSize.x, vSize.y );\n"
+    "\t\tfloat fScale = MAP_SIZE_X / vSize.x;\n"
+    "\t\tfloat2 vPos = frac( vUV ) * vSize;\n"
+    "\t\tfloat fCode = Mask._Texture.Load( int3( int2( vPos ), 0 ) ).a;\n"
+    "\t\tfloat2 vBase = floor( vPos - 0.5f );\n"
+    "\t\tfHlBest /= fScale;\n"
+    "\t\t[loop] for ( int r = 0; 2.0f * r - 1.5f < fHlBest; ++r )\n"
+    "\t\t{\n"
+    "\t\t\tint nBlocks = max( 8 * r, 1 );\n"
+    "\t\t\t[loop] for ( int k = 0; k < nBlocks; ++k )\n"
+    "\t\t\t{\n"
+    "\t\t\t\tint nSide = k / max( 2 * r, 1 );\n"
+    "\t\t\t\tint t = k - nSide * 2 * r - r;\n"
+    "\t\t\t\tfloat2 vAt = vBase + 2.0f * ( nSide == 0 ? float2( t, -r ) : ( nSide == 1 ? float2( r, t ) : ( nSide == 2 ? float2( -t, r ) : float2( -r, -t ) ) ) );\n"
+    "\t\t\t\tfloat4 vDiffers = abs( Mask._Texture.GatherAlpha( Mask._Sampler, ( vAt + 1.0f ) / vSize ) - fCode ) > 0.5f / 255.0f;\n"
+    "\t\t\t\tfloat4 vX = max( abs( vAt.x + float4( 0.5f, 1.5f, 1.5f, 0.5f ) - vPos.x ) - 0.5f, 0.0f );\n"
+    "\t\t\t\tfloat4 vY = max( abs( vAt.y + float4( 1.5f, 1.5f, 0.5f, 0.5f ) - vPos.y ) - 0.5f, 0.0f );\n"
+    "\t\t\t\tfloat4 vD = lerp( fHlBest, sqrt( vX * vX + vY * vY ), vDiffers );\n"
+    "\t\t\t\tfHlBest = min( fHlBest, min( min( vD.x, vD.y ), min( vD.z, vD.w ) ) );\n"
+    "\t\t\t}\n"
+    "\t\t}\n"
+    "\t\tfHlBest *= fScale;\n"
+    "\t#endif\n"
+    "\t\treturn fHlBest;\n"
+    "\t}\n"
+    "\tfloat HL_EdgeDistance( in sampler2D Mask, float2 vUV, float fMaxPixels )\n"
+    "\t{\n"
+    "\t\tfloat fHlEdge = fMaxPixels;\n"
+    "\t\t[branch] if ( HL_Smooth ) fHlEdge = HL_EdgeRings( Mask, vUV, fMaxPixels );\n"
+    "\t\telse fHlEdge = HL_EdgeRays( Mask, vUV, fMaxPixels );\n"
+    "\t\treturn fHlEdge;\n"
     "\t}\n";
 
 }  // namespace
@@ -205,20 +271,31 @@ std::string PatchFillShader(const std::string& fxh, const std::vector<Pattern>& 
 
     std::string add = Line("\t// --- hoi4_loader fill shaders (NOTES.md M11/M12) ---");
     add += kEdgeHelper;
+    // The game reads this texture as sRGB: red, green and blue arrive in linear light (223 as 188/255), as
+    // the map shader wants colours, but the packed bits only show in the stored bytes (NOTES.md M17).
+    add += Line("\tfloat3 HL_LinearToByte( float3 c )");
+    add += Line("\t{");
+    add += Line("\t\treturn c <= 0.0031308f ? 12.92f * c : 1.055f * pow( max( c, 0.0031308f ), 1.0f / 2.4f ) - 0.055f;");
+    add += Line("\t}");
+    add += Line("\tfloat3 HL_ByteToLinear( float3 c )");
+    add += Line("\t{");
+    add += Line("\t\treturn c <= 0.04045f ? c / 12.92f : pow( ( max( c, 0.04045f ) + 0.055f ) / 1.055f, 2.4f );");
+    add += Line("\t}");
     // HL_DecodeMask: the area's texel -> its four values 0..1 (6 bits each; ShaderPatterns::FillTexelN):
     // the colour and alpha for a shader without declared variables, else its variables normalised.
     add += Line("\tfloat4 HL_DecodeMask( float4 vTexel )");
     add += Line("\t{");
-    add += Line("\t\tint3 nB = int3( vTexel.rgb * 255.0f + 0.5f );");
+    add += Line("\t\tint3 nB = int3( HL_LinearToByte( vTexel.rgb ) * 255.0f + 0.5f );");
     add += Line("\t\tint3 nLo = nB & 3;");
     add += Line("\t\treturn float4( float3( nB >> 2 ), (float)( nLo.r * 16 + nLo.g * 4 + nLo.b ) ) / 63.0f;");
     add += Line("\t}");
     for (const Pattern& p : fills)
         if (p.usable) add += EmitPattern(p, "F", "\t");
-    add += Line("\tfloat3 HL_FillDispatch( int nId, float3 vColor, float2 vUV, float4 vMask, in sampler2D Mask )");
+    add += Line("\tfloat3 HL_FillDispatch( int nId, float3 vColor, float2 vUV, float4 vValues, in sampler2D Mask )");
     add += Line("\t{");
+    add += Line("\t\tfloat4 vMask = float4( HL_ByteToLinear( vValues.rgb ), vValues.a );");
     add += Line("\t\tfloat3 vHlOut = vColor;");
-    const std::string kFillSrc[4] = {"vMask.r", "vMask.g", "vMask.b", "vMask.a"};
+    const std::string kValue[4] = {"vValues.r", "vValues.g", "vValues.b", "vValues.a"};
     const bool kFillNorm[4] = {true, true, true, true};
     bool first = true;
     for (size_t i = 0; i < fills.size(); ++i) {
@@ -226,97 +303,173 @@ std::string PatchFillShader(const std::string& fxh, const std::vector<Pattern>& 
         add += Line(std::string("\t\t") + (first ? "" : "else ") + "if ( nId == " + std::to_string(i + 1) + " )");
         first = false;
         add += Line("\t\t{");
-        add += AssignVars(fills[i], "F", kFillSrc, kFillNorm, "\t\t\t");
-        add += Line("\t\t\tvHlOut = HL_Fill_" + fills[i].name + "( vColor, vUV, vMask, Mask );");
+        // Variables as script sets them; those named after a colour channel in linear light like vMask.rgb.
+        std::string src[4];
+        for (size_t v = 0; v < 4; ++v) {
+            const std::string name = v < fills[i].vars.size() ? fills[i].vars[v].name : "";
+            bool colour = name == "red" || name == "green" || name == "blue";
+            src[v] = colour ? "HL_ByteToLinear( " + kValue[v] + ".xxx ).x" : kValue[v];
+        }
+        add += AssignVars(fills[i], "F", src, kFillNorm, "\t\t\t");
+        add += Line("\t\t\tvHlOut = HL_Fill_" + fills[i].name + "( vColor, vUV, " + (fills[i].vars.empty() ? "vMask" : "vValues") + ", Mask );");
         add += Line("\t\t}");
     }
     add += Line("\t\treturn vHlOut;");
     add += Line("\t}");
-    add += Line("\tvoid secondary_color_mask( inout float3 vColor, float3 vNormal, float2 vUV, in sampler2D TexMaskSampler, inout float vBloomAlpha )");
+    const std::string kN = std::to_string(fills.size()), k2N = std::to_string(fills.size() * 2);
+    // The id in a texel: 1 .. n (normal) or n + 1 .. 2 n (the same shaders in high quality); 0: none.
+    add += Line("\tint HL_FillId( float fAlpha )");
     add += Line("\t{");
+    add += Line("\t\tint nK = 255 - (int)( fAlpha * 255.0f + 0.5f );");
+    add += Line("\t\tif ( nK > " + kN + " && nK <= " + k2N + " ) nK -= " + kN + ";");
+    add += Line("\t\treturn ( nK >= 1 && nK <= " + kN + " ) ? nK : 0;");
+    add += Line("\t}");
     // The mask's sampler filters (linear, with mipmaps), which blends the shader ids at province edges
-    // and when zoomed out into other ids (squares of another pattern or faint stripes: second test).
-    // A single exact texel instead gives a staircase of map pixels at close zoom (third test). So:
-    // the 4 texels around the pixel, read exactly; the id covering most of the pixel wins, and its
-    // bilinear coverage blends the pattern with what the other texels show. That other side is the
-    // vanilla stripe look rebuilt from the texels that carry no shader id (the vanilla function itself
-    // would read the filtered mask, ids included).
-    add += Line("\t\tint nHlId = 0;");
-    add += Line("\t\tfloat fHlCover = 1.0f;");
+    // and when zoomed out into other ids (squares of another pattern or faint stripes: second test), so
+    // the texels are read exactly. A single one gives a staircase (third test), so several are blended;
+    // the other side of an edge is the vanilla stripe look rebuilt from the texels that carry no shader id
+    // (the vanilla function itself would read the filtered mask, ids included). Two ways (NOTES.md M18):
+    // - normal, HL_CoverNormal: the 4 texels around the pixel; the id covering most of the pixel wins, and
+    //   its bilinear coverage blends the pattern in. A texel is two map pixels, so borders show small steps.
+    // - high quality, HL_CoverSmooth: the 36 texels around it with Gaussian weights. The weight of all
+    //   texels with an id is a smooth field whose middle level is a rounded contour through the staircase.
+    //   A lone texel peaks at 0.19 and a pair at 0.32, so the smallest islands fade. Between two areas the
+    //   one with more weight wins (texels compared whole: same shader, other colour).
     add += Line("\t#ifdef PDX_DIRECTX_11");
-    add += Line("\t\tfloat2 vHlSize;");
-    add += Line("\t\tTexMaskSampler._Texture.GetDimensions( vHlSize.x, vHlSize.y );");
-    add += Line("\t\tfloat2 vHlPos = frac( vUV ) * vHlSize - 0.5f;");
-    add += Line("\t\tint2 nHlBase = int2( floor( vHlPos ) );");
-    add += Line("\t\tfloat2 vHlF = vHlPos - floor( vHlPos );");
-    add += Line("\t\tfloat4 vHlT[4] = { TexMaskSampler._Texture.Load( int3( nHlBase, 0 ) ), TexMaskSampler._Texture.Load( int3( nHlBase + int2( 1, 0 ), 0 ) ),");
-    add += Line("\t\t                   TexMaskSampler._Texture.Load( int3( nHlBase + int2( 0, 1 ), 0 ) ), TexMaskSampler._Texture.Load( int3( nHlBase + int2( 1, 1 ), 0 ) ) };");
-    add += Line("\t\tfloat fHlW[4] = { ( 1.0f - vHlF.x ) * ( 1.0f - vHlF.y ), vHlF.x * ( 1.0f - vHlF.y ), ( 1.0f - vHlF.x ) * vHlF.y, vHlF.x * vHlF.y };");
-    add += Line("\t\tint nHlIds[4];");
-    add += Line("\t\t[unroll] for ( int i = 0; i < 4; ++i )");
-    add += Line("\t\t{");
-    add += Line("\t\t\tint nK = 255 - (int)( vHlT[i].a * 255.0f + 0.5f );");
-    add += Line("\t\t\tnHlIds[i] = ( nK >= 1 && nK <= " + std::to_string(fills.size()) + " ) ? nK : 0;");
-    add += Line("\t\t}");
-    add += Line("\t\tfHlCover = 0.0f;");
-    add += Line("\t\tfloat4 vHlMask = float4( 0.0f, 0.0f, 0.0f, 0.0f );");
-    add += Line("\t\t[unroll] for ( int j = 0; j < 4; ++j )");
-    add += Line("\t\t{");
-    add += Line("\t\t\tfloat fC = 0.0f;");
-    add += Line("\t\t\t[unroll] for ( int k = 0; k < 4; ++k ) fC += ( nHlIds[k] == nHlIds[j] ) ? fHlW[k] : 0.0f;");
-    add += Line("\t\t\tif ( nHlIds[j] != 0 && fC > fHlCover ) { fHlCover = fC; nHlId = nHlIds[j]; vHlMask = vHlT[j]; }");
-    add += Line("\t\t}");
-    add += Line("\t#else");
-    add += Line("\t\tfloat4 vHlMask = tex2D( TexMaskSampler, vUV );");
-    add += Line("\t\tint nHlCode = 255 - (int)( vHlMask.a * 255.0f + 0.5f );");
-    add += Line("\t\tif ( nHlCode >= 1 && nHlCode <= " + std::to_string(fills.size()) + " ) nHlId = nHlCode;");
-    add += Line("\t#endif");
-    add += Line("\t\tif ( nHlId == 0 )");
-    add += Line("\t\t{");
+    add += Line("\tvoid HL_FillOutside( inout float3 vColor, float3 vNormal, float2 vUV, in sampler2D TexMaskSampler, inout float vBloomAlpha, float4 vExact )");
+    add += Line("\t{");
     // Outside every area. The vanilla function reads the filtered mask, and farther from the camera
     // its smaller mip levels spread an area's ids several texels out: faint stripes in the area's
     // colour fading away from its border (fourth test). Where the exact texels carry no stripes at
     // all, anything the filtered read finds is such blur, and vanilla would draw nothing: skip it.
-    add += Line("\t#ifdef PDX_DIRECTX_11");
-    add += Line("\t\t\tif ( vHlT[0].a + vHlT[1].a + vHlT[2].a + vHlT[3].a < 0.5f / 255.0f ) return;");
+    add += Line("\t\tif ( vExact.a < 0.1f / 255.0f ) return;");
     // The game's own stripes here (occupation and the like). If the filtered read disagrees with the
     // exact texels, an area's ids have bled in through the mip levels and vanilla would draw these
     // stripes tinted in the area's colour (fifth test: green stripes next to the border). Then the
     // vanilla look comes from the exact texels (none of them carries an id); otherwise vanilla runs.
-    add += Line("\t\t\tfloat4 vHlExact = vHlT[0] * fHlW[0] + vHlT[1] * fHlW[1] + vHlT[2] * fHlW[2] + vHlT[3] * fHlW[3];");
-    add += Line("\t\t\tfloat4 vHlFiltered = tex2D( TexMaskSampler, vUV );");
-    add += Line("\t\t\tif ( abs( vHlFiltered.a - vHlExact.a ) > 6.0f / 255.0f || distance( vHlFiltered.rgb, vHlExact.rgb ) > 0.05f )");
-    add += Line("\t\t\t{");
-    add += Line("\t\t\t\tfloat fHlOcc = CalculateOccupationMask( vUV ) * vHlExact.a;");
-    add += Line("\t\t\t\tvColor = lerp( vColor, vHlExact.rgb, fHlOcc );");
-    add += Line("\t\t\t\tvBloomAlpha = vBloomAlpha * ( 1.0f - fHlOcc );");
-    add += Line("\t\t\t\treturn;");
-    add += Line("\t\t\t}");
-    add += Line("\t#endif");
-    add += Line("\t\t\tHL_vanilla_secondary_color_mask( vColor, vNormal, vUV, TexMaskSampler, vBloomAlpha );");
-    add += Line("\t\t\treturn;");
-    add += Line("\t\t}");
-    add += Line("\t\tfloat3 vHlPattern = HL_FillDispatch( nHlId, vColor, vUV, HL_DecodeMask( vHlMask ), TexMaskSampler );");
-    add += Line("\t#ifdef PDX_DIRECTX_11");
-    add += Line("\t\tif ( fHlCover < 0.999f )");
+    add += Line("\t\tfloat4 vHlFiltered = tex2D( TexMaskSampler, vUV );");
+    add += Line("\t\tif ( abs( vHlFiltered.a - vExact.a ) > 6.0f / 255.0f || distance( vHlFiltered.rgb, vExact.rgb ) > 0.05f )");
     add += Line("\t\t{");
-    add += Line("\t\t\tfloat4 vHlOther = float4( 0.0f, 0.0f, 0.0f, 0.0f );");
-    add += Line("\t\t\tfloat fHlOtherW = 0.0f;");
-    add += Line("\t\t\t[unroll] for ( int m = 0; m < 4; ++m )");
-    add += Line("\t\t\t\tif ( nHlIds[m] == 0 ) { vHlOther += vHlT[m] * fHlW[m]; fHlOtherW += fHlW[m]; }");
-    add += Line("\t\t\tfloat3 vHlBase = vColor;");
-    add += Line("\t\t\tif ( fHlOtherW > 0.0001f )");
-    add += Line("\t\t\t{");
-    add += Line("\t\t\t\tvHlOther /= fHlOtherW;");
-    add += Line("\t\t\t\tfloat fHlOcc = CalculateOccupationMask( vUV ) * vHlOther.a;");
-    add += Line("\t\t\t\tvHlBase = lerp( vColor, vHlOther.rgb, fHlOcc );");
-    add += Line("\t\t\t\tvBloomAlpha = vBloomAlpha * ( 1.0f - fHlOcc * ( 1.0f - fHlCover ) );");
-    add += Line("\t\t\t}");
-    add += Line("\t\t\tvColor = lerp( vHlBase, vHlPattern, fHlCover );");
+    add += Line("\t\t\tfloat fHlOcc = CalculateOccupationMask( vUV ) * vExact.a;");
+    add += Line("\t\t\tvColor = lerp( vColor, vExact.rgb, fHlOcc );");
+    add += Line("\t\t\tvBloomAlpha = vBloomAlpha * ( 1.0f - fHlOcc );");
     add += Line("\t\t\treturn;");
     add += Line("\t\t}");
+    add += Line("\t\tHL_vanilla_secondary_color_mask( vColor, vNormal, vUV, TexMaskSampler, vBloomAlpha );");
+    add += Line("\t}");
+    // The 4 texels around the pixel: the covering id, its texel and coverage, and the other texels' sum.
+    add += Line("\tvoid HL_CoverNormal( in sampler2D Mask, int2 nBase, float2 vF, out int nId, out float4 vTexel, out float fCover, out float4 vOther, out float fOther )");
+    add += Line("\t{");
+    add += Line("\t\tfloat4 vT[4] = { Mask._Texture.Load( int3( nBase, 0 ) ), Mask._Texture.Load( int3( nBase + int2( 1, 0 ), 0 ) ),");
+    add += Line("\t\t                 Mask._Texture.Load( int3( nBase + int2( 0, 1 ), 0 ) ), Mask._Texture.Load( int3( nBase + int2( 1, 1 ), 0 ) ) };");
+    add += Line("\t\tfloat fW[4] = { ( 1.0f - vF.x ) * ( 1.0f - vF.y ), vF.x * ( 1.0f - vF.y ), ( 1.0f - vF.x ) * vF.y, vF.x * vF.y };");
+    add += Line("\t\tint nIds[4] = { HL_FillId( vT[0].a ), HL_FillId( vT[1].a ), HL_FillId( vT[2].a ), HL_FillId( vT[3].a ) };");
+    add += Line("\t\tnId = 0;");
+    add += Line("\t\tvTexel = 0.0f;");
+    add += Line("\t\tfCover = 0.0f;");
+    add += Line("\t\tvOther = 0.0f;");
+    add += Line("\t\tfOther = 0.0f;");
+    add += Line("\t\t[unroll] for ( int j = 0; j < 4; ++j )");
+    add += Line("\t\t{");
+    add += Line("\t\t\tfloat fC = 0.0f;");
+    add += Line("\t\t\t[unroll] for ( int k = 0; k < 4; ++k ) fC += ( nIds[k] == nIds[j] ) ? fW[k] : 0.0f;");
+    add += Line("\t\t\tif ( nIds[j] != 0 && fC > fCover ) { fCover = fC; nId = nIds[j]; vTexel = vT[j]; }");
+    add += Line("\t\t\tif ( nIds[j] == 0 ) { vOther += vT[j] * fW[j]; fOther += fW[j]; }");
+    add += Line("\t\t}");
+    add += Line("\t}");
+    // The same for the 36 texels. Added up while reading, not kept: 36 stored texels made the whole shader
+    // slower, also where this never runs. Three different fills can meet around a pixel; a fourth is ignored.
+    add += Line("\tvoid HL_CoverSmooth( in sampler2D Mask, int2 nBase, float2 vF, out int nId, out float4 vTexel, out float fCover, out float4 vOther, out float fOther )");
+    add += Line("\t{");
+    add += Line("\t\tfloat4 vA = 0.0f, vB = 0.0f, vC = 0.0f;");
+    add += Line("\t\tfloat3 vSum = 0.0f;");
+    add += Line("\t\tfloat fAll = 0.0f;");
+    add += Line("\t\tvOther = 0.0f;");
+    add += Line("\t\tfOther = 0.0f;");
+    add += Line("\t\t[loop] for ( int y = -2; y <= 3; ++y )");
+    add += Line("\t\t{");
+    add += Line("\t\t\t[loop] for ( int x = -2; x <= 3; ++x )");
+    add += Line("\t\t\t{");
+    add += Line("\t\t\t\tfloat4 vT = Mask._Texture.Load( int3( nBase + int2( x, y ), 0 ) );");
+    add += Line("\t\t\t\tfloat2 vD = float2( x, y ) - vF;");
+    add += Line("\t\t\t\tfloat fW = exp( -0.6f * dot( vD, vD ) );");
+    add += Line("\t\t\t\tfAll += fW;");
+    add += Line("\t\t\t\tif ( HL_FillId( vT.a ) == 0 ) { vOther += vT * fW; fOther += fW; }");
+    add += Line("\t\t\t\telse if ( vSum.x == 0.0f || all( vT == vA ) ) { vA = vT; vSum.x += fW; }");
+    add += Line("\t\t\t\telse if ( vSum.y == 0.0f || all( vT == vB ) ) { vB = vT; vSum.y += fW; }");
+    add += Line("\t\t\t\telse if ( vSum.z == 0.0f || all( vT == vC ) ) { vC = vT; vSum.z += fW; }");
+    add += Line("\t\t\t}");
+    add += Line("\t\t}");
+    add += Line("\t\tvTexel = vA;");
+    add += Line("\t\tif ( vSum.y > vSum.x ) vTexel = vB;");
+    add += Line("\t\tif ( vSum.z > max( vSum.x, vSum.y ) ) vTexel = vC;");
+    add += Line("\t\tvOther /= fAll;");
+    add += Line("\t\tfOther /= fAll;");
+    add += Line("\t\tfCover = smoothstep( 0.25f, 0.6f, 1.0f - fOther );");
+    add += Line("\t\tnId = fCover > 0.0f ? HL_FillId( vTexel.a ) : 0;");
+    add += Line("\t}");
     add += Line("\t#endif");
-    add += Line("\t\tvColor = vHlPattern;");
+    add += Line("\tvoid secondary_color_mask( inout float3 vColor, float3 vNormal, float2 vUV, in sampler2D TexMaskSampler, inout float vBloomAlpha )");
+    add += Line("\t{");
+    add += Line("\t#ifdef PDX_DIRECTX_11");
+    add += Line("\t\tfloat2 vHlSize;");
+    add += Line("\t\tTexMaskSampler._Texture.GetDimensions( vHlSize.x, vHlSize.y );");
+    add += Line("\t\tfloat2 vHlPos = frac( vUV ) * vHlSize - 0.5f;");
+    // The alphas of the 4 x 4 texels around the pixel (4 reads of 4). All zero (most of the map): nothing
+    // to draw, the texels outside them weigh too little to show in either way. An id above n among them:
+    // high quality.
+    add += Line("\t\tfloat fHlAny = 0.0f;");
+    add += Line("\t\tbool bHlHigh = false;");
+    add += Line("\t\tbool bHlInside = false;");
+    add += Line("\t\tfloat fHlMin = 255.0f;");
+    add += Line("\t\tfloat fHlMax = 0.0f;");
+    add += Line("\t\t[unroll] for ( int g = 0; g < 4; ++g )");
+    add += Line("\t\t{");
+    add += Line("\t\t\tfloat4 vHlA = TexMaskSampler._Texture.GatherAlpha( TexMaskSampler._Sampler, ( floor( vHlPos ) + 2.0f * float2( g % 2, g / 2 ) ) / vHlSize ) * 255.0f;");
+    add += Line("\t\t\tfHlAny += dot( vHlA, 1.0f );");
+    add += Line("\t\t\tfHlMin = min( fHlMin, min( min( vHlA.x, vHlA.y ), min( vHlA.z, vHlA.w ) ) );");
+    add += Line("\t\t\tfHlMax = max( fHlMax, max( max( vHlA.x, vHlA.y ), max( vHlA.z, vHlA.w ) ) );");
+    add += Line("\t\t\tbHlHigh = bHlHigh || any( vHlA > 254.5f - " + k2N + ".0f && vHlA < 254.5f - " + kN + ".0f );");
+    add += Line("\t\t}");
+    add += Line("\t\t[branch] if ( fHlAny < 0.5f ) return;");
+    add += Line("\t\tint2 nHlBase = int2( floor( vHlPos ) );");
+    add += Line("\t\tfloat2 vHlF = vHlPos - floor( vHlPos );");
+    add += Line("\t\tint nHlId;");
+    add += Line("\t\tfloat4 vHlTexel, vHlOther;");
+    add += Line("\t\tfloat fHlCover, fHlOther;");
+    // Inside an area (all 16 alphas and the 4 texels around the pixel equal) the 36 texels can only give
+    // the same: the 16 weigh 0.92 or more, so full cover, and the 4 more than all others together.
+    add += Line("\t\t[branch] if ( bHlHigh && fHlMax - fHlMin < 0.5f )");
+    add += Line("\t\t{");
+    add += Line("\t\t\tfloat4 vHlT = TexMaskSampler._Texture.Load( int3( nHlBase, 0 ) );");
+    add += Line("\t\t\tbHlInside = all( vHlT == TexMaskSampler._Texture.Load( int3( nHlBase + int2( 1, 0 ), 0 ) ) ) &&");
+    add += Line("\t\t\t            all( vHlT == TexMaskSampler._Texture.Load( int3( nHlBase + int2( 0, 1 ), 0 ) ) ) &&");
+    add += Line("\t\t\t            all( vHlT == TexMaskSampler._Texture.Load( int3( nHlBase + int2( 1, 1 ), 0 ) ) );");
+    add += Line("\t\t}");
+    add += Line("\t\t[branch] if ( bHlHigh && !bHlInside ) HL_CoverSmooth( TexMaskSampler, nHlBase, vHlF, nHlId, vHlTexel, fHlCover, vHlOther, fHlOther );");
+    add += Line("\t\telse HL_CoverNormal( TexMaskSampler, nHlBase, vHlF, nHlId, vHlTexel, fHlCover, vHlOther, fHlOther );");
+    add += Line("\t\tif ( nHlId == 0 )");
+    add += Line("\t\t{");
+    add += Line("\t\t\tHL_FillOutside( vColor, vNormal, vUV, TexMaskSampler, vBloomAlpha, bHlHigh ? vHlOther / max( fHlOther, 0.0001f ) : vHlOther );");
+    add += Line("\t\t\treturn;");
+    add += Line("\t\t}");
+    add += Line("\t\tHL_Smooth = bHlHigh;");
+    add += Line("\t\tfloat3 vHlPattern = HL_FillDispatch( nHlId, vColor, vUV, HL_DecodeMask( vHlTexel ), TexMaskSampler );");
+    add += Line("\t\tfloat3 vHlBase = vColor;");
+    add += Line("\t\tif ( fHlOther > 0.0001f )");
+    add += Line("\t\t{");
+    add += Line("\t\t\tvHlOther /= fHlOther;");
+    add += Line("\t\t\tfloat fHlOcc = CalculateOccupationMask( vUV ) * vHlOther.a;");
+    add += Line("\t\t\tvHlBase = lerp( vColor, vHlOther.rgb, fHlOcc );");
+    add += Line("\t\t\tvBloomAlpha = vBloomAlpha * ( 1.0f - fHlOcc * ( 1.0f - fHlCover ) );");
+    add += Line("\t\t}");
+    add += Line("\t\tvColor = lerp( vHlBase, vHlPattern, fHlCover );");
+    add += Line("\t#else");
+    add += Line("\t\tfloat4 vHlMask = tex2D( TexMaskSampler, vUV );");
+    add += Line("\t\tint nHlId = HL_FillId( vHlMask.a );");
+    add += Line("\t\tif ( nHlId == 0 ) HL_vanilla_secondary_color_mask( vColor, vNormal, vUV, TexMaskSampler, vBloomAlpha );");
+    add += Line("\t\telse vColor = HL_FillDispatch( nHlId, vColor, vUV, HL_DecodeMask( vHlMask ), TexMaskSampler );");
+    add += Line("\t#endif");
     add += Line("\t}");
 
     std::string out = fxh.substr(0, at) + "void HL_vanilla_secondary_color_mask(" + fxh.substr(at + kVanilla.size(), close - at - kVanilla.size());

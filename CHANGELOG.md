@@ -6,6 +6,37 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Variables as parameters** (all features; MODDING.md "Variables instead of numbers", NOTES.md C6).
+  Every number a loader effect or trigger takes may be a variable (`province = my_target`), also in
+  the short form, repeated keys and blocks, and every country `var:<variable>`. Read per use in the
+  command's scope. States and countries stored as scopes work. It is done in the native script core,
+  so new features get it without code of their own.
+  Before, only `days` of the two send home effects took one.
+- **Fixed:** `avg_division_strength` / `avg_division_organisation` with `state = 0`, `travel_time`
+  with `province = 0` and `strategic_region` with `region = 0` inside a state scope acted as if the
+  parameter was left out (the country's army, the way home, the state's region). They are now false
+  / do nothing, as other unknown ids.
+- **Smooth borders for fill shaders, as an option** (`attention_area`; NOTES.md M18): the new effect
+  `set_attention_area_quality = high` (or `normal`, the default) draws fills with rounded borders instead of
+  the 2 x 2 map pixel blocks of the game's half-size texture, and `HL_EdgeDistance` exactly, without small
+  cracks in `band` and `glow`. Only for the player whose country runs it, so mods can offer it as a choice.
+- **Fix:** removing an attention area whose fill had been changed left the old fill on the map.
+- **Fix: the `band` and `glow` fills draw again** (`attention_area`; NOTES.md M17), and so does every mod
+  fill using `HL_EdgeDistance`. The shader compiler dropped the search for the edge, so they drew nothing.
+  The distance is now also smooth and in map pixels, as documented.
+- **Fix: fills had the wrong strength for many colours**, cyan none at all, and `shader_variables` reached
+  fill shaders changed (0.5 as 0.21) (`attention_area`; NOTES.md M17). The game hands the shaders this texture
+  converted from sRGB; the loader now converts it back before unpacking.
+- **Fix: stripes along the border of an attention area with a fill shader** (`attention_area`; NOTES.md
+  M16). The game halves the stripe texture before the shaders read it, which mixed the fill shader's
+  id with its neighbour's value along the border; the map then drew that as faint diagonal stripes in the
+  area's colour. The loader now keeps the ids whole in the 2 x 2 blocks the game averages.
+- **Fixed: `researched_technology`** (`engine_on_actions`; NOTES.md Q9) was false for every
+  technology: the loader took a field that is not the technology's name for its name token. It now
+  compares the name itself, as `taken_decision` and `completed_focus` do. `on_technology_researched`
+  itself fired correctly. One new signature.
+- **Docs:** MODDING.md "Strategic region names" says when `strategic_region_has_custom_name` changes
+  (from the next frame) and to use the `hoi4_srn_*` flag in effects and in multiplayer.
 - **New feature `continuous_research`** (engine tier; guard
   `hoi4_loader_feature_continuous_research`; NOTES.md Part Z, MODDING.md "Continuous research").
   Technologies a mod lists in `common/hoi4_loader_continuous_research` start over in their research

@@ -1096,6 +1096,47 @@ stand-in exe checks the guard files: `engine_probe` = yes or no by tier, `region
   - the dash-key and long-key names survive save and load.
   The dash/long save/load item from Part B step 0 is closed by this run.
 
+## C6: variables as parameters (2026-12-25, branch `feature/variable-parameters`)
+
+**Asked for:** a province found by script (kept in a variable) could not be passed on: the loader's
+effects read their numbers once, when the script is parsed.
+
+- **Reading:** the parser keeps the value of `key = value` at `+0xc0`; `ParserReadString` copies its
+  text and does not move on. So the binding looks at the text first. A number or one of the
+  parameter's own words is converted as before; anything else that can be a name goes to the
+  engine's `CScopedVariable` reader (slot 3, as the right side of numeric triggers). Short form: the
+  engine passes the read value itself, which the Count template's slot 4 takes (int, else
+  `CScopedVariable` at `+0x68` and flag `+0x70`).
+- **Use:** a command's own arguments are read once, right before the callback. Those in lists and
+  blocks are read when the callback asks, in the same scope.
+- **Range:** ints are cut to whole numbers and kept clear of the values that stand for words
+  (`kIntWord0`), so no variable can read as `all`.
+- **How the game stores scopes in variables** (raw fixed point value, seen in game on 1.20.2.1 with
+  `set_variable = { x = THIS }`, `= THIS.id`, `= GER` and `owned_states^0`):
+
+  | What | Raw | Shown |
+  |---|---|---|
+  | FRA | `0x40415246`: `0x40`, then the letters, first one lowest | 10780.22726 |
+  | GER | `0x40524547` | 10791.33511 |
+  | state 64 | `0xC0000040` as a negative int32: `0xC0000000` + id | -10737.4176 |
+
+  States are turned into their id for every int. Countries are looked up by their letters
+  (`TagFromText`), never used as an index: the engine's `TagToCountry` and `TagIndex` have no bounds
+  check.
+- **Zero as "not given":** three places took a written 0 for a left out parameter (averages with
+  `state`, `travel_time` with `province`, `strategic_region` with `region`). Harmless while numbers
+  were typed; with an unset variable they answered for something else. Fixed.
+- **In-game test (1.20.2.1, Germany 1936, a probe mod):** same results as with typed numbers for
+  global, country, scoped (`GER.x`), `var:`, temporary and array variables in effects, triggers, the
+  short form (`has_land_path = x`: 26 of the divisions both ways), blocks and lists (attention areas:
+  17 provinces both ways), `levels = all` next to variables, days of `force_game_speed`, states and
+  countries from `THIS` and the game's arrays. Ids 0, -7, -2147483, 999999, 20000 and 0.4 through 22
+  effects and 19 triggers: no crash, triggers false. Not tested: multiplayer, older game versions.
+- **Together with `battle_orders`** (branch `feature/visible-invasions`) in one build: `order_province`
+  and `order_state` as parameters of `set_province_terrain`, `province_has_terrain`,
+  `state_has_terrain` and `reset_province_terrain`, for the orders of 68 countries, and array elements in an
+  attention area. Only the provinces the terrain effect refuses (water) were left out.
+
 # Part D: on_game_loaded
 
 ## D1: findings (1.19.3 in Ghidra; addresses are from that build and given for orientation only)
@@ -5953,7 +5994,8 @@ Owner's request: no hardcoded looks; use shaders for everything, a "line shader"
 - **Folders:** `gfx/FX/hoi4_loader_patterns/line/` (`HL_Line_<name>`) and `fill/` (`HL_Fill_<name>`, now
   with the mask sampler as fourth argument).
 - **`HL_EdgeDistance(Mask, vUV, max)`**, added before the fill shaders: map pixels to the nearest texel
-  with another code (8 rays x 6 radii, exact `Load`s; the mask is map-sized, so 1 texel = 1 map px).
+  with another code (8 rays x 6 radii, exact `Load`s; the mask is map-sized, so 1 texel = 1 map px:
+  wrong, it is half the map's size, M16).
   Bands, glows and scorched edges are fills built on it; a line cannot be wider than the game's strip.
 - **Fallbacks:** the file patches set `Patched(kind)`; an unpatched kind gets plain values (fill alpha
   255 = full vanilla stripes, line alpha = the area's alpha = plain outline), logged once.
@@ -6172,6 +6214,93 @@ happens at all.
 `air_scenarios_test`, `native_script_test`. **Not run in game:** the use detection (the log line
 "... the map shaders will be patched" or "... left alone"), the compile check in the game process
 ("compile check of N mod shader(s)"), the alpha guard, the hover mark's white slot.
+
+## M17: `band` and `glow` drew nothing (2026-12-24, branch `fix/edge-distance`)
+
+- **Cause:** fxc (`d3dcompiler_47`) dropped the search in `HL_EdgeDistance`: a `return` in an `[unroll]` loop
+  inside a `[loop]`. The compiled helper is `mov o0, 1.0` with no texture read, at /Od, /O1 and /O3, without
+  a warning; the game's own compiled terrain shader shows the same. It always gave the maximum, so `band`,
+  `glow` and the test mod's `fire_edge` had no edge. (M12's "barely visible" glow was this.)
+- **Fix:** no `return` in the loops. The six radii would have shown as six steps along the border, so the
+  search now walks eight rays a texel at a time and then takes the nearest texel around the hit; the
+  distance to its square changes smoothly.
+- **Scale:** the texture is 2816 x 1024 on the GPU, half the map (measured on 1.20.2.1), so a texel is two
+  map pixels. The helper scales by `MAP_SIZE_X` / texture width.
+- **Second cause, seen in the first game test:** `band` stayed invisible in cyan but not in yellow. The game
+  reads the stripe texture as **sRGB**, so the shader gets red, green and blue in linear light. Read off the
+  map with a debug fill drawing the bytes as bits: 7 -> 1, 34 -> 4, 223 -> 188, 250 -> 244, exactly the sRGB
+  curve (alpha, and so the ids, is not affected). The dispatcher took them for the stored bytes: the
+  strength in their low 2 bits came out wrong for many colours (cyan: 0), and declared variables came
+  out bent (0.5 as 0.21). `HL_DecodeMask` now converts back to the bytes first. vMask.rgb stays the colour in
+  linear light, as the map shader works in; variables named red, green or blue likewise (as
+  before, so existing fire shaders keep their colours); every other variable is what script set.
+- `shader_patterns_test` runs the helper on Windows' software renderer (WARP), half-size and map-sized:
+  error below 0.1 map pixels, no steps.
+## M16: stripes along an area's border (2026-12-24, branch `fix/attention-area-stripe`)
+
+Owner: a subtle colour stripe still shows along the border of areas with a fill shader, depending on
+where the border lies. Reproduced on 1.20.2.1 with areas marked at game start and no line shader (a
+line covers it): soft diagonal streaks in the area's colour hug the border of The Netherlands
+(`matrix_rain`) and Czechoslovakia (`glow`).
+
+- **Cause: the texture on the GPU is half the size of the image.** The painted CPU image (mask +0x30) is
+  5632 x 2048 and clean (a memory dump holds only the ids' alphas and 0), but `GetDimensions` in the
+  terrain shader gives **2816 x 1024**, and the alphas along an edge are exact quarters of the id's: each
+  texel is the average of a 2 x 2 block. (M9 to M12 took the texture for map-sized.) An edge texel
+  such as 0.5 x 250 = 125 is no id, so the exact `Load`s of M12 find "the game's own stripes" there and the
+  vanilla function draws them in the area's colour. Whether it shows depends on whether the border
+  runs through blocks or between them, and on where the diagonal stripes fall. The average of an id
+  and a strong game stripe, or of two areas, can also be another shader's id.
+- **Fix:** `StripePaintDetour` works on the image after the game's paint and before the upload: every 2 x 2
+  block with an id and something else gets one value, the id most of its pixels have (`stripe_snap.h`).
+  The average is then exact. An area grows by at most one map pixel. The blocks are looked for after a
+  paint of the whole image (an area change always causes one) and written again after a paint of
+  single provinces. The shader is unchanged.
+- **In-game test (1.20.2.1, same start and views as the reproduction):** the streaks and the red marks are
+  gone; the pattern runs to the border on land and at sea, also after switching to the supply map mode
+  and back. The search over the whole image takes 6.5 ms per whole repaint (1868 blocks), writing 0.02 ms.
+  Also clean when states beside two areas changed controller and back during play (single-province paints).
+- The texture is 2816 x 1024 with `texture_quality=0` and with 2 (measured with a debug fill; 1 was not
+  tried). At full size the uniform blocks would do no harm; an average over 4 x 4 would bring the streaks back.
+- **Found, not fixed here:** the compiler folds `HL_EdgeDistance` to its maximum (disassembly of a
+  terrain shader calling it: a constant), so `band` and `glow` draw nothing. Its `[unroll]` / `[loop]` nest
+  with a `return` inside is the suspect.
+
+## M18: smooth fill borders, an option (2026-12-24, branch `feature/smooth-fill-borders`)
+
+Owner: can the "blockiness" be smoothed out, and can a mod let its players switch that on? The blocks are
+texels of the half-size texture (M17), 2 x 2 map pixels each; the bilinear blend of M12 softens the steps
+but follows them.
+
+- **Switch:** `set_attention_area_quality = normal | high`, country scope, only on the machine whose player
+  has that country (as `focus_attention_area`), so no game state and no other player is touched. `normal` is
+  the default and draws exactly what it drew before (offline: no difference). Reset when a game is entered.
+- **How the shader knows:** the area's texel. With n fills, the ids 1 .. n are normal, n + 1 .. 2 n the same
+  shaders in high quality, so a switch only repaints the areas. The range kept free of the game's own stripe
+  alphas (M15) is therefore 2 n wide.
+- **Contour (high):** the 36 texels around a pixel weighted with a Gaussian (exp(-0.6 d^2), sigma 0.9
+  texels). The total weight of texels with an id is a smooth field; `smoothstep( 0.25, 0.6 )` of it is the
+  fill's opacity. A 4 x 4 cubic B-spline was tried first: no steps, but still wavy coasts. Price of the wider
+  one: details of one texel fade (small islands, narrow straits close). Neighbouring areas meet directly
+  (normal: both half faded over the ground), and texels are compared whole, so two areas with the same shader
+  and different colours are not mixed by id.
+- **`HL_EdgeDistance` (high):** eight rays miss the nearest texel by more than half a map pixel for 10 % of
+  the pixels (16 rays: 3 %, against an exhaustive search on real map data), seen as cracks in the band. High
+  searches square rings of 2 x 2 blocks with `GatherAlpha`, outwards until a ring is farther than the best:
+  exact.
+- **Cost** (offline on the test GPU, a real cut of the map with four areas, per 4 million pixels): before 1.0
+  ms, normal 1.0 ms, high 2.1 to 2.2 ms; without any area 0.5 ms before, 0.4 ms now. Not measured in the game
+  or on a weaker card.
+- **What made it cheaper:** storing the 36 texels in an array cost normal quality 0.8 ms although it never
+  ran that code (a shader's registers are set aside for its hungriest path); now they are added up while they
+  are read. Inside an area (16 equal alphas) the 36 are not read at all. Skipping blocks of a ring that are
+  farther than the best gained nothing and was dropped.
+- **Restoring the game's colours:** a province whose area changed its fill kept the old fill as "the game's
+  colour", so removing the area later left it there. Switching the quality would have made that common:
+  `ApplyStripes` now gives every province back before it writes the new colours.
+- **In game** (1.20.2.1, together with the stripe fix, single player): nine areas with seven fills; the test mod's
+  `Smooth Borders` decisions switch to high and back at once, also while paused; no streaks in either; after
+  removing all areas the map has the game's own colours. Not tested: multiplayer, loading a save in high.
 
 # Part N: equipment designers for other equipment (`equipment_designers`, investigation)
 
@@ -7696,6 +7825,25 @@ Parameters and fields to confirm in game (diagnostic dump), then signatures.
   exactly for the `impassable` pairs of `adjacencies.csv` (10825-1991, 10825-8029, 12730-2098,
   12730-5018), with `-1` at `+0xc` and `+0x28`/`+0x2c` (entries from the csv). Bit `0x02` seen on
   10825-1898 (not in the csv; meaning unknown).
+
+## Q9: `researched_technology` never matched
+
+The technology event took the int at `template+8` for the technology's name token. It is none: it is
+the lower half of a vtable pointer, the same for every technology and never 0, so the event fired and
+the trigger was false for each (the misread Q8 describes for `decision+8`). The Q7 test showed the
+on_action, not the trigger.
+- **Name:** a std::string at `template+0x10`, read from the getter of a template's shown name (1.20.0
+  `0x140b253e0`, `kSigEvTechName`). The event carries it (`ReadName`), the trigger compares it as
+  text. The longest technology name in vanilla and ten installed Workshop mods has 53 characters;
+  `ReadName` takes 63.
+- **Order:** several technologies of one country in one pass fire sorted by name.
+- Without the signature `on_technology_researched` is unavailable (logged), not silently wrong.
+- **In game** (1.20.2.1, 2026-12-24, Germany 1936, test mod only): the decision "Unlock the test
+  small arms" (`set_technology`) logged `it is hoi4_loader_test_small_arms_tech` at once. By daily
+  research, `construction1` logged `it is construction1`, and `basic_machine_tools` fired the
+  on_action with no match. No errors. Both were sped up with a temporary `add_tech_bonus`. Not
+  tested: multiplayer.
+
 # Part R: map connections (`map_adjacency`, investigation)
 
 Owner's choice (2026-11-17): close and open map connections at runtime, "like the impassable

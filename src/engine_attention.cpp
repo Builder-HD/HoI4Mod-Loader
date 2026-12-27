@@ -17,6 +17,7 @@
 #include "lifecycle.h"
 #include "loader.h"
 #include "signatures.h"
+#include "stripe_snap.h"
 
 namespace Engine {
 
@@ -268,6 +269,7 @@ void __fastcall TableDetour(void* renderer) {
 
 // --- Stripes: the stripe texture (CMapSecondaryMask, NOTES.md M9) -----------------------------------
 // mask +0: CPdxArray<uint32> colour per province (bytes r, g, b, a; a = stripe strength), count +0xc;
+// +0x30: the painted image (map-sized), its bytes at +0x38, width +0x3c, height +0x40;
 // +0x44: repaint every province. The shader draws diagonal stripes where alpha > 0, in every map mode.
 // Right before the game paints, the loader writes its areas' colours over the game's. A province
 // the game changed is already queued for the paint; after an area change everything is repainted.
@@ -278,10 +280,11 @@ SRWLOCK g_stripeLock = SRWLOCK_INIT;
 std::vector<StripeArea> g_stripeWant;     // guarded by g_stripeLock
 bool g_stripeChanged = false;             // guarded: g_stripeWant changed since the last paint
 std::vector<int64_t> g_stripeSaved;       // guarded: per province, the game's colour where ours went (-1: none)
-std::vector<int> g_stripeMine;            // guarded: provinces holding our colour
+std::vector<std::pair<int, uint32_t>> g_stripeMine;  // guarded: provinces holding our colour, and that colour
 int g_stripeIds = 0;                      // guarded: fill ids the patched shader decodes (alphas 255 - n .. 254)
 int g_stripeSeen[8] = {}, g_stripeSeenCount = 0;  // guarded: game alphas moved out of that range (logged once each)
-volatile long g_stripeFaultLogged = 0, g_stripeFirstLogged = 0;
+volatile long g_stripeFaultLogged = 0, g_stripeFirstLogged = 0, g_stripeSnapLogged = 0;
+std::vector<StripeSnap::Block> g_stripeBlocks;  // paint call only: the image's blocks on an area's edge
 
 void ResolveStripes() {
     g_stripeFn = SigFindUnique("stripe_paint", kSigStripePaint);
@@ -314,21 +317,20 @@ bool ApplyStripes(uint8_t* mask, const std::vector<StripeArea>& want, bool chang
         if ((int)g_stripeSaved.size() != count) g_stripeSaved.assign((size_t)count, -1);
         bool repaint = false;
         if (changed) {
-            // Give the game back what it had in provinces no longer wanted (0 where it had nothing;
-            // a later map mode refresh corrects a colour that went stale meanwhile).
-            std::vector<char> wanted((size_t)count, 0);
-            for (const StripeArea& a : want)
-                for (int p : a.provinces)
-                    if (p > 0 && p < count) wanted[p] = 1;
-            for (int p : g_stripeMine) {
-                if (p >= count || wanted[p]) continue;
+            // Give the game back what it had, also where an area stays: its colour may be another now
+            // (replaced, or drawn in the other quality), and the old one must not be taken for the
+            // game's below. 0 where the game had nothing; a later map mode refresh corrects a colour that
+            // went stale meanwhile. A colour the game wrote over ours is newer: kept.
+            for (const auto& mine : g_stripeMine) {
+                int p = mine.first;
+                if (p >= count || colours[p] != mine.second) continue;
                 colours[p] = g_stripeSaved[p] >= 0 ? (uint32_t)g_stripeSaved[p] : 0;
                 g_stripeSaved[p] = -1;
             }
             g_stripeMine.clear();
             for (const StripeArea& a : want)
                 for (int p : a.provinces)
-                    if (p > 0 && p < count) g_stripeMine.push_back(p);
+                    if (p > 0 && p < count) g_stripeMine.push_back({p, a.rgba});
             repaint = true;
         }
         for (const StripeArea& a : want)
@@ -371,6 +373,31 @@ bool ApplyStripes(uint8_t* mask, const std::vector<StripeArea>& want, bool chang
     }
 }
 
+bool RepaintAll(const void* mask) {
+    __try {
+        return Rd<uint8_t>(mask, 0x44) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// After the paint, before the game halves the image for the GPU: the 2 x 2 blocks on an area's edge get
+// one value, so their average is still an id (stripe_snap.h, NOTES.md M16). `find`: the whole image
+// was painted, look for the blocks again.
+bool SnapStripesRaw(uint8_t* mask, int lo, bool find) {
+    __try {
+        uint32_t* image = Rd<uint32_t*>(mask, 0x30);
+        int bytes = Rd<int>(mask, 0x38), width = Rd<int>(mask, 0x3c), height = Rd<int>(mask, 0x40);
+        if (!image || width <= 0 || height <= 0 || width > 0x4000 || height > 0x4000 || bytes != width * height * 4) return false;
+        if (find) StripeSnap::Find(image, width, height, lo, &g_stripeBlocks);
+        StripeSnap::Write(image, width, g_stripeBlocks);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_stripeBlocks.clear();
+        return false;
+    }
+}
+
 char __fastcall StripePaintDetour(void* mask, void* gamestate, void* tiles, char* out) {
     AcquireSRWLockExclusive(&g_stripeLock);
     bool changed = g_stripeChanged;
@@ -380,8 +407,15 @@ char __fastcall StripePaintDetour(void* mask, void* gamestate, void* tiles, char
         Log("ERROR: attention_area: writing stripe colours faulted (contained; logged once)");
     if (changed && InterlockedExchange(&g_stripeFirstLogged, 1) == 0)
         Log("attention_area: stripe colours applied (%zu stripe area(s); first paint, logged once)", g_stripeWant.size());
+    bool snap = !g_stripeWant.empty() && g_stripeIds > 0;  // unpatched: no ids in the image
+    int lo = 255 - g_stripeIds;
     ReleaseSRWLockExclusive(&g_stripeLock);
-    return g_stripeOrig(mask, gamestate, tiles, out);
+    if (!snap) g_stripeBlocks.clear();
+    bool all = snap && RepaintAll(mask);  // the paint clears the flag
+    char painted = g_stripeOrig(mask, gamestate, tiles, out);
+    if (snap && painted && !SnapStripesRaw((uint8_t*)mask, lo, all) && InterlockedExchange(&g_stripeSnapLogged, 1) == 0)
+        Log("ERROR: attention_area: the stripe image is not as expected: fills can show stripes along their edge (logged once)");
+    return painted;
 }
 
 }  // namespace
