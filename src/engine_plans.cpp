@@ -3,7 +3,8 @@
 //
 // The game answers this for naval invasions only, in its alert update (main thread): a walk over the
 // player's enemies, their theatres, armies and orders. The hook sits there, so the walk below reads the
-// same objects at a moment the game reads them itself.
+// same objects at a moment the game reads them itself. A fault in the loader's part is contained (SEH) and
+// logged once; then the hook only passes through and no plans are known.
 #include <stdint.h>
 #include <string.h>
 
@@ -51,6 +52,7 @@ std::vector<EnemyPlan> g_plans;  // guarded by g_lock
 unsigned g_version = 1;          // guarded by g_lock, never 0
 std::atomic<bool> g_forget{false};
 std::set<const void*> g_known;  // orders seen before, only in the hook (main thread)
+bool g_faulted = false;         // only in the hook (main thread)
 
 template <class T>
 struct View {  // CPdxArray<T>: data, int capacity, int size
@@ -99,11 +101,14 @@ bool DivisionInView(const void* order, bool aboard) {
 template <class F>
 void ForEachArmy(const void* country, F f) {
     View<uint8_t*> theatres = ArrayAt<uint8_t*>(country, g_o.theatres);
-    for (int t = 0; t < theatres.n; ++t)
+    for (int t = 0; t < theatres.n; ++t) {
+        if (!theatres.data[t]) continue;
         for (uint32_t list : {g_o.armies, g_o.groups}) {
             View<uint8_t*> armies = ArrayAt<uint8_t*>(theatres.data[t], list);
-            for (int k = 0; k < armies.n; ++k) f(armies.data[k], *(int*)(armies.data[k] + g_o.owner));
+            for (int k = 0; k < armies.n; ++k)
+                if (armies.data[k]) f(armies.data[k], *(int*)(armies.data[k] + g_o.owner));
         }
+    }
 }
 template <class F>
 void VisitOrder(const void* order, bool root, int depth, F& f) {
@@ -122,15 +127,12 @@ void ForEachOrder(const void* army, F f) {
     }
 }
 
-void ReadPlans(void* player, const SeenInvasionArray* out) {
+// Fills `known` (the orders seen, now or before) and `plans`. Changes nothing else, so a fault in here loses nothing.
+void WalkPlans(void* player, const SeenInvasionArray* out, std::set<const void*>& known, std::vector<EnemyPlan>& plans) {
     std::vector<int> invaded;  // the provinces the game's own list has
     if (out && out->data)
         for (int i = 0; i < out->size; ++i) invaded.push_back(ProvinceIdOf(out->data[i].province));
     std::sort(invaded.begin(), invaded.end());
-    if (g_forget.exchange(false)) g_known.clear();
-
-    std::set<const void*> known;
-    std::vector<EnemyPlan> plans;
     const void* diplomacy = *(void**)((uint8_t*)player + g_o.diplomacy);
     View<int> enemies = diplomacy ? ArrayAt<int>(diplomacy, g_o.enemies) : View<int>{nullptr, 0};
     for (int e = 0; e < enemies.n; ++e) {
@@ -157,6 +159,28 @@ void ReadPlans(void* player, const SeenInvasionArray* out) {
             });
         });
     }
+}
+
+// No C++ objects of its own: the walk needs unwinding, __try does not allow it.
+bool WalkPlansContained(void* player, const SeenInvasionArray* out, std::set<const void*>& known, std::vector<EnemyPlan>& plans) {
+    __try {
+        WalkPlans(player, out, known, plans);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void ReadPlans(void* player, const SeenInvasionArray* out) {
+    if (g_forget.exchange(false)) g_known.clear();
+    std::set<const void*> known;
+    std::vector<EnemyPlan> plans;
+    if (!WalkPlansContained(player, out, known, plans)) {
+        g_faulted = true;
+        Log("ERROR: enemy plans: fault while reading them (contained); enemy_plan finds none for the rest of this session");
+        known.clear();
+        plans.clear();
+    }
     g_known.swap(known);  // an order that is gone is forgotten, so its address can be used again
     AcquireSRWLockExclusive(&g_lock);
     if (!(plans == g_plans)) {
@@ -168,7 +192,7 @@ void ReadPlans(void* player, const SeenInvasionArray* out) {
 
 void __fastcall SeenInvasionsDetour(void* country, SeenInvasionArray* out) {
     g_seenOrig(country, out);
-    if (country && g_wanted.load(std::memory_order_relaxed)) ReadPlans(country, out);
+    if (country && !g_faulted && g_wanted.load(std::memory_order_relaxed)) ReadPlans(country, out);
 }
 
 uint32_t Disp(const uint8_t* at, size_t offset) {
