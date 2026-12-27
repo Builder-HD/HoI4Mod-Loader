@@ -253,15 +253,15 @@ bool ReadSlot(const void* slot, void** tech, const char** name, int* level) {
 }
 
 // Puts the completed technology back. The slot must still be the country's (the technology's own
-// on_research_complete may have removed it) and still empty.
-void Restart(void* status, void* slot, void* tech, int level) {
+// on_research_complete may have removed it) and still empty. log: this completion is one of the logged ones.
+void Restart(void* status, void* slot, void* tech, int level, bool log) {
     __try {
         void* const* slots = Rd<void* const*>(status, g_slots);
         int count = Rd<int>(status, g_slotCount);
         bool listed = false;
         for (int i = 0; slots && i < count && i < 1000; ++i) listed = listed || slots[i] == slot;
         if (Rd<int>(tech, g_level) <= level) {
-            Log("continuous_research: not restarted: the level did not rise (%d)", level);
+            if (log) Log("continuous_research: not restarted: the level did not rise (%d)", level);
             return;  // not completed (a mutually exclusive technology)
         }
         g_setLevel(tech, level);
@@ -273,11 +273,11 @@ void Restart(void* status, void* slot, void* tech, int level) {
             ++g_depth;
             g_assign(slot, tech, 1, 0);
             --g_depth;
-        } else {
+        } else if (log) {
             Log("continuous_research: left out of its slot (slot listed %d, occupied %d, depth %d)", (int)listed,
                 Rd<void*>(slot, g_slotTech) != nullptr, g_depth);
         }
-        if (g_logged <= 40)
+        if (log)
             Log("continuous_research: after restart: level %d, in slot %d", Rd<int>(tech, g_level),
                 Rd<void*>(slot, g_slotTech) == tech);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -296,12 +296,13 @@ void* __fastcall CompleteDetour(void* status, void* slot, void* levels, void* d)
     const char* name = nullptr;
     int level = 0;
     bool repeat = !g_faulted && g_repeats && ReadSlot(slot, &tech, &name, &level);
-    if (repeat && g_logged < 40) {
+    bool log = repeat && g_logged < 40;
+    if (log) {
         ++g_logged;
         Log("continuous_research: completing %s (level %d, depth %d)", name, level, g_depth);
     }
     void* r = g_origComplete(status, slot, levels, d);
-    if (repeat) Restart(status, slot, tech, level);
+    if (repeat) Restart(status, slot, tech, level, log);
     return r;
 }
 
