@@ -7696,6 +7696,25 @@ Parameters and fields to confirm in game (diagnostic dump), then signatures.
   exactly for the `impassable` pairs of `adjacencies.csv` (10825-1991, 10825-8029, 12730-2098,
   12730-5018), with `-1` at `+0xc` and `+0x28`/`+0x2c` (entries from the csv). Bit `0x02` seen on
   10825-1898 (not in the csv; meaning unknown).
+
+## Q9: `researched_technology` never matched
+
+The technology event took the int at `template+8` for the technology's name token. It is none: it is
+the lower half of a vtable pointer, the same for every technology and never 0, so the event fired and
+the trigger was false for each (the misread Q8 describes for `decision+8`). The Q7 test showed the
+on_action, not the trigger.
+- **Name:** a std::string at `template+0x10`, read from the getter of a template's shown name (1.20.0
+  `0x140b253e0`, `kSigEvTechName`). The event carries it (`ReadName`), the trigger compares it as
+  text. The longest technology name in vanilla and ten installed Workshop mods has 53 characters;
+  `ReadName` takes 63.
+- **Order:** several technologies of one country in one pass fire sorted by name.
+- Without the signature `on_technology_researched` is unavailable (logged), not silently wrong.
+- **In game** (1.20.2.1, 2026-12-24, Germany 1936, test mod only): the decision "Unlock the test
+  small arms" (`set_technology`) logged `it is hoi4_loader_test_small_arms_tech` at once. By daily
+  research, `construction1` logged `it is construction1`, and `basic_machine_tools` fired the
+  on_action with no match. No errors. Both were sped up with a temporary `add_tech_bonus`. Not
+  tested: multiplayer.
+
 # Part R: map connections (`map_adjacency`, investigation)
 
 Owner's choice (2026-11-17): close and open map connections at runtime, "like the impassable

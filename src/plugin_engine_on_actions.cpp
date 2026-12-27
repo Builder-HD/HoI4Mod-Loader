@@ -96,7 +96,7 @@ bool EvalBuilding(const Args& a, const Scope&) {
 }
 bool EvalTechnology(const Args& a, const Scope&) {
     const Engine::EngineEvent* ev = Current(Kind::Technology);
-    return ev && ev->token == a.i(0);
+    return ev && strcmp(ev->name, a.key(0)) == 0;
 }
 bool ValueConstructedProvince(const Args&, const Scope&, int64_t* out) {
     const Engine::EngineEvent* ev = Current(Kind::Construction);
@@ -173,7 +173,7 @@ bool EngineOnActionsInit() {
                             kFeature);
     register_native_trigger({"researched_technology",
                              "In on_technology_researched: true if the researched technology is this one. False elsewhere.",
-                             Form::Value, {{"technology", ParamType::Token, true}}, ScopeMask::Any, &EvalTechnology,
+                             Form::Value, {{"technology", ParamType::Key, true}}, ScopeMask::Any, &EvalTechnology,
                              &TooltipTechnology},
                             kFeature);
     register_native_numeric_trigger({"constructed_province",
