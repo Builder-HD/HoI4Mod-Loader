@@ -167,16 +167,16 @@ Arrival ChooseArrival(const Args& a, size_t ip, size_t is, int owner, int nearPr
     return out;
 }
 
-// `days` (a number or a variable, read in the effect's scope); 0 = the game's default.
-int DaysArg(const Args& a, size_t i, const Scope& s) {
+// `days`; 0 = the game's default.
+int DaysArg(const Args& a, size_t i) {
     if (!a.has(i)) return 0;
-    int d = a.value(i, s);
+    int d = a.i(i);
     return d < 1 ? 1 : d;
 }
 // send_home: `travel_time = yes` takes the division's travel time home (division_pathing) when
 // known, else `days`.
 const size_t kUnitTravelTime = 3;
-int UnitDays(const Args& a, const Scope& s, void* division, bool* fromRoute = nullptr) {
+int UnitDays(const Args& a, void* division, bool* fromRoute = nullptr) {
     if (fromRoute) *fromRoute = false;
     if (a.b(kUnitTravelTime) && division) {
         int d = DivisionTravelDaysHome(division);
@@ -185,7 +185,7 @@ int UnitDays(const Args& a, const Scope& s, void* division, bool* fromRoute = nu
             return d;
         }
     }
-    return DaysArg(a, 0, s);
+    return DaysArg(a, 0);
 }
 int DaysShown(int days) { return days > 0 ? days : Engine::SendHomeDefaultDays(); }
 
@@ -234,7 +234,7 @@ void ExecuteUnit(const Args& a, const Scope& s) {
     int here = Engine::ProvinceIdOf(Engine::UnitProvince(division));
     Arrival arr = ChooseArrival(a, 1, 2, owner, here, true);
     bool fromRoute = false;
-    int days = UnitDays(a, s, division, &fromRoute);
+    int days = UnitDays(a, division, &fromRoute);
     int made = Engine::SendHome(owner, from, {division}, days, arr.province, false);
     if (made <= 0) {
         LogLine("send_home (" + country + "): the game " +
@@ -251,7 +251,7 @@ void ExecuteUnit(const Args& a, const Scope& s) {
 void TooltipUnit(const Args& a, const Scope& s, TooltipText& out) {
     if (!g_ok.load()) return;
     void* division = Engine::ScopeDivision(s.raw());
-    int days = DaysShown(UnitDays(a, s, division));
+    int days = DaysShown(UnitDays(a, division));
     if (!division) {
         // An iterator's header (every_country_division) has no division yet.
         out.add(native_localize(kUnitGoesAny, {{"DAYS", std::to_string(days)}}).c_str());
@@ -321,7 +321,7 @@ void ExecuteCountry(const Args& a, const Scope& s) {
         return;
     }
     Arrival arr = ChooseArrival(a, 2, 3, owner, sel.firstProvince, true);
-    int days = DaysArg(a, 1, s);
+    int days = DaysArg(a, 1);
     int made = Engine::SendHome(owner, from, sel.go, days, arr.province, true);
     if (made <= 0) {
         Log("send_divisions_home (%s): the game %s; %zu division(s) stay in territory of %s", country.c_str(),
@@ -353,7 +353,7 @@ void TooltipCountry(const Args& a, const Scope& s, TooltipText& out) {
     std::vector<LocArg> args = {{"COUNT", std::to_string(sel.go.size())},
                                 {"COUNTRY", name},
                                 {"FROM", fromName},
-                                {"DAYS", std::to_string(DaysShown(DaysArg(a, 1, s)))},
+                                {"DAYS", std::to_string(DaysShown(DaysArg(a, 1)))},
                                 {"PLACE", arr.place}};
     out.add(native_localize(arr.province ? kCountryGoesAt : kCountryGoes, args).c_str());
     if (arr.asked && !arr.province) out.add(" ").add(native_localize(kPlaceIgnored, {{"PLACE", arr.place}, {"COUNTRY", name}}).c_str());
@@ -400,7 +400,6 @@ bool SendHomeInit() {
     std::vector<LocText> unitTexts = {kUnitGoes, kUnitGoesAt, kUnitGoesAny, kUnitRefused, kPlaceIgnored, kProvince};
     for (int r = 1; r < (int)(sizeof kReasons / sizeof kReasons[0]); ++r) unitTexts.push_back(kReasons[r]);
     ParamSpec days{"days", ParamType::Int, false};
-    days.variable = true;
     std::vector<ParamSpec> place = {days, {"province", ParamType::Int, false}, {"state", ParamType::Int, false}};
     std::vector<ParamSpec> unitParams = place;
     unitParams.push_back({"travel_time", ParamType::Bool, false});  // kUnitTravelTime

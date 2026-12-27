@@ -53,7 +53,7 @@ Current features:
 | `province_terrain` | engine (needs `lifecycle`) | `hoi4_loader_plugin_province_terrain` | `set_province_terrain`, `reset_province_terrain`, `province_has_terrain`, `state_has_terrain`: change provinces' terrain category at runtime (movement, combat, supply, attrition; not the map's look), saved, see below |
 | `engine_on_actions` | engine (needs `lifecycle`) | `hoi4_loader_plugin_engine_on_actions` | on_actions vanilla never fires: `on_construction_finished`, `on_technology_researched`, `on_battle_started`, `on_battle_won`, `on_battle_lost`, `on_division_trained`, `on_division_destroyed`, `on_naval_battle_won`, `on_naval_battle_lost`, `on_ship_sunk`, `on_decision_taken`, `on_province_captured`, `on_focus_completed`, and the data commands `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province`, see below |
 | `map_adjacency` | engine (needs `lifecycle`) | `hoi4_loader_plugin_map_adjacency` | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable`: close and open borders between provinces and whole states at runtime (as `map/adjacencies.csv`'s and `history/states`' impassable), saved, see below |
-| `attention_area` | engine (needs `lifecycle`) | `hoi4_loader_plugin_attention_area` | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `has_attention_area`: mark any set of provinces on the map (a line and a fill shader each, built-in or a mod's own) and move the camera to it; display only, not saved, see below |
+| `attention_area` | engine (needs `lifecycle`) | `hoi4_loader_plugin_attention_area` | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `set_attention_area_quality`, `has_attention_area`: mark any set of provinces on the map (a line and a fill shader each, built-in or a mod's own) and move the camera to it; display only, not saved, see below |
 | `battle_orders` | engine (needs `lifecycle`) | `hoi4_loader_plugin_battle_orders` | `every_order_province` and the values `order_province`, `order_state`, `order_number`, `order_position`, `order_length`, `order_source_province`, `order_divisions`, `order_type`: read which provinces a country's battle orders aim at, see below |
 
 On an unknown build the file tier stays on, the engine tier is off, and `loader.log` lists the
@@ -170,7 +170,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `set_province_terrain`, `reset_province_terrain`, `province_has_terrain`, `state_has_terrain` | `scripted_triggers/hoi4_loader_feature_province_terrain.txt` |
 | the engine on_actions, `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province` | `scripted_triggers/hoi4_loader_feature_engine_on_actions.txt` |
 | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable` | `scripted_triggers/hoi4_loader_feature_map_adjacency.txt` |
-| `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `has_attention_area` | `scripted_triggers/hoi4_loader_feature_attention_area.txt` |
+| `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `set_attention_area_quality`, `has_attention_area` | `scripted_triggers/hoi4_loader_feature_attention_area.txt` |
 | `every_order_province`, `order_province`, `order_state`, `order_number`, `order_position`, `order_length`, `order_source_province`, `order_divisions`, `order_type` | `scripted_triggers/hoi4_loader_feature_battle_orders.txt` |
 
 - **Combinations:** a block that combines features needs each feature's stub and guard, e.g.
@@ -336,6 +336,36 @@ gets one line. Inside `NOT` that counts as true.
   A wrong key inside is the game's own "Unexpected token" error with file and line, and that use
   does nothing. A country inside a block may be a tag or THIS/ROOT/FROM/PREV.
 
+**Variables instead of numbers.** Every number a loader effect or trigger takes (a province, a
+state, a strategic region, days, levels, `alpha`, ...) may also be a variable, and every country
+may be `var:<variable>`, as in vanilla's `tag = var:x`:
+
+```
+set_variable = { my_target = 6521 }
+downgrade_railway = { start_province = my_target target_province = global.my_hub levels = all }
+set_province_terrain = { province = my_list^0 province = my_list^1 terrain = marsh }
+divisions_count = { state = var:my_state owner = var:my_enemy count > 5 }
+add_attention_area = { id = my_mark alpha = my_alpha area = { province = my_target } }
+```
+
+- **What works:** country, state and `global.` variables, temporary variables, array elements
+  (`my_list^0`), scoped ones (`ROOT.my_target`, `FRA.my_target`) and the game's own variables.
+- **When:** the variable is read each time the effect or trigger runs, in the scope it is used in.
+  Inside a division or strategic region scope write `ROOT.my_target` or `global.my_target`.
+- **Whole numbers:** a fraction is cut off, as vanilla does (6521.9 is 6521).
+- **States and countries** may be stored as scopes (`set_variable = { my_state = THIS }`,
+  `set_variable = { my_enemy = GER }`) or come from the game's arrays (`owned_states^0`). A state may
+  also be its plain id (64). A country can't be a plain number.
+- **Not set, or no such province, state or region:** same as writing a wrong number: the effect
+  does nothing (most say why in `loader.log`), the trigger is false. A variable that was never set
+  is 0. The same goes for `var:` naming no country.
+- **Typing errors:** a word where a number belongs is now read as a variable, so `levels = al` is
+  not an error but 0. A misspelled country (without `var:`) still is one.
+- **Not variables:** `yes`/`no`, names (`terrain`, `leader`, `equipment`, `id`), choices (`color`)
+  and dates.
+- Loader versions up to 0.7.3-beta take a variable only for `days` of `send_home` and
+  `send_divisions_home`; elsewhere it is an error there and that use does nothing.
+
 ## Versions and compatibility
 
 There are two version numbers:
@@ -410,9 +440,28 @@ Its requirement line reads e.g. "Strategic region Loader Test Sea A (42) has a c
 (negated: "does NOT have a custom name").
 
 **Timing:** a rename shows from the next frame. The loader applies flag changes on the main
-thread at the start of a frame, not inside the effect (see [DEVELOPING.md](DEVELOPING.md), "Threads and hooks"). So right after
-`set_strategic_region_name`, in the same effect block, the trigger still answers for the old
-name.
+thread at the start of a frame, not inside the effect (see [DEVELOPING.md](DEVELOPING.md), "Threads and hooks"). The
+trigger tells what the map shows, so in the same effect block it still answers for the old name:
+
+| Asked | after `set_strategic_region_name` | after `reset_strategic_region_name` |
+|---|---|---|
+| in the same effect block | no (yes if it already had a custom name) | yes |
+| from the next frame | yes | no |
+
+- **Use the trigger for display,** e.g. scripted localisation or showing a text.
+- **In effects, ask for the flag instead.** It changes at once, and it also tells which name was set
+  (see "Storage" below for how it is named):
+
+  ```
+  set_strategic_region_name = { region = 42 name = MY_LOC_KEY }
+  if = {
+      limit = { has_global_flag = hoi4_srn_42_MY_LOC_KEY }   # true already here
+      # ...
+  }
+  ```
+
+  The flag is saved with the game and stays when the loader is missing. Add
+  `hoi4_loader_feature_region_names = yes` if the name must really be on the map.
 
 **Storage: a plain global flag per region**, `hoi4_srn_<region id>_<localisation key>`. The
 native effects only manage these flags: set clears the region's other `hoi4_srn` flags, then
@@ -468,7 +517,11 @@ naval invasion and blockade texts, radar, theaters, trigger tooltips and map lab
 
 **Multiplayer:** names are cosmetic; the flags are ordinary game state set by script on every
 client. All players need the loader anyway, because it changes the files the game reads, which
-affects the checksum.
+affects the checksum. `strategic_region_has_custom_name` is not game state: it follows each
+machine's own frames, so for a moment after a rename players can get different answers. Don't let it
+decide anything that changes the game (effects, AI, `available` of something with effects); that
+could desync. Use the flag there. This follows from how it works and has not been tried in
+multiplayer.
 
 ## `on_game_loaded` (`game_loaded`)
 
@@ -984,7 +1037,7 @@ send_home = { travel_time = yes }        # away for its travel time home (divisi
     division would come back as an army of its own). To bring armies back whole, use
     `send_divisions_home`.
 - **`days`:** default the game's `NDiplomacy.VOLUNTEERS_TRANSFER_SPEED` (14 in vanilla). 0 or 1
-  means the next day. A number or a variable. A variable is read in the effect's scope, which
+  means the next day. A variable ("Variables instead of numbers") is read in the effect's scope, which
   for `send_home` is the division: use `ROOT.my_days`, `global.my_days` or similar. A fraction is
   cut to whole days, as vanilla does.
 - **`travel_time = yes`** (`send_home` only): the division is away for its travel time home, as
@@ -2350,6 +2403,7 @@ add_attention_area = {
 remove_attention_area = chi_coast      # or: remove_attention_area = all
 focus_attention_area = { id = chi_coast }              # zoom to fit
 focus_attention_area = { id = chi_coast zoom = 600 }   # a chosen camera height (larger = farther out)
+set_attention_area_quality = high                      # smooth fill borders; or: normal (the default)
 has_attention_area = chi_coast                         # trigger
 ```
 
@@ -2481,6 +2535,7 @@ mod replaces a game shader file and shaders from several mods work side by side.
 - Check a shader before shipping it: `loader.log` has the compile check's result for each one,
   and the loader's test tool can splice it into the game's cached shaders for `fxc` (`DEVELOPING.md`).
 - The first start after adding or changing a shader is slower: the game recompiles its map shaders.
+- Fills run in both qualities (see **High quality** below) without any change.
 - Examples: the test mod's (`mod/hoi4_loader_test/gfx/FX/hoi4_loader_patterns/`) `matrix_rain`, `inferno` and `fire_edge` (fills),
   `marching_ants`, `fire_line` and `dna_helix` (lines; `dna_helix` uses `vUV` as along/across coordinates for a turning double helix). `fire_edge` with `fire_line` on top is a fire line: the fill
   scorches and lights the land along the edge with `HL_EdgeDistance`, the line is the burning core.
@@ -2489,6 +2544,27 @@ mod replaces a game shader file and shaders from several mods work side by side.
 scope (as vanilla `goto_state`), so it is safe in multiplayer. It centres the area and sets the
 camera height to fit it; the game's height limits apply. When the area is scattered (its centre
 is far from all of its provinces, like Gotland plus Hainan) the camera stays where it is.
+
+**High quality.** Fills are drawn on a texture of half the map's size, so up close their borders
+show small steps, and `HL_EdgeDistance` can leave small cracks. `set_attention_area_quality = high`
+draws smooth, rounded borders and exact distances instead; the finest details (a tiny island, a
+narrow strait) fade or close. It costs more graphics time, so the default is `normal`: offer it to
+your players as a choice, in a decision, an event option or a button of your own GUI.
+- Country scope. It changes only the machine of the player whose country is the scope, so in
+  multiplayer everyone chooses for themselves, and no game state depends on it.
+- It holds for all areas, those marked now and later ones, and shows at once.
+- Not saved, like the areas: every session starts with `normal`. Keep the choice in a country flag and
+  set it again where you add your areas again, `on_startup` and `on_game_loaded`:
+
+```
+every_country = {
+    limit = { is_ai = no has_country_flag = my_high_quality }
+    set_attention_area_quality = high
+}
+```
+
+- Your own fill shaders need no change. Lines are not affected, nor is anything without the map shader
+  patch (see above).
 
 **Not saved.** Areas belong to the session: they are gone after loading a save or starting another
 game. Add them again from `on_startup` and from `on_game_loaded` (feature `game_loaded`). In
@@ -2508,7 +2584,7 @@ effects are dropped (nothing is marked) and `has_attention_area` is dropped too,
 to the guard.
 
 Examples: the test mod's "Attention Areas" decisions
-(`mod/hoi4_loader_test/common/decisions/hoi4_loader_test_attention_decisions.txt`): China's coast,
+(`mod/hoi4_loader_test/common/decisions/hoi4_loader_test_attention_decisions.txt`): the high quality switch, China's coast,
 Sweden's controlled coast, Gotland plus two provinces, each built-in fill, matrix rain (a state, all
 of China, a random state, a random country), inferno, a fire line and a DNA helix border (both with
 `shader_variables`), clear all.

@@ -299,6 +299,31 @@ hoi4_loader_attention_category = {
 		ai_will_do = { factor = 0 }
 	}
 
+	# Smooth fill borders on and off, for this player only (the flag also shows which decision to offer).
+	# Nothing is saved but the flag: a real mod sets the quality again on_game_loaded.
+	hoi4_loader_attention_quality_high = {
+		icon = generic_research
+		cost = 0
+		fire_only_once = no
+		visible = { hoi4_loader_feature_attention_area = yes NOT = { has_country_flag = hoi4_loader_attention_high } }
+		complete_effect = {
+			set_country_flag = hoi4_loader_attention_high
+			set_attention_area_quality = high
+		}
+		ai_will_do = { factor = 0 }
+	}
+	hoi4_loader_attention_quality_normal = {
+		icon = generic_research
+		cost = 0
+		fire_only_once = no
+		visible = { hoi4_loader_feature_attention_area = yes has_country_flag = hoi4_loader_attention_high }
+		complete_effect = {
+			clr_country_flag = hoi4_loader_attention_high
+			set_attention_area_quality = normal
+		}
+		ai_will_do = { factor = 0 }
+	}
+
 	hoi4_loader_attention_clear = {
 		icon = generic_break_treaty
 		cost = 0

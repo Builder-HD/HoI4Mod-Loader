@@ -221,6 +221,11 @@ bool MyFeatureInit() {
     in the scope: effects do nothing, triggers are false (see MODDING.md, "Parameters from scope").
     `Args::fromScope(i)` tells whether the value came from the scope, e.g. for a tooltip that
     leaves out what the scope's header already names.
+  - **Variables:** script may write a game variable for every `Int` and `Number`, and
+    `var:<variable>` for every `Country`, in every form. Nothing to declare: the core reads it and
+    `Args::i` / `num` / `at` give the value. It can be anything at run time (0 if unset), so check
+    ranges in the callback, not once at parse time, and test `Args::has` rather than `> 0` for
+    "was it given".
   - Unknown keys, type errors and missing required parameters are reported by the engine (with
     file and line) and logged once per command; that use then does nothing.
 - **Numeric triggers:** `register_native_numeric_trigger` with
