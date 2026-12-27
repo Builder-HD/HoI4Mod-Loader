@@ -30,7 +30,7 @@ std::string RegionText(int id) { return Engine::RegionName(id) + " (" + std::to_
 bool RegionTarget(const Args& a, const Scope& s, ScopeTarget* out) {
     if (!g_ok.load(std::memory_order_relaxed)) return false;
     int id = a.has(0) ? a.i(0) : s.strategicRegionId();
-    if (id <= 0 && s.stateId() > 0) id = Engine::RegionOfState(s.stateId());
+    if (id <= 0 && !a.has(0) && s.stateId() > 0) id = Engine::RegionOfState(s.stateId());
     if (id <= 0 || !Engine::RegionById(id)) return false;
     out->type = ScopeMask::StrategicRegion;
     out->id = id;

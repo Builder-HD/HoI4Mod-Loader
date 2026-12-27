@@ -1096,6 +1096,47 @@ stand-in exe checks the guard files: `engine_probe` = yes or no by tier, `region
   - the dash-key and long-key names survive save and load.
   The dash/long save/load item from Part B step 0 is closed by this run.
 
+## C6: variables as parameters (2026-12-25, branch `feature/variable-parameters`)
+
+**Asked for:** a province found by script (kept in a variable) could not be passed on: the loader's
+effects read their numbers once, when the script is parsed.
+
+- **Reading:** the parser keeps the value of `key = value` at `+0xc0`; `ParserReadString` copies its
+  text and does not move on. So the binding looks at the text first. A number or one of the
+  parameter's own words is converted as before; anything else that can be a name goes to the
+  engine's `CScopedVariable` reader (slot 3, as the right side of numeric triggers). Short form: the
+  engine passes the read value itself, which the Count template's slot 4 takes (int, else
+  `CScopedVariable` at `+0x68` and flag `+0x70`).
+- **Use:** a command's own arguments are read once, right before the callback. Those in lists and
+  blocks are read when the callback asks, in the same scope.
+- **Range:** ints are cut to whole numbers and kept clear of the values that stand for words
+  (`kIntWord0`), so no variable can read as `all`.
+- **How the game stores scopes in variables** (raw fixed point value, seen in game on 1.20.2.1 with
+  `set_variable = { x = THIS }`, `= THIS.id`, `= GER` and `owned_states^0`):
+
+  | What | Raw | Shown |
+  |---|---|---|
+  | FRA | `0x40415246`: `0x40`, then the letters, first one lowest | 10780.22726 |
+  | GER | `0x40524547` | 10791.33511 |
+  | state 64 | `0xC0000040` as a negative int32: `0xC0000000` + id | -10737.4176 |
+
+  States are turned into their id for every int. Countries are looked up by their letters
+  (`TagFromText`), never used as an index: the engine's `TagToCountry` and `TagIndex` have no bounds
+  check.
+- **Zero as "not given":** three places took a written 0 for a left out parameter (averages with
+  `state`, `travel_time` with `province`, `strategic_region` with `region`). Harmless while numbers
+  were typed; with an unset variable they answered for something else. Fixed.
+- **In-game test (1.20.2.1, Germany 1936, a probe mod):** same results as with typed numbers for
+  global, country, scoped (`GER.x`), `var:`, temporary and array variables in effects, triggers, the
+  short form (`has_land_path = x`: 26 of the divisions both ways), blocks and lists (attention areas:
+  17 provinces both ways), `levels = all` next to variables, days of `force_game_speed`, states and
+  countries from `THIS` and the game's arrays. Ids 0, -7, -2147483, 999999, 20000 and 0.4 through 22
+  effects and 19 triggers: no crash, triggers false. Not tested: multiplayer, older game versions.
+- **Together with `battle_orders`** (branch `feature/visible-invasions`) in one build: `order_province`
+  and `order_state` as parameters of `set_province_terrain`, `province_has_terrain`,
+  `state_has_terrain` and `reset_province_terrain`, for the orders of 68 countries, and array elements in an
+  attention area. Only the provinces the terrain effect refuses (water) were left out.
+
 # Part D: on_game_loaded
 
 ## D1: findings (1.19.3 in Ghidra; addresses are from that build and given for orientation only)

@@ -3,10 +3,12 @@
 // with the generic slots below; its objects are created by the template's factory and carry a
 // ParsedCommand* at +0x58 (the template's private area, used only by slots we replace).
 // Slot numbers: NOTES.md C1.
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <algorithm>
+#include <atomic>
 
 #include "engine.h"
 #include "loader.h"
@@ -24,6 +26,7 @@ const char* ValueText(const void* value) {
 
 using BlockClause_t = void(__fastcall*)(void* self, void* parser, void* mask);
 void* NewValueHolder();  // numeric triggers section below
+void* HolderFromValue(const void* value);
 using HolderRead_t = void(__fastcall*)(void* holder, void* parser);
 
 void ReadItemFor(ParsedCommand* pc, void* parser, int token, void* mask) {
@@ -54,21 +57,19 @@ void ReadItemFor(ParsedCommand* pc, void* parser, int token, void* mask) {
         }
         return;
     }
-    if (pc->cmd->params[idx].variable) {
-        // Number or variable, read by the game's own CScopedVariable reader (as the numeric
-        // triggers' right side), so a typo in the variable gets the game's own error with file/line.
-        if (void* holder = NewValueHolder()) {
-            ((HolderRead_t)(*(void***)holder)[3])(holder, parser);
-            ArgValue& v = pc->args[idx];
-            v.value = holder;
-            v.i = 0;
-            v.present = true;
-            return;
-        }
-    }
     EngineString text{};
     text.cap = 15;
     Engine::ParserReadString(parser, &text);  // engine-owned if > 15 chars; leaked (parse time)
+    if (NativeIsVariable(pc->cmd->params[idx], text.c_str())) {
+        // Read by the game's own CScopedVariable reader (as the numeric triggers' right side), so what
+        // it does not accept gets the game's own error with file/line. The parser still stands on the
+        // value: reading its text only copies it.
+        if (void* holder = NewValueHolder()) {
+            ((HolderRead_t)(*(void***)holder)[3])(holder, parser);
+            NativeSetVariable(*pc, (size_t)idx, holder, text.c_str());
+            return;
+        }
+    }
     std::string error;
     if (!NativeSetArg(*pc, (size_t)idx, text.c_str(), &error)) {
         pc->parseError = true;
@@ -81,6 +82,12 @@ void ReadItem(void* self, void* parser, int token, void* mask = nullptr) { ReadI
 bool ReadValue(void* self, const void* value) {
     ParsedCommand* pc = Rec(self);
     if (!pc) return false;
+    if (NativeIsVariable(pc->cmd->params[0], ValueText(value))) {
+        if (void* holder = HolderFromValue(value)) {
+            NativeSetVariable(*pc, 0, holder, ValueText(value));
+            return true;
+        }
+    }
     std::string error;
     if (!NativeSetArg(*pc, 0, ValueText(value), &error)) {
         pc->parseError = true;
@@ -340,7 +347,7 @@ void* __fastcall NumericEntryCreate(TriggerEntryObj* e) {
     return obj;
 }
 
-// Variable Int parameters (ParamSpec::variable): a CScopedVariable to read `key = value` into. It
+// Parameters written as a variable: a CScopedVariable to read `key = value` into. It
 // lives in a numeric Count template object built by its own constructor (the holder the numeric
 // triggers read their right side into, +0x68); the object is a container only, never registered
 // or run. Parse time, kept forever like the parsed command. Null without the numeric functions.
@@ -352,6 +359,16 @@ void* NewValueHolder() {
     memset(obj, 0, t.size);
     t.ctor(obj);
     return (uint8_t*)obj + kCountVar;
+}
+
+// The same for the value form (`name = my_variable`), where the engine passes the value it has read:
+// the Count template's own reader takes it, as for a numeric trigger's right side. Null if it does
+// not take it as a variable.
+void* HolderFromValue(const void* value) {
+    void* holder = NewValueHolder();
+    if (!holder) return nullptr;
+    uint8_t* obj = (uint8_t*)holder - kCountVar;
+    return ((ReadValue_t)Engine::numericCount.vt.vt[4])(obj, const_cast<void*>(value)) && obj[kCountVarFlag] ? holder : nullptr;
 }
 
 bool SafeRegisterVariable(void* proto, VarRegister_t fn, int token, const char* desc) {
@@ -443,6 +460,35 @@ int SafeTagFromText(const char* text) {
     }
 }
 
+// What a variable holds after `set_variable = { x = THIS }` or `= GER` (also `.id`, and what the game's
+// own arrays contain), as the raw fixed point value: a country is 0x40 above its three letters ("FRA" =
+// 0x40415246, the first letter lowest), a state 0xC0000000 + its id (as a negative int32). NOTES.md C6.
+bool Encoded(int64_t value, uint32_t kind, uint32_t* rest) {
+    if (value < INT32_MIN || value > INT32_MAX || (uint32_t)value >> 24 != kind) return false;
+    *rest = (uint32_t)value & 0xFFFFFF;
+    return true;
+}
+int StateFromValue(int64_t value) {
+    uint32_t id;
+    return Encoded(value, 0xC0, &id) ? (int)id : 0;
+}
+// Looked up by name, so a number that is no country is never used as one. The answers are remembered:
+// triggers ask often, and from several threads (each slot is one atomic: the letters and the tag).
+int TagFromValue(int64_t value) {
+    static std::atomic<uint64_t> cache[256];
+    uint32_t letters;
+    if (!Encoded(value, 0x40, &letters)) return 0;
+    std::atomic<uint64_t>& slot = cache[(letters ^ letters >> 8 ^ letters >> 16) & 0xFF];
+    uint64_t seen = slot.load(std::memory_order_relaxed);
+    if (seen && seen >> 32 == letters) return (int)(uint32_t)seen;
+    char name[4] = {(char)letters, (char)(letters >> 8), (char)(letters >> 16), 0};
+    for (int i = 0; i < 3; ++i)
+        if (!isalnum((unsigned char)name[i])) return 0;
+    int tag = SafeTagFromText(name);
+    if (tag > 0) slot.store((uint64_t)letters << 32 | (uint32_t)tag, std::memory_order_relaxed);
+    return tag > 0 ? tag : 0;
+}
+
 class EngineBackend : public NativeBackend {
 public:
     int Intern(const char* s) override { return Engine::Intern(s); }
@@ -453,8 +499,11 @@ public:
         return Engine::LocalizeWithArgs(key, raw.data(), (int)raw.size(), out);
     }
     bool EvalValue(void* holder, const void* engineScope, int64_t* out) override {
-        return holder && engineScope && SafeScriptValue(holder, engineScope, out);
+        if (!holder || !engineScope || !SafeScriptValue(holder, engineScope, out)) return false;
+        if (int state = StateFromValue(*out)) *out = state * 100000LL;  // a state reads as its id
+        return true;
     }
+    int CountryFromValue(int64_t value) override { return TagFromValue(value); }
     bool EngineHas(CommandKind kind, int token) override {
         return kind == CommandKind::Effect ? Engine::EffectRegistered(token) : Engine::TriggerRegistered(token);
     }
