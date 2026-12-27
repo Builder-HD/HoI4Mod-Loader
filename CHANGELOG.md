@@ -10,6 +10,8 @@ A–F; NOTES.md has the findings and test results behind each.
   technology: the loader took a field that is not the technology's name for its name token. It now
   compares the name itself, as `taken_decision` and `completed_focus` do. `on_technology_researched`
   itself fired correctly. One new signature.
+- **Docs:** MODDING.md "Strategic region names" says when `strategic_region_has_custom_name` changes
+  (from the next frame) and to use the `hoi4_srn_*` flag in effects and in multiplayer.
 
 ## 0.7.3-beta (2026-12-20), script version 3
 
