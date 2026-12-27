@@ -6,6 +6,10 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **Fix: stripes along the border of an attention area with a fill shader** (`attention_area`; NOTES.md
+  M16). The game halves the stripe texture before the shaders read it, which mixed the fill shader's
+  id with its neighbour's value along the border; the map then drew that as faint diagonal stripes in the
+  area's colour. The loader now keeps the ids whole in the 2 x 2 blocks the game averages.
 - **Fixed: `researched_technology`** (`engine_on_actions`; NOTES.md Q9) was false for every
   technology: the loader took a field that is not the technology's name for its name token. It now
   compares the name itself, as `taken_decision` and `completed_focus` do. `on_technology_researched`

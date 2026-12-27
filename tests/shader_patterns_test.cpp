@@ -7,6 +7,7 @@
 #include <string>
 
 #include "../src/shader_patterns.h"
+#include "../src/stripe_snap.h"
 
 using namespace ShaderPatterns;
 
@@ -122,6 +123,43 @@ int main(int argc, char** argv) {
         Check(A == 253 && (R & 3) == 3 && (G & 3) == 3 && (B & 3) == 3 && (R & ~3u) == 252 && (G & ~3u) == 128 && B == 3, "fill texel, alpha 1");
         unsigned h = FillTexel(1, 0.0f, 0.0f, 0.0f, 0.5f);  // 0.5 * 63 = 31.5 -> 32 = 10 00 00
         Check((h >> 16 & 3) == 2 && (h >> 8 & 3) == 0 && (h & 3) == 0, "fill texel, alpha 0.5");
+    }
+
+    // --- The stripe image's blocks on an area's edge (NOTES.md M16) ---------------------------------
+    {
+        const uint32_t A = FillTexel(5, 0.1f, 0.8f, 0.2f, 1.0f), B = FillTexel(3, 0.9f, 0.1f, 0.1f, 1.0f);
+        const uint32_t G = 0xFF102030u, O = 0;  // the game's own stripes, nothing
+        const int W = 8, H = 4, lo = 255 - 7;
+        const uint32_t painted[W * H] = {A, A, A, O, O, O, G, O,  //
+                                         A, A, O, O, O, O, G, G,  //
+                                         A, B, G, A, B, O, O, O,  //
+                                         A, B, G, G, A, A, O, O};
+        std::vector<uint32_t> img(painted, painted + W * H);
+        std::vector<StripeSnap::Block> blocks;
+        StripeSnap::Find(img.data(), W, H, lo, &blocks);
+        StripeSnap::Write(img.data(), W, blocks);
+        auto block = [&](int x, int y, uint32_t v) { return img[y * W + x] == v && img[y * W + x + 1] == v && img[(y + 1) * W + x] == v && img[(y + 1) * W + x + 1] == v; };
+        Check(blocks.size() == 4, "stripe blocks: only mixed blocks with an id");
+        Check(block(0, 0, A) && block(2, 0, A), "stripe blocks: inside unchanged, one id pixel takes the block");
+        Check(img[6] == G && img[7] == O && img[W + 6] == G && img[W + 7] == G, "stripe blocks: the game's own stripes untouched");
+        Check(block(0, 2, A) && block(2, 2, A) && block(4, 2, A), "stripe blocks: two areas, the game's stripes next to one, majority");
+        Check(block(6, 2, O), "stripe blocks: empty unchanged");
+        // Every halved texel (the 2 x 2 average) is now an exact id, or holds no id at all.
+        bool exact = true;
+        for (int y = 0; y < H; y += 2)
+            for (int x = 0; x < W; x += 2) {
+                bool id = false;
+                for (int k = 0; k < 4; ++k) {
+                    int a = (int)(img[(y + k / 2) * W + x + k % 2] >> 24);
+                    id = id || (a >= lo && a <= 254);
+                }
+                exact = exact && (!id || block(x, y, img[y * W + x]));
+            }
+        Check(exact, "stripe blocks: ids survive the halving");
+        // The game paints a neighbour again: the blocks known from the full paint put it right.
+        img[3] = G;
+        StripeSnap::Write(img.data(), W, blocks);
+        Check(block(2, 0, A), "stripe blocks: restored after a province paint");
     }
 
     std::vector<Pattern> two = {{"alpha", "\tfloat3 HL_Fill_alpha( float3 vColor, float2 vUV, float4 vMask, in sampler2D Mask ) { return vMask.rgb; }\n", "t"},
