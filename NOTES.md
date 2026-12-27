@@ -5953,7 +5953,8 @@ Owner's request: no hardcoded looks; use shaders for everything, a "line shader"
 - **Folders:** `gfx/FX/hoi4_loader_patterns/line/` (`HL_Line_<name>`) and `fill/` (`HL_Fill_<name>`, now
   with the mask sampler as fourth argument).
 - **`HL_EdgeDistance(Mask, vUV, max)`**, added before the fill shaders: map pixels to the nearest texel
-  with another code (8 rays x 6 radii, exact `Load`s; the mask is map-sized, so 1 texel = 1 map px).
+  with another code (8 rays x 6 radii, exact `Load`s; the mask is map-sized, so 1 texel = 1 map px:
+  wrong, it is half the map's size, M16).
   Bands, glows and scorched edges are fills built on it; a line cannot be wider than the game's strip.
 - **Fallbacks:** the file patches set `Patched(kind)`; an unpatched kind gets plain values (fill alpha
   255 = full vanilla stripes, line alpha = the area's alpha = plain outline), logged once.
@@ -6194,6 +6195,35 @@ happens at all.
   before, so existing fire shaders keep their colours); every other variable is what script set.
 - `shader_patterns_test` runs the helper on Windows' software renderer (WARP), half-size and map-sized:
   error below 0.1 map pixels, no steps.
+## M16: stripes along an area's border (2026-12-24, branch `fix/attention-area-stripe`)
+
+Owner: a subtle colour stripe still shows along the border of areas with a fill shader, depending on
+where the border lies. Reproduced on 1.20.2.1 with areas marked at game start and no line shader (a
+line covers it): soft diagonal streaks in the area's colour hug the border of The Netherlands
+(`matrix_rain`) and Czechoslovakia (`glow`).
+
+- **Cause: the texture on the GPU is half the size of the image.** The painted CPU image (mask +0x30) is
+  5632 x 2048 and clean (a memory dump holds only the ids' alphas and 0), but `GetDimensions` in the
+  terrain shader gives **2816 x 1024**, and the alphas along an edge are exact quarters of the id's: each
+  texel is the average of a 2 x 2 block. (M9 to M12 took the texture for map-sized.) An edge texel
+  such as 0.5 x 250 = 125 is no id, so the exact `Load`s of M12 find "the game's own stripes" there and the
+  vanilla function draws them in the area's colour. Whether it shows depends on whether the border
+  runs through blocks or between them, and on where the diagonal stripes fall. The average of an id
+  and a strong game stripe, or of two areas, can also be another shader's id.
+- **Fix:** `StripePaintDetour` works on the image after the game's paint and before the upload: every 2 x 2
+  block with an id and something else gets one value, the id most of its pixels have (`stripe_snap.h`).
+  The average is then exact. An area grows by at most one map pixel. The blocks are looked for after a
+  paint of the whole image (an area change always causes one) and written again after a paint of
+  single provinces. The shader is unchanged.
+- **In-game test (1.20.2.1, same start and views as the reproduction):** the streaks and the red marks are
+  gone; the pattern runs to the border on land and at sea, also after switching to the supply map mode
+  and back. The search over the whole image takes 6.5 ms per whole repaint (1868 blocks), writing 0.02 ms.
+  Also clean when states beside two areas changed controller and back during play (single-province paints).
+- The texture is 2816 x 1024 with `texture_quality=0` and with 2 (measured with a debug fill; 1 was not
+  tried). At full size the uniform blocks would do no harm; an average over 4 x 4 would bring the streaks back.
+- **Found, not fixed here:** the compiler folds `HL_EdgeDistance` to its maximum (disassembly of a
+  terrain shader calling it: a constant), so `band` and `glow` draw nothing. Its `[unroll]` / `[loop]` nest
+  with a `return` inside is the suspect.
 
 # Part N: equipment designers for other equipment (`equipment_designers`, investigation)
 
@@ -7718,6 +7748,25 @@ Parameters and fields to confirm in game (diagnostic dump), then signatures.
   exactly for the `impassable` pairs of `adjacencies.csv` (10825-1991, 10825-8029, 12730-2098,
   12730-5018), with `-1` at `+0xc` and `+0x28`/`+0x2c` (entries from the csv). Bit `0x02` seen on
   10825-1898 (not in the csv; meaning unknown).
+
+## Q9: `researched_technology` never matched
+
+The technology event took the int at `template+8` for the technology's name token. It is none: it is
+the lower half of a vtable pointer, the same for every technology and never 0, so the event fired and
+the trigger was false for each (the misread Q8 describes for `decision+8`). The Q7 test showed the
+on_action, not the trigger.
+- **Name:** a std::string at `template+0x10`, read from the getter of a template's shown name (1.20.0
+  `0x140b253e0`, `kSigEvTechName`). The event carries it (`ReadName`), the trigger compares it as
+  text. The longest technology name in vanilla and ten installed Workshop mods has 53 characters;
+  `ReadName` takes 63.
+- **Order:** several technologies of one country in one pass fire sorted by name.
+- Without the signature `on_technology_researched` is unavailable (logged), not silently wrong.
+- **In game** (1.20.2.1, 2026-12-24, Germany 1936, test mod only): the decision "Unlock the test
+  small arms" (`set_technology`) logged `it is hoi4_loader_test_small_arms_tech` at once. By daily
+  research, `construction1` logged `it is construction1`, and `basic_machine_tools` fired the
+  on_action with no match. No errors. Both were sped up with a temporary `add_tech_bonus`. Not
+  tested: multiplayer.
+
 # Part R: map connections (`map_adjacency`, investigation)
 
 Owner's choice (2026-11-17): close and open map connections at runtime, "like the impassable

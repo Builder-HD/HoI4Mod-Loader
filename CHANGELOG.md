@@ -12,6 +12,16 @@ A–F; NOTES.md has the findings and test results behind each.
 - **Fix: fills had the wrong strength for many colours**, cyan none at all, and `shader_variables` reached
   fill shaders changed (0.5 as 0.21) (`attention_area`; NOTES.md M17). The game hands the shaders this texture
   converted from sRGB; the loader now converts it back before unpacking.
+- **Fix: stripes along the border of an attention area with a fill shader** (`attention_area`; NOTES.md
+  M16). The game halves the stripe texture before the shaders read it, which mixed the fill shader's
+  id with its neighbour's value along the border; the map then drew that as faint diagonal stripes in the
+  area's colour. The loader now keeps the ids whole in the 2 x 2 blocks the game averages.
+- **Fixed: `researched_technology`** (`engine_on_actions`; NOTES.md Q9) was false for every
+  technology: the loader took a field that is not the technology's name for its name token. It now
+  compares the name itself, as `taken_decision` and `completed_focus` do. `on_technology_researched`
+  itself fired correctly. One new signature.
+- **Docs:** MODDING.md "Strategic region names" says when `strategic_region_has_custom_name` changes
+  (from the next frame) and to use the `hoi4_srn_*` flag in effects and in multiplayer.
 
 ## 0.7.3-beta (2026-12-20), script version 3
 

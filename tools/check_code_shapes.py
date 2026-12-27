@@ -1106,7 +1106,7 @@ def check_engine_on_actions(img, codes, text_va, text):
              'kSigEvResearchUpdate', 'kSigEvTechLevel', 'kSigEvTechOwner', 'kSigEvBattleSides', 'kSigEvBattleEnd',
              'kSigEvDivisionKilled', 'kSigEvDeploy', 'kSigEvAddUnit', 'kSigTerrainCombatLocation', 'kSigEvDecisionTaken',
              'kSigEvDecisionName', 'kSigEvControllerSet', 'kSigEvNavalSideResult', 'kSigEvLeaderCountry', 'kSigEvShipSunk',
-             'kSigEvFocusComplete', 'kSigEvFocusName']
+             'kSigEvFocusComplete', 'kSigEvFocusName', 'kSigEvTechName']
     at = {n: one(n) for n in names}
     missing = [n for n in names if not at[n]]
     if missing:
@@ -1121,6 +1121,8 @@ def check_engine_on_actions(img, codes, text_va, text):
     p = at['kSigEvTechLevel']
     r.append(('kSigEvTechLevel (template +0x%x, level +0x%x)' % (u32(p + k['kSigEvTechTemplateDisp']), u32(p + k['kSigEvTechLevelDisp'])),
               u32(p + k['kSigEvTechLevelDisp']) == u32(p + k['kSigEvTechLevelDisp2']), hex(p)))
+    p = at['kSigEvTechName']
+    r.append(('kSigEvTechName (name +0x%x)' % u8(p + k['kSigEvTechNameDisp']), u8(p + k['kSigEvTechNameDisp']) == 0x10, hex(p)))
     p, loc = at['kSigEvBattleSides'], at['kSigTerrainCombatLocation']
     adjust = -struct.unpack('<b', bytes([u8(p + k['kSigEvSideBaseDisp'])]))[0]
     side = u8(p + k['kSigEvSideDisp']) + adjust
