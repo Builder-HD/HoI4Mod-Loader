@@ -11,6 +11,7 @@
 //   remove_attention_area = <name> | all
 //   focus_attention_area = { id = <name> zoom = <camera height> }     (the player's country only)
 //   has_attention_area = <name>                                        (trigger)
+//   set_attention_area_quality = normal | high                         (the player's country only)
 //
 // An area block selects provinces: the listed ones (province, state, strategic_region; any number
 // of each) or, without a list, every land province; then the filters (owner, controller, coastal)
@@ -71,6 +72,7 @@ std::vector<Engine::OutlineRef> g_outlines;  // the outlines shown for areas wit
 const int kAreaPriority = 90;                // below the railway hover mark (100)
 volatile long g_noColourLogged = 0, g_noOutlineLogged = 0, g_noStripesLogged = 0, g_unpatchedLogged = 0;
 bool g_dirty = false;
+bool g_highQuality = false;  // fills with smooth borders (NOTES.md M18); this machine only, main thread
 int g_focusToken = 0;
 float g_focusHeight = 0;
 bool g_focusPending = false;
@@ -307,6 +309,17 @@ void ExecFocus(const Args& a, const Scope& s) {
     g_focusPending = true;
 }
 
+void ExecQuality(const Args& a, const Scope& s) {
+    // How this machine draws: only for its own player, so everyone in a multiplayer game chooses.
+    int player = Engine::PlayerCountryTag();
+    if (player <= 0 || !Engine::IsSameCountry(s.countryTag(), player)) return;
+    bool high = a.i(0) == 1;
+    if (high == g_highQuality) return;
+    g_highQuality = high;
+    g_dirty = true;
+    Log("attention_area: fill quality %s", high ? "high" : "normal");
+}
+
 bool EvalHas(const Args& a, const Scope&) {
     AcquireSRWLockShared(&g_markedLock);
     bool found = std::find(g_marked.begin(), g_marked.end(), a.i(0)) != g_marked.end();
@@ -368,7 +381,8 @@ void Redraw() {
             float n[4] = {a.r, a.g, a.b, a.a};
             if (!fp.vars.empty())
                 for (int k = 0; k < 4; ++k) n[k] = k < (int)fp.vars.size() ? VarNorm(a, fp.vars[(size_t)k]) : 0.0f;
-            s.rgba = fillPatched ? ShaderPatterns::FillTexelN(fillId, n)
+            int quality = g_highQuality ? (int)ShaderPatterns::Patterns(ShaderPatterns::Kind::Fill).size() : 0;
+            s.rgba = fillPatched ? ShaderPatterns::FillTexelN(fillId + quality, n)
                                  : byte(a.b) | byte(a.g) << 8 | byte(a.r) << 16 | 255u << 24;
             s.provinces = a.provinces;
             stripes.push_back(std::move(s));
@@ -453,6 +467,7 @@ void OnEntering() {
     SyncMarked();
     AreaSelect::ResetSession();  // random_provinces: every machine of a multiplayer game enters it fresh
     g_dirty = false;
+    g_highQuality = false;
     g_focusPending = false;
     g_hoverPath.clear();
     g_hoverShown = g_hoverChanged = false;
@@ -469,8 +484,9 @@ static std::string PatchFillFile(const std::string& original) {
     ShaderPatterns::Validate();  // once, before the first patch: the mod shaders' compile check
     std::string out = ShaderPatterns::PatchFillShader(original, ShaderPatterns::Patterns(ShaderPatterns::Kind::Fill));
     ShaderPatterns::SetPatched(ShaderPatterns::Kind::Fill, !out.empty());
-    // From now on the game's own stripe alphas are kept out of the fill ids' range (NOTES.md M15).
-    Engine::SetStripeIdRange(out.empty() ? 0 : (int)ShaderPatterns::Patterns(ShaderPatterns::Kind::Fill).size());
+    // From now on the game's own stripe alphas are kept out of the fill ids' range (NOTES.md M15), twice
+    // the number of fills: every shader in normal and high quality.
+    Engine::SetStripeIdRange(out.empty() ? 0 : 2 * (int)ShaderPatterns::Patterns(ShaderPatterns::Kind::Fill).size());
     Log("shader_patterns: standardfuncsgfx.fxh %s", out.empty() ? "NOT patched (secondary_color_mask not found as expected): fills show as plain stripes"
                                                                  : "patched with the fill shaders");
     g_dirty = true;  // areas drawn before this (none in practice: the map shaders load first) are redone
@@ -550,6 +566,17 @@ bool AttentionAreaInit() {
                                  {{"id", ParamType::Token, true}, {"zoom", ParamType::Number, false}},
                                  ScopeMask::Country,
                                  &ExecFocus,
+                                 nullptr},
+                                kFeature) &&
+         ok;
+    ok = register_native_effect({"set_attention_area_quality",
+                                 "How attention area fills are drawn for the player whose country is in scope: normal (the "
+                                 "default) or high (smooth borders, exact edge distances; costs more graphics time). For all "
+                                 "areas, at once. Not saved: set it again after loading (on_game_loaded).",
+                                 Form::Value,
+                                 {{"quality", ParamType::Choice, true, ScopeDefault::None, "normal|high"}},
+                                 ScopeMask::Country,
+                                 &ExecQuality,
                                  nullptr},
                                 kFeature) &&
          ok;
