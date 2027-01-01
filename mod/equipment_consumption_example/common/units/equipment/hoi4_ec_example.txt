@@ -1,0 +1,43 @@
+# Two kinds of ammunition: ordinary equipment. One unit is a crate, not a shell.
+# The battalions that carry it: tools/make_consumption_example.py.
+equipments = {
+	hoi4_ec_artillery_shells = {
+		year = 1918
+		is_archetype = yes
+		is_buildable = no
+		picture = archetype_artillery_equipment
+		type = { infantry motorized support }	# infantry: listed in the infantry and artillery tab
+		group_by = archetype
+		interface_category = interface_category_land
+		reliability = 1
+		lend_lease_cost = 0.05
+		build_cost_ic = 0.1
+		resources = { steel = 1 }
+	}
+	hoi4_ec_artillery_shells_1 = {
+		year = 1918
+		archetype = hoi4_ec_artillery_shells
+		active = yes	# known to everyone from the start, so divisions begin with a full load
+		priority = 10
+	}
+
+	hoi4_ec_anti_air_shells = {
+		year = 1918
+		is_archetype = yes
+		is_buildable = no
+		picture = archetype_anti_air_equipment
+		type = { infantry motorized support }
+		group_by = archetype
+		interface_category = interface_category_land
+		reliability = 1
+		lend_lease_cost = 0.05
+		build_cost_ic = 0.1
+		resources = { steel = 1 }
+	}
+	hoi4_ec_anti_air_shells_1 = {
+		year = 1918
+		archetype = hoi4_ec_anti_air_shells
+		active = yes
+		priority = 10
+	}
+}

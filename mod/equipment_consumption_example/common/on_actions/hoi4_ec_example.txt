@@ -1,0 +1,12 @@
+# Starting stock: the AI builds ammunition by itself, but slowly.
+on_actions = {
+	on_startup = {
+		effect = {
+			every_country = {
+				limit = { num_of_military_factories > 4 }
+				add_equipment_to_stockpile = { type = hoi4_ec_artillery_shells_1 amount = 2000 producer = THIS }
+				add_equipment_to_stockpile = { type = hoi4_ec_anti_air_shells_1 amount = 500 producer = THIS }
+			}
+		}
+	}
+}

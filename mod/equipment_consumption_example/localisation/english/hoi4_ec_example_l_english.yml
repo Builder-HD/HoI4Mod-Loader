@@ -1,0 +1,13 @@
+﻿l_english:
+ hoi4_ec_artillery_shells: "Artillery Shells"
+ hoi4_ec_artillery_shells_short: "Artillery Shells"
+ hoi4_ec_artillery_shells_desc: "Crates of shells. Artillery uses them up while it fights and loses its firepower without them."
+ hoi4_ec_artillery_shells_1: "Artillery Shells"
+ hoi4_ec_artillery_shells_1_short: "Artillery Shells"
+ hoi4_ec_artillery_shells_1_desc: "$hoi4_ec_artillery_shells_desc$"
+ hoi4_ec_anti_air_shells: "Anti-Air Shells"
+ hoi4_ec_anti_air_shells_short: "Anti-Air Shells"
+ hoi4_ec_anti_air_shells_desc: "Crates of shells for anti-air guns. Artillery can't use them."
+ hoi4_ec_anti_air_shells_1: "Anti-Air Shells"
+ hoi4_ec_anti_air_shells_1_short: "Anti-Air Shells"
+ hoi4_ec_anti_air_shells_1_desc: "$hoi4_ec_anti_air_shells_desc$"

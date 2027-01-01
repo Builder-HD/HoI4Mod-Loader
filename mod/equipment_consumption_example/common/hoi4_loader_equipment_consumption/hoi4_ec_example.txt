@@ -1,0 +1,10 @@
+# What divisions use up while they fight (MODDING.md "Equipment consumption"): the share of a full
+# load per hour. 0.02 empties a battalion in 50 hours.
+hoi4_ec_artillery_shells = {
+	attacking = 0.02
+	defending = 0.01
+}
+hoi4_ec_anti_air_shells = {
+	attacking = 0.01
+	defending = 0.01
+}
