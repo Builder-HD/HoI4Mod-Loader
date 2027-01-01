@@ -9304,10 +9304,16 @@ value on its own; for some runs extra wars, experience and a border war were add
 | AI after 10 months (no extra wars) | nearly all divisions full, stocks steady or growing; the side in the Spanish civil war at 60% |
 | Border war | attackers and defenders with guns lose exactly the set share (skipped before the fix) |
 
-**Seen: two of about ten starts hung at "Loading GUI".** Both times the log had stopped before any file of
+**Seen: two of about twelve starts hung at "Loading GUI".** Both times the log had stopped before any file of
 this feature is used in a game, no thread had loader code on its stack, and the busy thread was inside
-Direct3D and the graphics driver. Cause unknown; whether it also happens without the loader or with an
-older build was not tested. Watch for it.
+Direct3D and the graphics driver. Not new: the owner saw it before this feature existed. Cause unknown.
+
+**Start test (2027-01-02, 1.20.2.1, example mod):** 30 starts, 15 with the loader and 15 without
+(`version.dll` taken out), alternating, each closed about 3 seconds after `Executing History from` appeared in
+`game.log`. **None hung**, so it does not show whether the loader plays a part: 0 of 15 still allows up to
+about 1 in 6. Time to that line: about 18.3 s with the loader, 16.7 s without. The earlier hangs often came
+after closing a running game or changing the mod or the loader; that was not tested. If it happens again,
+look at the hung process before closing it.
 
 **Not checked:** multiplayer; the speed cost (nothing noticed, not measured); loading without the loader;
 carrier planes; games without the ship and plane designer DLCs; missions other than those above; a long
