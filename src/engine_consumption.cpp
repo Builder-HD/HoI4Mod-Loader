@@ -6,6 +6,8 @@
 //
 // Ships in naval battles and planes on missions carry nothing of their own: what they use comes out
 // of their country's stockpile, added up per country first, so the order does not matter there either.
+// What planes use only in battle is taken when the fight or attack happens: the engine handles those one
+// by one on the main thread, in the same order on every machine, and nothing has to be kept for a save.
 //
 // Running out can lower single stats of the designs that use the equipment: the engine adds a
 // division's stats design by design, and the hook scales what one design adds. That runs on worker
@@ -87,13 +89,31 @@ uint32_t g_wingActive = 0, g_wingFlying = 0;
 uint8_t g_wingList = 0, g_wingCount = 0;
 size_t g_shipPool = 0, g_wingPool = 0, g_stockPool = 0;
 const size_t kShipSearch = 0x100, kWingSearch = 0x300, kStockSearch = 0x400;
-bool g_shipRules = false, g_planeRules = false;
+bool g_shipRules = false, g_planeRules = false, g_battleRules = false;
+
+// Air fights and attacks.
+struct AirEntry {  // one mission in a fight
+    const void* mission;
+    int planes, left;
+    uint64_t flags;
+};
+struct AirList {
+    const AirEntry* entries;
+    int size, count;
+};
+using AirAttack_t = void(__fastcall*)(const void* mission, uint32_t type, void* target, int* freePlanes, uint64_t flag);
+using AirFight_t = void(__fastcall*)(void* region, uint32_t province, const int* country, const AirList* own, const AirList* enemies);
+AirAttack_t g_airAttack = nullptr, g_airAttackOrig = nullptr;
+AirFight_t g_airFight = nullptr, g_airFightOrig = nullptr;
+const int64_t* g_fightCap = nullptr;
+uint32_t g_missionType = 0, g_wingOwnerTag = 0;
+uint8_t g_missionWing = 0, g_wingGroup = 0, g_groupAir = 0;
 
 const std::vector<Econs::Rule>* g_rule = nullptr;
 ConsumptionFault_t g_onFault = nullptr;
 const uint8_t* g_manager = nullptr;  // of the running game
 bool g_off = false;                  // main thread only, as everything below
-int g_logged = 0, g_stockLogged = 0;
+int g_logged = 0, g_stockLogged = 0, g_battleLogged = 0;
 
 struct Fighter {
     void* unit;
@@ -262,8 +282,9 @@ size_t PoolInside(const void* object, size_t range, const char* what) {
     return at;
 }
 
-// What `count` of an object with these designs ask for: by each design's share of the pool.
-void Demand(int slot, const uint8_t* pool, int count, uint32_t mission) {
+// What `count` of an object with these designs ask for, added to `sums` (one per rule): by each design's
+// share of the pool. `battle`: the rules for planes in a fight or attack, not those for every hour.
+void Demand(int64_t* sums, const uint8_t* pool, int count, uint32_t mission, bool battle) {
     if (*(void***)pool != g_vtPool) RaiseException(0xE0000001, 0, 0, nullptr);
     const uint8_t* entries = Rd<const uint8_t*>(pool, kEntries);
     int n = Rd<int>(pool, kEntryCount);
@@ -273,8 +294,8 @@ void Demand(int slot, const uint8_t* pool, int count, uint32_t mission) {
     for (size_t r = 0; r < g_rule->size(); ++r) {
         const Econs::Rule& rule = (*g_rule)[r];
         int64_t rate = mission ? rule.perPlane : rule.perShip;
-        if (!rate || (mission && !(mission & rule.missionMask()))) continue;
-        int64_t& sum = g_demand[slot * g_rule->size() + r];
+        if (!rate || (mission && (rule.battle != battle || !(mission & rule.missionMask())))) continue;
+        int64_t& sum = sums[r];
         for (int i = 0; i < n; ++i) {
             const uint8_t* e = entries + i * kEntryStride;
             int uses = UsesOf(rule, Rd<const void*>(e, 0));
@@ -312,9 +333,14 @@ void DemandShips() {
         for (int s = 0; s < count; ++s) {
             if (!ships[s] || *(void***)ships[s] != g_vtShip) continue;
             if (!g_shipPool) g_shipPool = PoolInside(ships[s], kShipSearch, "ships");
-            Demand(slot->second, (const uint8_t*)ships[s] + g_shipPool, 1, 0);
+            Demand(&g_demand[slot->second * g_rule->size()], (const uint8_t*)ships[s] + g_shipPool, 1, 0, false);
         }
     }
+}
+
+void DemandWing(int64_t* sums, const void* wing, int planes, uint32_t mission, bool battle) {
+    if (!g_wingPool) g_wingPool = PoolInside(wing, kWingSearch, "air wings");
+    Demand(sums, (const uint8_t*)wing + g_wingPool, planes, mission, battle);
 }
 
 void DemandPlanes(int slot, void* country) {
@@ -330,14 +356,12 @@ void DemandPlanes(int slot, void* country) {
             uint32_t mission = Rd<uint32_t>(wings[w], g_wingActive);
             int flying = Rd<int>(wings[w], g_wingFlying);
             if (!mission || flying <= 0) continue;
-            if (!g_wingPool) g_wingPool = PoolInside(wings[w], kWingSearch, "air wings");
-            Demand(slot, (const uint8_t*)wings[w] + g_wingPool, flying, mission);
+            DemandWing(&g_demand[slot * g_rule->size()], wings[w], flying, mission, false);
         }
     }
 }
 
-void TakeStock(int slot, void* country) {
-    const int64_t* demand = &g_demand[slot * g_rule->size()];
+void TakeStock(int tag, void* country, const int64_t* demand, const char* who, int* logged) {
     if (std::all_of(demand, demand + g_rule->size(), [](int64_t d) { return d == 0; })) return;
     uint8_t* production = Rd<uint8_t*>(country, CountryProductionOffset());
     if (!production) return;
@@ -360,10 +384,10 @@ void TakeStock(int slot, void* country) {
             int64_t take = Econs::DesignUse(Rd<int64_t>(e, kEntryAmount), use, carried);
             if (take > 0) g_poolAdd(pool, Rd<const void*>(e, 0), -take);
         }
-        if (g_stockLogged < 10) {
-            ++g_stockLogged;
+        if (*logged < 10) {
+            ++*logged;
             int64_t left = Rd<int64_t>(Rd<const uint8_t*>(pool, kList) + i * kTotalStride, kTotalAmount);
-            Log("equipment_consumption: ships and planes of country %d: %s %.3f -> %.3f in the stockpile", slot, rule->equipment.c_str(),
+            Log("equipment_consumption: %s of country %d: %s %.3f -> %.3f in the stockpile", who, tag, rule->equipment.c_str(),
                 carried / 1e5, left / 1e5);
         }
     }
@@ -381,7 +405,76 @@ void UseStock() {
         void* country = CountryInSlot(c);
         if (!country) continue;
         if (g_planeRules) DemandPlanes(c, country);
-        TakeStock(c, country);
+        TakeStock(c, country, &g_demand[c * g_rule->size()], "ships and planes", &g_stockLogged);
+    }
+}
+
+// --- Air fights and attacks: taken as they happen ---------------------------------------------------
+
+std::vector<int64_t> g_used;  // one per rule
+
+const void* WingOf(const void* mission) {
+    const void* wing = mission ? Rd<const void*>(mission, g_missionWing) : nullptr;
+    return wing && *(void***)wing == g_vtWing ? wing : nullptr;
+}
+
+void Attacked(const void* mission, uint32_t type, int planes) {
+    const void* wing = WingOf(mission);
+    if (!wing || !(type & Econs::kAttackMissions)) return;
+    int tag = Rd<int>(Rd<const void*>(Rd<const void*>(wing, g_wingGroup), g_groupAir), g_wingOwnerTag);
+    void* country = CountryByTag(tag);
+    if (!country) return;
+    g_used.assign(g_rule->size(), 0);
+    DemandWing(g_used.data(), wing, planes, type, true);
+    TakeStock(tag, country, g_used.data(), "attacking planes", &g_battleLogged);
+}
+
+// Every country in a fight gets its own call with itself as `own`, so only those planes count here.
+void Fought(int tag, const AirList* own, const AirList* enemies) {
+    void* country = CountryByTag(tag);
+    if (!country) return;
+    if (own->count < 0 || own->count > 100000 || enemies->count < 0 || enemies->count > 100000) RaiseException(0xE0000001, 0, 0, nullptr);
+    int64_t spotted = 0;
+    for (int i = 0; i < enemies->count; ++i) spotted += (std::max)(enemies->entries[i].planes, 0);
+    g_used.assign(g_rule->size(), 0);
+    for (int i = 0; i < own->count; ++i) {
+        const void* wing = WingOf(own->entries[i].mission);
+        uint32_t type = wing ? Rd<uint32_t>(own->entries[i].mission, g_missionType) : 0;
+        int planes = Econs::Shooting(own->entries[i].planes, spotted, *g_fightCap);
+        if ((type & Econs::kFightMissions) && planes > 0) DemandWing(g_used.data(), wing, planes, type, true);
+    }
+    TakeStock(tag, country, g_used.data(), "fighting planes", &g_battleLogged);
+}
+
+bool BattleCounts() { return !g_off && g_manager && IsMainThread(); }
+
+void BattleFault() {
+    g_off = true;
+    g_weakOn = false;
+    Log("ERROR: equipment_consumption: fault in an air battle; nothing more is used this session");
+    g_onFault();
+}
+
+void __fastcall AirAttackDetour(const void* mission, uint32_t type, void* target, int* freePlanes, uint64_t flag) {
+    int before = *freePlanes;
+    g_airAttackOrig(mission, type, target, freePlanes, flag);
+    // 0: the attack did not take place. Attacks on supply count below 0 when there are many targets.
+    int used = before - (std::max)(*freePlanes, 0);
+    if (used <= 0 || !BattleCounts()) return;
+    __try {
+        Attacked(mission, type, used);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        BattleFault();
+    }
+}
+
+void __fastcall AirFightDetour(void* region, uint32_t province, const int* country, const AirList* own, const AirList* enemies) {
+    g_airFightOrig(region, province, country, own, enemies);
+    if (!BattleCounts()) return;
+    __try {
+        Fought(*country, own, enemies);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        BattleFault();
     }
 }
 
@@ -533,6 +626,29 @@ void ResolveStats() {
     g_addDesign = (AddDesign_t)add;
 }
 
+// `object`: where a wing holds its mission.
+void ResolveAirBattles(uint32_t object) {
+    uint8_t* attack = SigFindUnique("air_attack", kSigAirAttack);
+    uint8_t* fight = SigFindUnique("air_fight", kSigAirFight);
+    uint8_t* owner = SigFindUnique("wing_owner", kSigWingOwner);
+    const uint8_t* cap = fight ? SigFindIn(fight, kAirFightRange, kCodeAirFightCap) : nullptr;
+    if (!attack || !owner || !cap) return;
+    // The fight and the fuel cost must read a mission's planes from the same place.
+    if (!SigMatchAt(fight + kSigAirFightPlanes, kCodeAirFightPlanes) || object + Rd<uint32_t>(fight, kSigAirFightPlanesDisp) != g_wingFlying ||
+        g_wingActive <= object) {
+        Log("ERROR: equipment_consumption: the air fight code looks different; when = battle is off");
+        return;
+    }
+    g_missionType = g_wingActive - object;
+    g_missionWing = attack[kSigAirAttackWingDisp];
+    g_wingGroup = owner[kSigWingOwnerGroupDisp];
+    g_groupAir = owner[kSigWingOwnerAirDisp];
+    g_wingOwnerTag = Rd<uint32_t>(owner, kSigWingOwnerTagDisp);
+    g_fightCap = (const int64_t*)(cap + kCodeAirFightCapDisp + 4 + Rd<int32_t>(cap, kCodeAirFightCapDisp));
+    g_airAttack = (AirAttack_t)attack;
+    g_airFight = (AirFight_t)fight;
+}
+
 void ResolveStock() {
     g_vtNaval = FindVtableByRtti(".?AVCNavalCombat@@", nullptr);
     g_vtNavalSide = FindVtableByRtti(".?AVCNavalCombatant@@", nullptr);
@@ -549,6 +665,7 @@ void ResolveStock() {
     g_wingList = planes[kCodeWingPlanesListDisp];
     g_wingCount = planes[kCodeWingPlanesCountDisp];
     g_wingActive = Rd<uint32_t>(active, kCodeWingActiveDisp);
+    ResolveAirBattles(Rd<uint32_t>(mission, kSigWingMissionObjectDisp));
 }
 
 bool HaveStock() { return g_poolAdd && g_vtPool && CountryProductionOffset(); }
@@ -612,6 +729,9 @@ void ResolveConsumption() {
         SigDescribe((void*)g_addDesign).c_str(), g_firstStat);
     Log("Equipment consumption: naval side units +0x%x/+0x%x, wings +0x%x/+0x%x (flown +0x%x, flying +0x%x), production +0x%x", g_sideUnitList,
         g_sideUnitCount, g_wingList, g_wingCount, g_wingActive, g_wingFlying, CountryProductionOffset());
+    Log("Equipment consumption: air attack %s, air fight %s (mission type +0x%x, wing +0x%x; owner +0x%x/+0x%x/+0x%x)",
+        SigDescribe((void*)g_airAttack).c_str(), SigDescribe((void*)g_airFight).c_str(), g_missionType, g_missionWing, g_wingGroup, g_groupAir,
+        g_wingOwnerTag);
 }
 
 bool HaveConsumption() {
@@ -623,6 +743,7 @@ bool HaveConsumptionShips() {
     return HaveStock() && g_vtNaval && g_vtNavalSide && g_vtTaskForce && g_vtShip && g_sideUnitList && g_sideUnitCount;
 }
 bool HaveConsumptionPlanes() { return HaveStock() && HavePlanes() && g_vtWing && g_wingActive; }
+bool HaveConsumptionAirBattles() { return HaveConsumptionPlanes() && g_airAttack && g_airFight; }
 bool HaveConsumptionStats() { return g_divisionStats && g_addDesign && g_vtPool && StatIdByKey("STAT_ARMY_SOFT_ATTACK") >= 0; }
 
 bool HookConsumption(const std::vector<Econs::Rule>* rules, ConsumptionFault_t onFault) {
@@ -632,9 +753,13 @@ bool HookConsumption(const std::vector<Econs::Rule>* rules, ConsumptionFault_t o
     for (const Econs::Rule& r : *rules) {
         weak = weak || !r.empty.empty();
         g_shipRules = g_shipRules || r.perShip;
-        g_planeRules = g_planeRules || r.perPlane;
+        g_planeRules = g_planeRules || (r.perPlane && !r.battle);
+        g_battleRules = g_battleRules || (r.perPlane && r.battle);
     }
     if (!AfterHourlyTick(&HourPassed)) return false;
+    if (g_battleRules && !(HookQueue((void*)g_airAttack, (void*)&AirAttackDetour, (void**)&g_airAttackOrig, "ec_air_attack") &&
+                           HookQueue((void*)g_airFight, (void*)&AirFightDetour, (void**)&g_airFightOrig, "ec_air_fight")))
+        return false;
     return !weak || (HookQueue((void*)g_divisionStats, (void*)&DivisionStatsDetour, (void**)&g_divisionStatsOrig, "ec_division_stats") &&
                      HookQueue((void*)g_addDesign, (void*)&AddDesignDetour, (void**)&g_addDesignOrig, "ec_add_design"));
 }

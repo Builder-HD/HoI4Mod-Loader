@@ -16,7 +16,10 @@ const char* const kMissions[] = {"air_superiority", "cas", "interception", "stra
 const int kMissionCount = (int)(sizeof kMissions / sizeof *kMissions);
 static const uint32_t kTraining = 1u << 11;
 
-uint32_t Rule::missionMask() const { return missions ? missions : ~kTraining; }
+uint32_t Rule::missionMask() const {
+    uint32_t mask = missions ? missions : ~kTraining;
+    return battle ? mask & (kFightMissions | kAttackMissions) : mask;
+}
 
 // A number in [0, most], with at most five decimals.
 static bool NumberOf(const std::string& text, int64_t most, int64_t* out) {
@@ -105,7 +108,7 @@ void ParseFile(const std::string& text, const std::string& fileName, std::vector
         r.equipment = e.key;
         r.file = fileName;
         r.line = e.line;
-        bool ok = true;
+        bool ok = true, hasWhen = false;
         for (const Node& c : e.children) {
             int64_t* target = c.key == "attacking" ? &r.attacking : c.key == "defending" ? &r.defending : nullptr;
             std::vector<std::string>* words = c.key == "weapon" ? &r.weapons : c.key == "module" ? &r.modules : nullptr;
@@ -125,6 +128,13 @@ void ParseFile(const std::string& text, const std::string& fileName, std::vector
                     problems->push_back({fileName, c.line, e.key + ": " + why});
                     ok = false;
                 }
+            } else if (c.key == "when") {
+                if (c.block || (c.value != "battle" && c.value != "always")) {
+                    problems->push_back({fileName, c.line, e.key + ": when must be always or battle"});
+                    ok = false;
+                }
+                r.battle = c.value == "battle";
+                hasWhen = true;
             } else if (c.key == "per_ship" || c.key == "per_plane") {
                 if (c.block || !AmountOf(c.value, c.key == "per_ship" ? &r.perShip : &r.perPlane)) {
                     problems->push_back({fileName, c.line, e.key + ": " + c.key + " must be a number from 0 to 1000 with at most five decimals"});
@@ -132,7 +142,7 @@ void ParseFile(const std::string& text, const std::string& fileName, std::vector
                 }
             } else if (!target) {
                 problems->push_back({fileName, c.line, e.key + ": unknown key " + Label(c) +
-                                                           " (expected attacking, defending, per_ship, per_plane, mission, weapon, module or empty)"});
+                                                           " (expected attacking, defending, per_ship, per_plane, mission, when, weapon, module or empty)"});
                 ok = false;
             } else if (c.block || !ShareOf(c.value, target)) {
                 problems->push_back({fileName, c.line, e.key + ": " + c.key + " must be a number from 0 to 1 with at most five decimals"});
@@ -146,6 +156,10 @@ void ParseFile(const std::string& text, const std::string& fileName, std::vector
             wrong = r.onLand() ? "empty needs weapon or module, to say whose stats fall" : "empty is for divisions: it needs attacking or defending";
         else if (r.missions && !r.perPlane)
             wrong = "mission needs per_plane";
+        else if (hasWhen && !r.perPlane)
+            wrong = "when needs per_plane (divisions and ships only use equipment in battle anyway)";
+        else if (r.battle && r.missions & ~(kFightMissions | kAttackMissions))
+            wrong = "when = battle: one of these missions never fights or attacks";
         if (ok && wrong) {
             problems->push_back({fileName, e.line, e.key + ": " + wrong});
             ok = false;
@@ -211,6 +225,14 @@ int64_t StockUse(int64_t rate, int count, int uses, int64_t amount, int64_t tota
 int64_t AddStock(int64_t a, int64_t b) {
     if (a > kMaxStock) a = kMaxStock;
     return b > kMaxStock - a ? kMaxStock : a + b;
+}
+
+int Shooting(int planes, int64_t enemies, int64_t perEnemy) {
+    if (planes <= 0 || enemies <= 0 || perEnemy <= 0) return 0;
+    if (enemies > 1000000) enemies = 1000000;
+    if (perEnemy > 1000 * kOne) perEnemy = 1000 * kOne;
+    int64_t most = enemies * perEnemy / kOne;
+    return most < planes ? (int)most : planes;
 }
 
 int64_t FillOf(int64_t carried, int64_t full) {

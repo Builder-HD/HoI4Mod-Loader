@@ -1009,6 +1009,7 @@ bool HaveConsumptionStats();    // can a design's stats fall when the equipment 
 bool HaveConsumptionModules();  // can a rule ask for a design's modules?
 bool HaveConsumptionShips();    // can ships in naval battles draw on the stockpile?
 bool HaveConsumptionPlanes();   // can planes on missions?
+bool HaveConsumptionAirBattles();  // can air fights and attacks be seen?
 using ConsumptionFault_t = void (*)();  // main thread; nothing is used any more
 // The rules stay where they are and don't change once a game is entered.
 bool HookConsumption(const std::vector<Econs::Rule>* rules, ConsumptionFault_t onFault);

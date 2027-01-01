@@ -16,6 +16,8 @@
 //   bombs = {
 //       per_plane = 0.002     # the same per plane flying a mission
 //       mission = { cas strategic_bomber } # optional; without it every mission but training
+//       when = battle         # optional: only when they attack something (fighters: in an air fight),
+//                             # then per plane and attack; always (every hour in the air) is the default
 //   }
 //
 // Everything else is the mod's ordinary script: the equipment, the battalions' `need` (a full load)
@@ -59,6 +61,10 @@ void Settle() {
         }
         if (r.perPlane && !Engine::HaveConsumptionPlanes()) {
             Log("%s: %s: air wings can't be read on this build; per_plane ignored", kFeature, r.equipment.c_str());
+            r.perPlane = 0;
+        }
+        if (r.perPlane && r.battle && !Engine::HaveConsumptionAirBattles()) {
+            Log("%s: %s: air fights can't be seen on this build; per_plane ignored", kFeature, r.equipment.c_str());
             r.perPlane = 0;
         }
         if (!r.onLand() && !r.perShip && !r.perPlane) continue;
@@ -107,8 +113,8 @@ void LoadDefinitions() {
             Log("%s: %s: attacking %.5f, defending %.5f of a full load per hour", kFeature, r.equipment.c_str(),
                 (double)r.attacking / Econs::kOne, (double)r.defending / Econs::kOne);
         if (r.perShip || r.perPlane)
-            Log("%s: %s: %.5f per ship, %.5f per plane and hour from the stockpile (missions 0x%x)", kFeature, r.equipment.c_str(),
-                (double)r.perShip / Econs::kOne, (double)r.perPlane / Econs::kOne, r.missionMask());
+            Log("%s: %s: %.5f per ship and hour, %.5f per plane and %s from the stockpile (missions 0x%x)", kFeature, r.equipment.c_str(),
+                (double)r.perShip / Econs::kOne, (double)r.perPlane / Econs::kOne, r.battle ? "fight or attack" : "hour", r.missionMask());
         if (r.byDesign())
             Log("%s:   used by %s%s%s", kFeature, r.weapons.empty() ? "any equipment" : Words(r.weapons).c_str(),
                 r.modules.empty() ? "" : " with ", Words(r.modules).c_str());

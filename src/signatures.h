@@ -1704,6 +1704,22 @@ static const size_t kCodeWingPlanesListDisp = 3, kCodeWingPlanesCountDisp = 9;
 // The end of tag -> country (SigFindIn kCountryListRange): gamestate->[disp32 +6], a list by tag.
 CODE(kCodeCountryList, "48 63 C8 48 8B 87 ?? ?? ?? ?? 48 8B 04 C8 48 83 C4 30 5F C3")
 static const size_t kCodeCountryListDisp = 6, kCountryListRange = 0x200;
+// A mission attacks one target (mission, its bit, target, planes still free, flag); every ground attack
+// comes through here. mission->[disp8 +0x45] = its wing. (0x14100a7e0)
+SIG(kSigAirAttack, "4C 89 4C 24 20 89 54 24 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 ?? 48 81 EC ?? ?? ?? ?? 45 33 E4 4C 8B F9 41 8B C4 44 89 65 ?? 89 45 ?? 4D 8B E9 89 45 ?? 49 8B F0 41 8B 01 8B DA 89 45 ?? 48 8B 41 ??")
+static const size_t kSigAirAttackWingDisp = 0x45;
+// One country's planes against the enemies in one region (region, province, country tag, own list, enemy
+// list). Lists: { entries, int, int count }, an entry 0x18 bytes: mission, int planes (of the enemy: those
+// spotted), int left. mission->[disp32 +0x5b] = its planes. (0x141009560)
+SIG(kSigAirFight, "4C 89 4C 24 20 4C 89 44 24 18 89 54 24 10 48 89 4C 24 08 53 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 48 49 8B 39 33 DB 49 63 41 0C 4D 8B F9 4D 8B E8 4C 8B F1 44 8B E3 4C 8D 14 40 4A 8D 2C D7")
+static const size_t kSigAirFightPlanes = 0x59, kSigAirFightPlanesDisp = 0x5b, kAirFightRange = 0x2c0;
+CODE(kCodeAirFightPlanes, "8B B0 ?? ?? ?? ?? 74 ?? 38 1D")
+// In it (SigFindIn kAirFightRange): how many planes can shoot at one enemy, an int64 at [rip disp32 +0x20].
+CODE(kCodeAirFightCap, "48 63 84 24 ?? ?? ?? ?? 49 B9 09 E1 D1 C6 11 6B F1 29 48 69 C8 A0 86 01 00 49 8B C1 48 0F AF 0D ?? ?? ?? ??")
+static const size_t kCodeAirFightCapDisp = 0x20;
+// Whose wing it is: wing->[disp8 +0xf]->[disp8 +0x13]->[disp32 +0x16], a country tag. (0x140fe25b0)
+SIG(kSigWingOwner, "48 8D 81 ?? ?? ?? ?? 83 38 00 7F ?? 48 8B 41 ?? 48 8B 40 ?? 48 05 ?? ?? ?? ?? C3")
+static const size_t kSigWingOwnerGroupDisp = 0xf, kSigWingOwnerAirDisp = 0x13, kSigWingOwnerTagDisp = 0x16;
 
 #undef CODE
 #undef SIG

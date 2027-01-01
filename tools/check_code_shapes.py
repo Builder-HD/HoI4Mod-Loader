@@ -1253,6 +1253,15 @@ def check_equipment_consumption(img, codes, text_va, text):
     r.append(('kCodeWingActive (flown +0x%x, flying +0x%x)' % (
         u32(act + k['kCodeWingActiveDisp']) if act else 0,
         u32(wing + k['kSigWingMissionObjectDisp']) + u32(fly + k['kSigMissionFlyingDisp']) if wing and fly else 0), bool(act and fly), hex(wing or 0)))
+    attack, fight, owner = only('kSigAirAttack'), only('kSigAirFight'), only('kSigWingOwner')
+    cap = seek(fight, k['kAirFightRange'], 'kCodeAirFightCap') if fight else None
+    same = fight and wing and fly and img.match_at(fight + k['kSigAirFightPlanes'], codes['kCodeAirFightPlanes']) and \
+        u32(fight + k['kSigAirFightPlanesDisp']) == u32(fly + k['kSigMissionFlyingDisp'])
+    r.append(('kCodeAirFightCap (mission type +0x%x, wing +0x%x; owner +0x%x/+0x%x/+0x%x)' % (
+        u32(act + k['kCodeWingActiveDisp']) - u32(wing + k['kSigWingMissionObjectDisp']) if act else 0,
+        u8(attack + k['kSigAirAttackWingDisp']) if attack else 0, u8(owner + k['kSigWingOwnerGroupDisp']) if owner else 0,
+        u8(owner + k['kSigWingOwnerAirDisp']) if owner else 0, u32(owner + k['kSigWingOwnerTagDisp']) if owner else 0),
+        bool(attack and owner and cap and same), hex(fight or 0)))
     group = rel32(img, planes + k['kSigPlanesWingPlanes']) if planes else 0
     r.append(('kCodeWingPlanes', bool(group) and img.match_at(group, codes['kCodeWingPlanes']), hex(group)))
     tag = rel32(img, sums + k['kSigNavalSumsTagToCountry']) if sums else 0

@@ -28,7 +28,9 @@ struct Rule {
     std::vector<int> moduleTokens;         // the same as tokens, filled in before the engine sees the rule
     std::vector<EmptyStat> empty;
     // From the country's stockpile: units per hour for each ship in a naval battle and each plane flying.
+    // With `battle`, perPlane counts per air fight or attack instead, for the planes in it.
     int64_t perShip = 0, perPlane = 0;
+    bool battle = false;
     uint32_t missions = 0;  // bits of kMissions that count for perPlane; 0 = all but training
     std::string file;
     int line = 0;
@@ -41,6 +43,9 @@ struct Rule {
 // The air missions by their script names, in the order of the game's mission bits.
 extern const char* const kMissions[];
 extern const int kMissionCount;
+// The missions that fight other planes, and those that attack something on the ground or at sea.
+const uint32_t kFightMissions = 1u << 0 | 1u << 2;
+const uint32_t kAttackMissions = 1u << 1 | 1u << 3 | 1u << 4 | 1u << 7 | 1u << 8 | 1u << 9 | 1u << 16;
 
 struct Problem {
     std::string file;
@@ -79,5 +84,7 @@ int64_t Weakened(int64_t share, int64_t atEmpty, int64_t fill);
 // for a design that is `amount` of the `total` and uses the equipment `uses` times.
 int64_t StockUse(int64_t rate, int count, int uses, int64_t amount, int64_t total);
 int64_t AddStock(int64_t a, int64_t b);  // a + b, at most kMaxStock
+// How many of a wing's `planes` get to shoot at `enemies` when `perEnemy` (fixed point) can at each.
+int Shooting(int planes, int64_t enemies, int64_t perEnemy);
 
 }  // namespace Econs

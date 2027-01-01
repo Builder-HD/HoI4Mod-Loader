@@ -136,6 +136,25 @@ int main() {
     Check(StockUse(1000 * kOne, 1000000, 1000, kMaxStock, kMaxStock) == kMaxStock, "capped, no overflow");
     Check(AddStock(kMaxStock, 5) == kMaxStock && AddStock(3, 4) == 7, "sums are capped");
 
+    // Planes that use it only in battle.
+    rules.clear();
+    problems.clear();
+    ParseFile("ammo = { per_plane = 0.01 when = battle mission = { air_superiority interception } }\nbombs = { per_plane = 0.02 when = battle }\n"
+              "parts = { per_plane = 0.001 when = always mission = training }\nplain = { per_plane = 1 }\na = { per_plane = 1 when = battle mission = { cas training } }\n"
+              "b = { per_plane = 1 when = sometimes }\nc = { per_ship = 1 when = battle }\nd = { per_plane = 1 when = { battle } }\n"
+              "e = { attacking = 0.1 when = always }\n",
+              "w.txt", &rules, &problems);
+    Check(rules.size() == 4 && rules[0].battle && rules[0].missionMask() == 5 && rules[0].missionMask() == kFightMissions, "fighters in battle");
+    Check(rules.size() == 4 && rules[1].battle && rules[1].missionMask() == (kFightMissions | kAttackMissions), "battle without mission: all that fight or attack");
+    Check(rules.size() == 4 && !rules[2].battle && rules[2].missionMask() == 1u << 11 && !rules[3].battle, "always is the default");
+    Check(!(kFightMissions & kAttackMissions) && (kAttackMissions & 1u << 1) && (kAttackMissions & 1u << 3) && !(kAttackMissions & 1u << 11), "mission kinds");
+    Check(HasProblem(problems, "a: when = battle: one of these missions never"), "training has no battle");
+    Check(HasProblem(problems, "b: when must be") && HasProblem(problems, "d: when must be"), "always or battle only");
+    Check(HasProblem(problems, "c: when needs per_plane") && HasProblem(problems, "e: when needs per_plane"), "when is for planes");
+    Check(Shooting(100, 5, 3 * kOne) == 15 && Shooting(100, 50, 3 * kOne) == 100 && Shooting(100, 1, kOne / 2) == 0, "three shoot at each enemy");
+    Check(Shooting(100, 0, 3 * kOne) == 0 && Shooting(0, 5, 3 * kOne) == 0 && Shooting(100, 5, 0) == 0, "nobody to shoot at");
+    Check(Shooting(2000000000, INT64_MAX, INT64_MAX) == 1000000000, "no overflow");
+
     std::printf("equipment_consumption_test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }
