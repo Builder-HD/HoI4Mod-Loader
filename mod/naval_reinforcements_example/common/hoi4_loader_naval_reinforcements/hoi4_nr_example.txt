@@ -1,0 +1,5 @@
+# naval_reinforcements example (hoi4_loader MODDING.md "Ships entering a naval battle").
+can_enter = hoi4_nr_can_enter          # common/scripted_triggers/hoi4_nr_example.txt
+max_fighting_ships = hoi4_nr_slots     # a country variable, set in common/on_actions/hoi4_nr_example.txt
+priority = { carrier capital screen support submarine }
+waiting_ships_give_aa = no

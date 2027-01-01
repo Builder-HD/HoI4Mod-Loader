@@ -1,0 +1,9 @@
+# May this ship enter the battle it has reached? Scope: the ship's country. Asked every hour until it is true.
+hoi4_nr_can_enter = {
+	NOT = { has_country_flag = hoi4_nr_hold }	# set this flag to keep the reserves out
+	reinforcing_ship_strength > 0.3			# badly damaged ships stay out
+	OR = {						# submarines only join small battles
+		NOT = { reinforcing_ship_type = submarine }
+		reinforcing_side_fighting_ships < 10
+	}
+}

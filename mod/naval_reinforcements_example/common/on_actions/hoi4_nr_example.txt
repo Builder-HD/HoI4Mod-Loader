@@ -1,0 +1,10 @@
+# Ten ships of a side fight at once. Try other numbers in the console of a running game:
+#   effect set_variable = { hoi4_nr_slots = 3 }
+# 0 is no limit, and so is a country without the variable (one that appears later in the game).
+on_actions = {
+	on_startup = {
+		effect = {
+			every_country = { set_variable = { hoi4_nr_slots = 10 } }
+		}
+	}
+}
