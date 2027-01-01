@@ -9233,3 +9233,83 @@ more stock, more production or lower rates.
 **Not checked:** a battalion with real anti-air guns in a battle (none fought); border wars; the speed
 cost (not measured, nothing noticed); multiplayer; loading such a save without the loader; 1.19.x. A
 misspelled equipment in the file is not reported: names are only looked up when a division carries them.
+
+## Y8: ammunition per design, as built (2027-01-01)
+
+Keys `weapon`, `module`, `empty`; the proposal of Y6, built as it stands there.
+
+- **Stats.** The division stat calculation and the function that adds one design to the sums are hooked.
+  Before: how full the pool is per rule. Around each design: the sums before and after; the difference is
+  what this design added, and only that is scaled. It runs on worker threads and for previews, so the hooks
+  only read, and the rules are fixed before they are switched on.
+- **Fill** is measured against what the guns present would carry, not the template. A half-equipped
+  division would otherwise count as short of shells although it has one crate per gun (seen in game:
+  a wrong penalty on day one).
+- **Stat ids** come from the game's own stat table by name, modules from the script tokens.
+- **Fixed on the way: border wars.** Their sides are `CLandBorderWarCombatant`, not `CLandCombatant`. Step 1
+  skipped them, so border wars used nothing.
+
+**What the designer needs from script** (each found by a test that failed):
+1. `module_slots = inherit` must stand after `archetype` and `parent` in the model, or the model has 0 slots.
+2. `default_modules` is not inherited: each model needs its own.
+3. The modules must be unlocked when the gun is, because the first design is made right then. A
+   technology given in `on_startup` comes too late.
+4. Pictures in the production list: sprite `GFX_<equipment>_medium`; `picture =` alone showed none.
+
+| Signature | 1.20.1 | 1.20.2.1 | Gives |
+|---|---|---|---|
+| `kSigDivisionStats` | `0x140befe60` | `0x140bf1eb0` | the calculation; template need `+0x108` from its argument |
+| (by its call) | `0x1410a3550` | `0x1410a5b30` | adds one design; stats at sum `+0xa0`, 8 bytes each |
+| `kSigDesignModules` | in `0x1410a44f0` | | design modules `+0xb8`/`+0xc4`, test by name or category |
+
+## Y9: ships and planes, as built (2027-01-01)
+
+Keys `per_ship`, `per_plane`, `mission`. Ships and wings hold no equipment but themselves, so what they use comes
+out of the country's stockpile, as fuel does. After each hourly tick the demand is added up per country
+and rule, then taken once with the pool add. The order of battles, fleets and wings doesn't matter.
+
+- **Ships:** `CNavalCombat` in the same battle list, its `CNavalCombatant` sides, their `CTaskForce`s, the ships
+  (the list `military_counts` uses). The ship's design pool is the first `CEquipmentVariantPool` inside it.
+- **Planes:** the country's wing groups (as in `planes_stationed`), their `CAirWing`s. A wing counts while its
+  mask of missions being flown is not 0; the number of flying planes stays at the last value after
+  landing, so it means nothing alone.
+- **Mission bits** are in the order of `NAir.MISSION_FUEL_COSTS`. Seen in game: air superiority, CAS,
+  interception and bombing. The others follow the list and were not seen.
+- **Stockpile:** the first `CEquipmentVariantPool` inside the country's production.
+- Why no penalty here: dynamic modifiers can do it (`has_equipment` in `enable`), so it stays script.
+
+| Signature | 1.20.1 | 1.20.2.1 | Gives |
+|---|---|---|---|
+| `kSigWingMission` | `0x140fe98c0` | `0x140febe70` | wing: missions flown `+0xa4`, mission object `+0x90` |
+| `kSigMissionFlying` | `0x140fff140` | `0x1410016d0` | planes flying, mission `+0xe0` (wing `+0x170`) |
+| `kCodeWingPlanes`, `kCodeCountryList` | `0x140fe3f70`, `0x140c09940` | `0x140fe64b0`, `0x140c0b990` | wings of a group; country list gamestate `+0x310` |
+
+## Y10: tests of Y8 and Y9 (2027-01-01)
+
+Offline: unit test (87), smoke test, signatures and code shapes on 1.20.1 and 1.20.2.1. No 1.19.x copies here:
+**not checked there**; without a match the part stays off.
+
+In game (1.20.2.1 checksum-patched, single player, Italy 1936, example mod; an outside reader worked out every
+value on its own; for some runs extra wars, experience and a border war were added to the installed copy):
+
+| Check | Result |
+|---|---|
+| HE at 0 / at half | only soft attack falls: 53.3 -> 43.3 / 48.3, as worked out |
+| AT at 0 | hard attack of the guns 5 -> 1; division piercing 23.5 -> 6.4 |
+| Smoke at 0 | defense of the guns 6.9 -> 4.8, breakthrough 5.5 -> 4.7; nothing else |
+| Designer | 3 slots, stats and prices shown, a changed design saved, both designs there after loading |
+| Shells per hour in battle, by design, after loading, 142 hours | all readings exact, also at 0 |
+| Naval shells, torpedoes, bombs, aircraft ammunition, 142 hours | all exact but for 42 at midnight, when new production arrives |
+| Empty stockpile | penalties on the day after, only for the kinds that ran out |
+| AI after 10 months (no extra wars) | nearly all divisions full, stocks steady or growing; the side in the Spanish civil war at 60% |
+| Border war | attackers and defenders with guns lose exactly the set share (skipped before the fix) |
+
+**Seen: two of about ten starts hung at "Loading GUI".** Both times the log had stopped before any file of
+this feature is used in a game, no thread had loader code on its stack, and the busy thread was inside
+Direct3D and the graphics driver. Cause unknown; whether it also happens without the loader or with an
+older build was not tested. Watch for it.
+
+**Not checked:** multiplayer; the speed cost (nothing noticed, not measured); loading without the loader;
+carrier planes; games without the ship and plane designer DLCs; missions other than those above; a long
+late-war game. The example's numbers are a first guess: at five times the naval use, three big navies ran
+dry in two months, so it was lowered.

@@ -53,7 +53,7 @@ Current features:
 | `province_terrain` | engine (needs `lifecycle`) | `hoi4_loader_plugin_province_terrain` | `set_province_terrain`, `reset_province_terrain`, `province_has_terrain`, `state_has_terrain`: change provinces' terrain category at runtime (movement, combat, supply, attrition; not the map's look), saved, see below |
 | `engine_on_actions` | engine (needs `lifecycle`) | `hoi4_loader_plugin_engine_on_actions` | on_actions vanilla never fires: `on_construction_finished`, `on_technology_researched`, `on_battle_started`, `on_battle_won`, `on_battle_lost`, `on_division_trained`, `on_division_destroyed`, `on_naval_battle_won`, `on_naval_battle_lost`, `on_ship_sunk`, `on_decision_taken`, `on_province_captured`, `on_focus_completed`, and the data commands `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province`, see below |
 | `continuous_research` | engine (needs `lifecycle`) | `hoi4_loader_plugin_continuous_research` | technologies a mod lists that start over in their research slot each time they complete, see "Continuous research" |
-| `equipment_consumption` | engine (needs `lifecycle`) | `hoi4_loader_plugin_equipment_consumption` | divisions in land battles use up equipment a mod lists, such as ammunition, see "Equipment consumption" |
+| `equipment_consumption` | engine (needs `lifecycle`) | `hoi4_loader_plugin_equipment_consumption` | divisions, ships and planes use up equipment a mod lists, such as ammunition; single stats can fall when it runs out, see "Equipment consumption" |
 | `map_adjacency` | engine (needs `lifecycle`) | `hoi4_loader_plugin_map_adjacency` | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable`: close and open borders between provinces and whole states at runtime (as `map/adjacencies.csv`'s and `history/states`' impassable), saved, see below |
 | `attention_area` | engine (needs `lifecycle`) | `hoi4_loader_plugin_attention_area` | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `set_attention_area_quality`, `has_attention_area`: mark any set of provinces on the map (a line and a fill shader each, built-in or a mod's own) and move the camera to it; display only, not saved, see below |
 | `battle_orders` | engine (needs `lifecycle`) | `hoi4_loader_plugin_battle_orders` | `every_order_province` and the values `order_province`, `order_state`, `order_number`, `order_position`, `order_length`, `order_source_province`, `order_divisions`, `order_type`: read which provinces a country's battle orders aim at, see below |
@@ -2368,59 +2368,115 @@ gridboxes to a copy of the game's tech tree GUI.
 
 ## Equipment consumption (`equipment_consumption`)
 
-Divisions use up equipment while they fight: ammunition, or anything else a mod wants to run out.
-The loader only takes it away; what the equipment is, who carries it and what running out costs is
-the mod's ordinary script.
+Divisions, ships and planes use up equipment while they fight: ammunition, or anything else a mod wants
+to run out. What the equipment is and who carries it is the mod's ordinary script.
 
 ```
 # common/hoi4_loader_equipment_consumption/my_ammo.txt
-my_artillery_shells = {      # an equipment archetype
+my_anti_air_shells = {       # an equipment archetype
     attacking = 0.02         # share of a full load per hour of fighting, 0 to 1
     defending = 0.01
 }
+my_he_shells = {
+    attacking = 0.005
+    defending = 0.003
+    weapon = { artillery_equipment }    # only these use it ...
+    module = { my_he }                  # ... if their design has one of these modules
+    empty = { soft_attack = -0.7 }      # without shells they lose 70% of their soft attack
+}
+my_torpedoes = {
+    per_ship = 0.05                     # from the stockpile, per hour in a naval battle
+    module = { ship_torpedo }           # for each launcher fitted
+}
+my_bombs = {
+    per_plane = 0.002                   # from the stockpile, per plane and hour in the air
+    mission = { cas strategic_bomber }
+}
 ```
+
+| Key | Meaning |
+|---|---|
+| `attacking`, `defending` | divisions: share of a full load per hour, 0 to 1 |
+| `per_ship` | units per hour for each ship in a naval battle, 0 to 1000 |
+| `per_plane` | units per hour for each plane flying a mission, 0 to 1000 |
+| `mission` | with `per_plane`: only these missions. Without it all but `training` |
+| `weapon` | one name or a list of equipment archetypes (or models): only these use it |
+| `module` | one name or a list of modules or module categories: only designs with one of them use it |
+| `empty` | divisions, with `weapon` or `module`: stats these designs lose (or gain) with nothing left, -1 to 1 |
+
+Numbers take up to five decimals. A key left out counts as 0. If two files list the same equipment, the
+later one counts (file name order; `loader.log` says so). Mistakes are reported in `loader.log`.
+
+Missions: `air_superiority`, `cas`, `interception`, `strategic_bomber`, `naval_bomber`, `drop_nuke`,
+`paradrop`, `naval_kamikaze`, `port_strike`, `attack_logistics`, `air_supply`, `training`,
+`naval_mines_planting`, `naval_mines_sweeping`, `recon`, `naval_patrol`, `barrage_mission`.
+
+### Divisions
 
 - **Full load:** what the division's template needs of it in total (`need` of its battalions). The
   use is a share of that, whatever the division still has, and stops at 0. So 0.02 lasts 50 hours.
-- **Who uses it:** divisions in the front line of a land battle, once per game hour. Reserves use
-  nothing, and neither do divisions that carry none. In several battles at once a division still uses
-  one hour's share, the higher of the two if it attacks and defends.
-- **A key left out** counts as 0. Numbers take up to five decimals. If two files list the same
-  equipment, the later one counts (file name order; `loader.log` says so).
-- **Not included:** ships, planes, training, movement.
-
-**The rest in script:**
+- **Who uses it:** divisions in the front line of a land battle or border war, once per game hour.
+  Reserves use nothing, and neither do divisions that carry none. In several battles at once a division
+  still uses one hour's share, the higher of the two if it attacks and defends.
+- **`weapon` and `module`:** only the matching guns count. If half of a division's guns have the HE
+  module, a full load of HE is half of what the template asks for, and only those guns lose soft attack.
+- **`empty`:** the full effect at 0, half of it at half a load. Stat names as in `add_stats`
+  (`soft_attack`, `hard_attack`, `ap_attack`, `defense`, `breakthrough`, `air_attack`, ...). Only the share
+  the matching guns add changes. The division's stats follow within a day.
+- **The division asks for every kind its battalions list,** also for shells its guns don't use. Unused
+  kinds are delivered once and then never used up.
 
 ```
 # common/units/equipment: one unit is a crate, not a shell. Costs below 0.1 show as 0.1.
-my_artillery_shells = {
+my_he_shells = {
     is_archetype = yes
     is_buildable = no
     type = { infantry motorized support }   # needs a type a production tab lists, or nobody can build it
     ...
 }
-my_artillery_shells_1 = { archetype = my_artillery_shells active = yes ... }
+my_he_shells_1 = { archetype = my_he_shells active = yes ... }   # picture: GFX_my_he_shells_1_medium
 
-# common/units: the battalion carries it, and is weaker the less it has
-need = { artillery_equipment = 24 my_artillery_shells = 24 }
-essential = { my_artillery_shells }
+# common/units: the battalion carries it
+need = { artillery_equipment = 24 my_he_shells = 24 }
 ```
 
-- **One kind per weapon:** each battalion lists its own, e.g. anti-air shells only in anti-air
-  battalions. A division without them never asks for those shells.
-- **`essential`** is the game's own: at half the shells the battalion fights as if half equipped,
-  including its defense. Without it, running out has almost no effect.
+- **The simple way, without designs:** leave out `weapon`, `module` and `empty`, and list the equipment as
+  `essential` in the battalion. That is the game's own penalty: at half the shells the battalion fights
+  as if half equipped, including its defense.
 - **Refill** is ordinary reinforcement: from the stockpile, in supply, within about two days.
-- **Starting load:** with `active = yes` divisions begin full. Also give countries a stock
-  (`add_equipment_to_stockpile`): the AI builds it without help, but slowly.
+- **Starting load:** with `active = yes` divisions begin full.
+- **Shell slots for towed guns** come from "Equipment designers" (`equipment_designers`). Three things
+  the game needs: `module_slots = inherit` in each model *after* `archetype` and `parent`;
+  `default_modules` in each model (they are not inherited); and the modules unlocked by the
+  technology that unlocks the gun, or earlier, because the first design is made right then.
+
+### Ships and planes
+
+- **They carry nothing.** What they use comes straight out of their country's stockpile, at most what
+  is there, once per game hour.
+- **Ships** count while their task force is in a naval battle. Convoys and carried troops don't count.
+- **Planes** count while their wing is in the air on a mission. Carrier planes are not tested.
+- **With `module`** the number counts once per matching module: a ship with two launchers uses twice as
+  much. Ships and planes only have modules with the DLCs that add their designers.
+- **Running out** is the mod's script: `has_equipment = { my_bombs < 1 }` in a dynamic modifier's `enable`,
+  with for example `air_cas_efficiency`, `air_strategic_bomber_bombing_factor`, `air_attack_factor`,
+  `naval_strike_attack_factor`, `navy_capital_ship_attack_factor`, `navy_screen_attack_factor` or
+  `navy_submarine_attack_factor`. The game checks it once a day.
+
+### Good to know
+
+- **The AI** builds what it needs for its divisions, slowly, and nothing for ships and planes. Give
+  countries a starting stock (`add_equipment_to_stockpile`) and an AI strategy
+  (`equipment_production_min_factories_archetype`) while their stock is low.
 - **Without the loader** the equipment is simply never used up.
-- **If the hook faults** the feature switches off for the session and `loader.log` says so.
+- **If something faults** the feature switches off for the session and `loader.log` says so.
 - **Multiplayer:** not tested. Every machine needs the same loader and the same definition files.
 - **Saves:** nothing is added to them.
 
-**Example mod** (`mod/equipment_consumption_example`): artillery shells and anti-air shells. Install it
-with `python -I tools/make_consumption_example.py "<game folder>" "<mod folder>"`, which adds them to
-copies of the game's battalion files.
+**Example mod** (`mod/equipment_consumption_example`): an artillery designer with HE, AT and smoke shells,
+anti-air shells, naval shells, torpedoes, bombs and aircraft ammunition, with penalties, starting stock
+and AI. Install it with `python -I tools/make_consumption_example.py "<game folder>" "<mod folder>"`, which
+adds the shells to copies of the game's battalion, artillery and technology files.
 
 ## Map connections (`map_adjacency`)
 
