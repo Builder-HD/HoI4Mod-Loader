@@ -9018,10 +9018,11 @@ loading (the log shows the loaded save, no errors).
 **Still to check in game:** a save with the technology in a slot, loaded without the loader; `allow`
 emptying the slot at the cap; the second example's bonus (no cycle of it completed yet); multiplayer.
 
-# Part Y: ammunition (`equipment_consumption`, investigation)
+# Part Y: ammunition (`equipment_consumption`)
 
-Request (2027-01-01): find out how ammunition could work in HoI4 with the loader as the base. This is
-research and a proposed design. **No loader code is written; waiting for the owner's approval.**
+Request (2027-01-01): find out how ammunition could work in HoI4 with the loader as the base. Y1-Y6 are
+the research and the proposed design. **Y3 was approved on 2027-01-01 and is built: Y7.** Ammunition per
+design (second half of Y6) is not approved yet.
 
 **Short answer.** Ammunition as ordinary equipment already works in script: factories build it, it is
 stockpiled, divisions carry it and are refilled, and running out weakens them. The one thing script
@@ -9131,7 +9132,7 @@ threshold as fuel does; air and naval.
 loader; 1.19.x (no copies here: signatures must decide, else the feature stays off); how the pool add
 behaves when called from the hourly hook (only its code was read; the tests wrote memory directly).
 
-## Y5: plan after approval
+## Y5: plan after approval (steps 1 and 2 done, see Y7)
 
 1. Signatures for the pool add and the offsets above, cross-checked; then the template's full load.
 2. The feature and its data file, a test mod, smoke test, docs.
@@ -9181,3 +9182,54 @@ artillery_he_shells = {
 and the combat, not on the design. Not investigated. Smoke as plain defense needs none of it.
 
 **Order:** Y3 first; this is a second step on top of it with its own approval.
+
+## Y7: as built (2027-01-01)
+
+`plugin_equipment_consumption.cpp` (files, feature), `equipment_consumption.cpp` (parser, arithmetic,
+unit test), `engine_consumption.cpp` (engine access). Modder docs: MODDING.md "Equipment consumption".
+
+**What it does**, after each hourly tick, on the main thread:
+1. Battles come from the `CCombatManager` inside the gamestate, found by its RTTI vtable (exactly one,
+   else off). Only `CLandCombat` and `CLandBorderWarCombat`; the list also holds other battle types.
+2. Each side's front-line list. Reserves use nothing. The side's own "attacks" flag must agree with its
+   place in the battle, else fault and off.
+3. Per division once an hour, also in several battles: the higher of `attacking` and `defending` if it
+   does both. Use = rate x the template's need, at most what it carries, split over its designs by
+   amount, rounded down. The result depends neither on the order of divisions nor of designs.
+4. Taken with the engine's pool add (negative amount), so archetype totals stay right.
+
+The hourly tick can be hooked only once, so `engine_events.cpp` now shares it (`AfterHourlyTick`).
+With nothing listed, nothing is hooked. A fault turns the feature off for the session.
+
+**Signatures** (one match each, offsets cross-checked in `tools/check_code_shapes.py`):
+
+| Signature | 1.20.1 | 1.20.2.1 | Gives |
+|---|---|---|---|
+| `kSigPoolAdd` | `0x1410963c0` | `0x1410989a0` | pool add; equipment type `+0x3f0` / `+0x3f8`, archetype `+0x538` / `+0x540` |
+| `kSigUnitSetTemplate` | `0x140ced088` | `0x140cef0e8` | division template `+0x3b8`, its need `+0x120`, pool `+0x348` |
+| `kSigCombatFront` | `0x14134adc0` | `0x14134e4e0` | attacker `+0x28`, defender `+0x30`, front list `+0xe8`/`+0xf4` |
+
+No 1.19.2 or 1.19.3 copies here: not checked there. Without a match the feature stays off.
+
+**Checked offline:** unit test (36), smoke test (252), signatures and code shapes on both copies.
+
+**Checked in game** (1.20.2.1 checksum-patched, single player, Italy 1936, example mod; an outside reader
+compared every fighting division's load hour by hour with the expected value):
+
+| Check | Result |
+|---|---|
+| Amount per hour, slow speed, all countries, 236 hours | 360 of 368 readings with shells left exact. 3 read mid-hour (no loss, then a double loss the next hour), 2 without a loss and not explained: refilled, or joined the battle after the tick. |
+| Two kinds in one division at different rates (anti-air shells also given to infantry for this test), 213 hours | 343 of 343 exact: artillery shells 1% defending, anti-air shells 1%. |
+| Empty division | stays at 0 |
+| Not fighting (all Italian divisions, 103 hours) | 2244 readings, no loss |
+| Archetype total equals the sum of its designs | always at slow speed; 16 mismatches at top speed, where the reader reads while the game writes |
+| Loading a save, then fighting on, 190 hours | 256 of 259 exact; 2 a mid-hour pair, 1 as above |
+| About 280 days at top speed | no fault, no crash |
+
+**Seen with the example mod:** by October 1936 most readings of fighting AI divisions were at 0 shells.
+The example's numbers (2% attacking, starting stock 2000) are for testing, not balance; an AI at war needs
+more stock, more production or lower rates.
+
+**Not checked:** a battalion with real anti-air guns in a battle (none fought); border wars; the speed
+cost (not measured, nothing noticed); multiplayer; loading such a save without the loader; 1.19.x. A
+misspelled equipment in the file is not reported: names are only looked up when a division carries them.

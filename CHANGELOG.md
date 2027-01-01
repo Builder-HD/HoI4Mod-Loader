@@ -58,6 +58,12 @@ A–F; NOTES.md has the findings and test results behind each.
   research is stopped; `wide_box` gives the technology the wide box with its name. With nothing
   listed, no hook is installed. Example mod `mod/continuous_research_example`. Tested in game on
   1.20.2.1 in single player (repeating, `reset_on_stop`, save and load); multiplayer is not.
+- **New feature `equipment_consumption`** (engine tier; guard
+  `hoi4_loader_feature_equipment_consumption`; NOTES.md Part Y, MODDING.md "Equipment consumption").
+  Divisions in land battles use up equipment a mod lists in
+  `common/hoi4_loader_equipment_consumption`, as a share of a full load per hour: ammunition. With
+  nothing listed, nothing is hooked. Example mod `mod/equipment_consumption_example`. Three new
+  signatures.
 
 ## 0.7.3-beta (2026-12-20), script version 3
 

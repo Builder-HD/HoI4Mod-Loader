@@ -53,6 +53,7 @@ Current features:
 | `province_terrain` | engine (needs `lifecycle`) | `hoi4_loader_plugin_province_terrain` | `set_province_terrain`, `reset_province_terrain`, `province_has_terrain`, `state_has_terrain`: change provinces' terrain category at runtime (movement, combat, supply, attrition; not the map's look), saved, see below |
 | `engine_on_actions` | engine (needs `lifecycle`) | `hoi4_loader_plugin_engine_on_actions` | on_actions vanilla never fires: `on_construction_finished`, `on_technology_researched`, `on_battle_started`, `on_battle_won`, `on_battle_lost`, `on_division_trained`, `on_division_destroyed`, `on_naval_battle_won`, `on_naval_battle_lost`, `on_ship_sunk`, `on_decision_taken`, `on_province_captured`, `on_focus_completed`, and the data commands `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province`, see below |
 | `continuous_research` | engine (needs `lifecycle`) | `hoi4_loader_plugin_continuous_research` | technologies a mod lists that start over in their research slot each time they complete, see "Continuous research" |
+| `equipment_consumption` | engine (needs `lifecycle`) | `hoi4_loader_plugin_equipment_consumption` | divisions in land battles use up equipment a mod lists, such as ammunition, see "Equipment consumption" |
 | `map_adjacency` | engine (needs `lifecycle`) | `hoi4_loader_plugin_map_adjacency` | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable`: close and open borders between provinces and whole states at runtime (as `map/adjacencies.csv`'s and `history/states`' impassable), saved, see below |
 | `attention_area` | engine (needs `lifecycle`) | `hoi4_loader_plugin_attention_area` | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `set_attention_area_quality`, `has_attention_area`: mark any set of provinces on the map (a line and a fill shader each, built-in or a mod's own) and move the camera to it; display only, not saved, see below |
 | `battle_orders` | engine (needs `lifecycle`) | `hoi4_loader_plugin_battle_orders` | `every_order_province` and the values `order_province`, `order_state`, `order_number`, `order_position`, `order_length`, `order_source_province`, `order_divisions`, `order_type`: read which provinces a country's battle orders aim at, see below |
@@ -171,6 +172,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `set_province_terrain`, `reset_province_terrain`, `province_has_terrain`, `state_has_terrain` | `scripted_triggers/hoi4_loader_feature_province_terrain.txt` |
 | the engine on_actions, `constructed_building`, `researched_technology`, `taken_decision`, `completed_focus`, `constructed_province`, `battle_province`, `captured_province` | `scripted_triggers/hoi4_loader_feature_engine_on_actions.txt` |
 | continuous research (`common/hoi4_loader_continuous_research`) | `scripted_triggers/hoi4_loader_feature_continuous_research.txt` |
+| equipment consumption (`common/hoi4_loader_equipment_consumption`) | `scripted_triggers/hoi4_loader_feature_equipment_consumption.txt` |
 | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable` | `scripted_triggers/hoi4_loader_feature_map_adjacency.txt` |
 | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `set_attention_area_quality`, `has_attention_area` | `scripted_triggers/hoi4_loader_feature_attention_area.txt` |
 | `every_order_province`, `order_province`, `order_state`, `order_number`, `order_position`, `order_length`, `order_source_province`, `order_divisions`, `order_type` | `scripted_triggers/hoi4_loader_feature_battle_orders.txt` |
@@ -2363,6 +2365,62 @@ my_improve_armor_speed = {
 **Example mod** (`mod/continuous_research_example`): "Improve Speed" (Armor folder; rising cost, wide
 box) and "Improve Industry Capacity" (Industry folder; `reset_on_stop`). Install it with `python -I tools/make_research_example.py "<game folder>" "<mod folder>"`, which adds the
 gridboxes to a copy of the game's tech tree GUI.
+
+## Equipment consumption (`equipment_consumption`)
+
+Divisions use up equipment while they fight: ammunition, or anything else a mod wants to run out.
+The loader only takes it away; what the equipment is, who carries it and what running out costs is
+the mod's ordinary script.
+
+```
+# common/hoi4_loader_equipment_consumption/my_ammo.txt
+my_artillery_shells = {      # an equipment archetype
+    attacking = 0.02         # share of a full load per hour of fighting, 0 to 1
+    defending = 0.01
+}
+```
+
+- **Full load:** what the division's template needs of it in total (`need` of its battalions). The
+  use is a share of that, whatever the division still has, and stops at 0. So 0.02 lasts 50 hours.
+- **Who uses it:** divisions in the front line of a land battle, once per game hour. Reserves use
+  nothing, and neither do divisions that carry none. In several battles at once a division still uses
+  one hour's share, the higher of the two if it attacks and defends.
+- **A key left out** counts as 0. Numbers take up to five decimals. If two files list the same
+  equipment, the later one counts (file name order; `loader.log` says so).
+- **Not included:** ships, planes, training, movement.
+
+**The rest in script:**
+
+```
+# common/units/equipment: one unit is a crate, not a shell. Costs below 0.1 show as 0.1.
+my_artillery_shells = {
+    is_archetype = yes
+    is_buildable = no
+    type = { infantry motorized support }   # needs a type a production tab lists, or nobody can build it
+    ...
+}
+my_artillery_shells_1 = { archetype = my_artillery_shells active = yes ... }
+
+# common/units: the battalion carries it, and is weaker the less it has
+need = { artillery_equipment = 24 my_artillery_shells = 24 }
+essential = { my_artillery_shells }
+```
+
+- **One kind per weapon:** each battalion lists its own, e.g. anti-air shells only in anti-air
+  battalions. A division without them never asks for those shells.
+- **`essential`** is the game's own: at half the shells the battalion fights as if half equipped,
+  including its defense. Without it, running out has almost no effect.
+- **Refill** is ordinary reinforcement: from the stockpile, in supply, within about two days.
+- **Starting load:** with `active = yes` divisions begin full. Also give countries a stock
+  (`add_equipment_to_stockpile`): the AI builds it without help, but slowly.
+- **Without the loader** the equipment is simply never used up.
+- **If the hook faults** the feature switches off for the session and `loader.log` says so.
+- **Multiplayer:** not tested. Every machine needs the same loader and the same definition files.
+- **Saves:** nothing is added to them.
+
+**Example mod** (`mod/equipment_consumption_example`): artillery shells and anti-air shells. Install it
+with `python -I tools/make_consumption_example.py "<game folder>" "<mod folder>"`, which adds them to
+copies of the game's battalion files.
 
 ## Map connections (`map_adjacency`)
 
