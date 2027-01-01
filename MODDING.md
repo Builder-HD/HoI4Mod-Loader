@@ -2389,8 +2389,9 @@ my_torpedoes = {
     module = { ship_torpedo }           # for each launcher fitted
 }
 my_bombs = {
-    per_plane = 0.002                   # from the stockpile, per plane and hour in the air
+    per_plane = 0.02                    # from the stockpile, per plane
     mission = { cas strategic_bomber }
+    when = battle                       # only when they attack; always = every hour in the air
 }
 ```
 
@@ -2398,7 +2399,8 @@ my_bombs = {
 |---|---|
 | `attacking`, `defending` | divisions: share of a full load per hour, 0 to 1 |
 | `per_ship` | units per hour for each ship in a naval battle, 0 to 1000 |
-| `per_plane` | units per hour for each plane flying a mission, 0 to 1000 |
+| `per_plane` | units for each plane, 0 to 1000: per hour on a mission, or per fight or attack with `when = battle` |
+| `when` | with `per_plane`: `always` (every hour in the air, the default) or `battle` |
 | `mission` | with `per_plane`: only these missions. Without it all but `training` |
 | `weapon` | one name or a list of equipment archetypes (or models): only these use it |
 | `module` | one name or a list of modules or module categories: only designs with one of them use it |
@@ -2455,7 +2457,18 @@ need = { artillery_equipment = 24 my_he_shells = 24 }
 - **They carry nothing.** What they use comes straight out of their country's stockpile, at most what
   is there, once per game hour.
 - **Ships** count while their task force is in a naval battle. Convoys and carried troops don't count.
-- **Planes** count while their wing is in the air on a mission. Carrier planes are not tested.
+- **Planes, `when = always`:** every hour their wing is in the air on a mission, whether or not anything
+  happens. Good for spare parts.
+- **Planes, `when = battle`:** only when they do something. Patrolling an empty zone costs nothing.
+  - `air_superiority` and `interception`: in a fight with other planes. If few enemies are spotted, only the
+    planes that can shoot count (`COMBAT_MULTIPLANE_CAP`, 3 for each enemy).
+  - `cas`: when they attack in a land battle in their air zone. `strategic_bomber`: when they bomb a
+    building. `naval_bomber`, `port_strike`, `naval_kamikaze`, `attack_logistics`, `barrage_mission`: when they
+    attack a target.
+  - The other missions never fight or attack and can't be listed with it.
+  - The number counts per plane and fight or attack, not per hour. The game handles each air zone once
+    every 8 hours, so that is at most three times a day.
+- **Carrier planes** are not tested.
 - **With `module`** the number counts once per matching module: a ship with two launchers uses twice as
   much. Ships and planes only have modules with the DLCs that add their designers.
 - **Running out** is the mod's script: `has_equipment = { my_bombs < 1 }` in a dynamic modifier's `enable`,

@@ -9313,3 +9313,39 @@ older build was not tested. Watch for it.
 carrier planes; games without the ship and plane designer DLCs; missions other than those above; a long
 late-war game. The example's numbers are a first guess: at five times the naval use, three big navies ran
 dry in two months, so it was lowered.
+
+## Y11: planes that use it only in battle (2027-01-01)
+
+Owner's request: with `per_plane` alone, fighters over an empty zone used ammunition every hour. New key
+`when = always | battle` (default `always`).
+
+- **Two hooks, only if a rule says `battle`.** Both functions run one by one on the main thread in the air
+  tick, so the order is the same on every machine. What is used is taken from the stockpile right there;
+  nothing waits for the hourly pass, so nothing would be lost in a save.
+- **Attack:** every ground attack goes through one function (mission, its bit, target, planes still free).
+  Planes used = free before - free after; 0 when the attack failed its roll or hit nothing. **With
+  `attack_logistics` the free planes go below 0** (21 planes on 8 targets: -147), so it is capped at 0. Found
+  by the outside reader: 168 planes charged for 21.
+- **Fight:** called per country and zone with its own missions and the enemy's. Each country gets its own
+  call, so only `own` is charged. The enemy entries hold the planes spotted (at least 1). A wing counts with at
+  most spotted x `COMBAT_MULTIPLANE_CAP`, as in the game's own damage.
+- **How often:** a zone has its turn every 8 hours (twice `HOURS_DELAY_AFTER_EACH_COMBAT`).
+- Example rates are ten times the hourly ones: bombs 0.02, aircraft ammunition 0.01.
+
+| Signature | 1.20.1 | 1.20.2.1 | Gives |
+|---|---|---|---|
+| `kSigAirAttack` | `0x14100a7e0` | `0x14100cd70` | the attack; wing at mission `+0x28` |
+| `kSigAirFight` | `0x141009560` | `0x14100baf0` | the fight; the cap from the code |
+| `kSigWingOwner` | `0x140fe25b0` | `0x140fe4320` | wing `+0x38`, `+0x40`, country tag `+0x90` |
+
+Tests: unit test (97), smoke test, signatures and code shapes on both versions; 1.19.x not checked (no copies).
+In game (1.20.2.1, single player, 1936 with extra wars), an outside reader, about 640 hours with the final build:
+
+| Check | Result |
+|---|---|
+| Planes flying with nobody to fight or nothing to attack | nothing used |
+| Aircraft ammunition used | 497 times, always with enemy planes in the zone or flying through it |
+| Amounts | whole planes, never more than were flying |
+| CAS | 36, 124 and 140 planes in land battles; bombs for 38, 127 and 144 with 2 to 7 other bombers flying |
+
+**Not checked:** multiplayer, carrier planes, kamikaze, port strikes and `barrage_mission` (same function).
