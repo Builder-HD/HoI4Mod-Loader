@@ -73,6 +73,9 @@ src/engine_continuous_research.cpp  engine access for it (the research completio
 src/plugin_equipment_consumption.cpp  equipment_consumption feature (mods' lists of equipment divisions, ships and planes use up)
 src/equipment_consumption.cpp  equipment_consumption without engine access: parser, merging, arithmetic (tested)
 src/engine_consumption.cpp    engine access for it (battles, division equipment, design stats, air wings, stockpiles)
+src/plugin_naval_reinforcements.cpp  naval_reinforcements feature (definitions, can_enter and its triggers)
+src/naval_reinforcements.cpp  naval_reinforcements without engine access: parser, who enters (tested)
+src/engine_naval.cpp          engine access for it (a naval battle's sides and ships, their hourly update)
 src/plugin_map_adjacency.cpp  map_adjacency feature (border and state effects, trigger, hoi4_adj/hoi4_imp flags, game entry)
 src/engine_adjacency.cpp      engine access for map_adjacency (neighbour entries' border type, state impassable flag)
 src/script_tree.cpp           the Paradox script reader shared by the definition parsers

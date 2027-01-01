@@ -9397,8 +9397,8 @@ carrier / capital / screen counts (`FUN_1416ba160` -> `FUN_141cff4a0` with 0x0b)
 - the positioning penalty for joining late is added once, at the join, for the whole task force;
 - the battle window sums the AA the same way for its display (`FUN_1416b8900`).
 
-**The end.** `FUN_141d005a0`: until the battle is `COMBAT_MIN_DURATION` hours old, arriving ships keep a side in it; after
-that only ships that take part do.
+**The end.** `FUN_141d005a0`: until the battle is `COMBAT_MINIMUM_TIME` (4) hours old, arriving ships keep a side in it; after that
+only ships that take part do.
 
 **Saves.** State and countdown are saved (`FUN_141a0c130`, tokens 0x1b7 and 0x3bf4). Without the loader the
 countdown runs out and a waiting ship enters as in vanilla.
@@ -9406,7 +9406,8 @@ countdown runs out and a waiting ship enters as in vanilla.
 **Ship values**
 - Type bits `ship+0x628`, the same bits as the equipment types (`FUN_140c93370` tests bit 22 of the ship and
   `0x400000` of its equipment): capital 6 (`FUN_140c93360`), submarine 7 (`FUN_140c93640`), screen 8
-  (`FUN_140c93630`), carrier 22 (or 37; `FUN_140c93370`), support ship 39 (`FUN_140c93650`).
+  (`FUN_140c93630`), carrier 22 (or 37; `FUN_140c93370`), support ship 39 (`FUN_140c93650`). Names and bits are
+  confirmed by the game's type table (`FUN_14100fe70`); the loader compares them again when a game is entered.
 - Strength and organisation as a share of the maximum: `FUN_140c930b0(ship, out)` (`+0x6f8` / `+0x308`) and
   `FUN_140c91980(ship, out)` (`+0x700` / its maximum).
 - Ship AA: `FUN_140c928c0(ship, out, 0)`.
@@ -9455,7 +9456,8 @@ Everywhere else they are false (0 as a game variable).
    throws nobody out.
 5. **Waiting** = the countdown is set back so that it ends at 1 instead of 0. The state stays 4, so the game leaves the
    ship out everywhere it does already, and its own reasons to give up (retreat, no fuel) still work.
-6. **Battle start:** ships the game puts straight into a battle younger than two hours are not limited.
+6. **Battle start:** ships the game puts straight into a battle younger than two hours are not limited; those it gives
+   state 4 then (it picks them at random) are, once their countdown ends.
 7. **`waiting_ships_give_aa = no`:** the shared AA is worked out again without ships in state 4, those still under way
    too.
 8. **Several files:** each key counts once; the first definition (by file name) stays and a later one is logged.
@@ -9482,7 +9484,7 @@ number in the battle window.
 update, in the battle's saved order. So every machine should decide the same. Reading the variable of
 `max_fighting_ships` creates a missing one, on every machine alike. Not tested.
 
-**Builds:** the eight signatures match once in 1.20.1 and 1.20.2.1. No copies of 1.19.x or 1.20.0 at hand: a
+**Builds:** the seven signatures and the code shapes behind them match once in 1.20.1 and 1.20.2.1. No copies of 1.19.x or 1.20.0 at hand: a
 missing signature leaves the feature off.
 
 ## AA4: risks and what to check in game

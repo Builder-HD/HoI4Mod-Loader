@@ -57,6 +57,7 @@ Current features:
 | `map_adjacency` | engine (needs `lifecycle`) | `hoi4_loader_plugin_map_adjacency` | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable`: close and open borders between provinces and whole states at runtime (as `map/adjacencies.csv`'s and `history/states`' impassable), saved, see below |
 | `attention_area` | engine (needs `lifecycle`) | `hoi4_loader_plugin_attention_area` | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `set_attention_area_quality`, `has_attention_area`: mark any set of provinces on the map (a line and a fill shader each, built-in or a mod's own) and move the camera to it; display only, not saved, see below |
 | `battle_orders` | engine (needs `lifecycle`) | `hoi4_loader_plugin_battle_orders` | `every_order_province` and the values `order_province`, `order_state`, `order_number`, `order_position`, `order_length`, `order_source_province`, `order_divisions`, `order_type`: read which provinces a country's battle orders aim at, see below |
+| `naval_reinforcements` | engine (needs `lifecycle`) | `hoi4_loader_plugin_naval_reinforcements` | which ships of a task force that reaches a running naval battle enter it: a mod's own condition per ship, a limit, an order; see "Ships entering a naval battle" |
 
 On an unknown build the file tier stays on, the engine tier is off, and `loader.log` lists the
 disabled features and prints the exact line to add to `loader_config.ini`. A feature whose init
@@ -176,6 +177,7 @@ when the loader is missing or a feature is off. Without them, using a loader tri
 | `set_province_adjacency`, `reset_province_adjacency`, `province_adjacency_passable`, `set_state_impassable`, `reset_state_impassable` | `scripted_triggers/hoi4_loader_feature_map_adjacency.txt` |
 | `add_attention_area`, `remove_attention_area`, `focus_attention_area`, `set_attention_area_quality`, `has_attention_area` | `scripted_triggers/hoi4_loader_feature_attention_area.txt` |
 | `every_order_province`, `order_province`, `order_state`, `order_number`, `order_position`, `order_length`, `order_source_province`, `order_divisions`, `order_type` | `scripted_triggers/hoi4_loader_feature_battle_orders.txt` |
+| `reinforcing_ship_strength`, `reinforcing_ship_organisation`, `reinforcing_ship_type`, `reinforcing_side_fighting_ships`, `reinforcing_enemy_fighting_ships`, `common/hoi4_loader_naval_reinforcements` | `scripted_triggers/hoi4_loader_feature_naval_reinforcements.txt` |
 
 - **Combinations:** a block that combines features needs each feature's stub and guard, e.g.
   `air_superiority` inside `strategic_region` needs both `region_control` and `region_scope`.
@@ -2490,6 +2492,67 @@ need = { artillery_equipment = 24 my_he_shells = 24 }
 anti-air shells, naval shells, torpedoes, bombs and aircraft ammunition, with penalties, starting stock
 and AI. Install it with `python -I tools/make_consumption_example.py "<game folder>" "<mod folder>"`, which
 adds the shells to copies of the game's battalion, artillery and technology files.
+
+## Ships entering a naval battle (`naval_reinforcements`)
+
+When a task force reaches a battle that is already going on, the game adds all its ships at once. With this
+the mod decides ship by ship: some enter, the others wait, and they all stay in their task force.
+
+```
+# common/hoi4_loader_naval_reinforcements/my_mod.txt     (every key is optional)
+can_enter = my_ship_can_enter          # a scripted trigger, scope: the ship's country
+max_fighting_ships = 20                # ships fighting per side; or the name of a country variable
+priority = { carrier capital screen submarine support }   # who enters first
+waiting_ships_give_aa = no             # default: yes, as in vanilla
+```
+
+```
+# common/scripted_triggers/my_triggers.txt
+my_ship_can_enter = {
+    reinforcing_ship_strength > 0.5
+    OR = {
+        reinforcing_ship_type = capital
+        reinforcing_side_fighting_ships < 10
+    }
+}
+```
+
+`can_enter` can use any trigger of the ship's country, and these for the ship itself:
+
+| Trigger | Value |
+|---|---|
+| `reinforcing_ship_strength` | its strength, 0 to 1 |
+| `reinforcing_ship_organisation` | its organisation, 0 to 1 |
+| `reinforcing_ship_type` | `carrier`, `capital`, `screen`, `submarine` or `support` |
+| `reinforcing_side_fighting_ships` | ships fighting on its side, those let in before it this hour included |
+| `reinforcing_enemy_fighting_ships` | ships fighting on the other side |
+
+Outside `can_enter` they are false (as game variables 0).
+
+- **When:** once a ship has arrived, every hour until it may enter. It needs a free slot, if there is a
+  limit, and a true condition, if there is one. A ship that fails its condition doesn't hold up the next one.
+- **While it waits** it can't shoot or be shot at and doesn't count for screening and positioning. The
+  battle window shows it as arriving in 1 hour. If its side retreats, it leaves as well.
+- **AA:** in vanilla ships on their way already add their anti-air to the side's shared AA.
+  `waiting_ships_give_aa = no` leaves it out until they enter.
+- **The limit** is for the whole side, allies included. Retreating ships count until they are gone, convoys
+  don't count. A variable is read from the arriving ship's country; unset or below 1 means no limit. Lowering
+  it throws nobody out.
+- **Order:** by `priority`, then the game's own order. Types left out come last.
+- **The start of a battle is not limited.** Ships the game puts straight into the fight in the first two hours
+  are not asked; those it lets arrive later are. If a battle ends while ships wait and a new one begins, they are in it from the start.
+- **A condition that never comes true keeps the ship out for the whole battle.**
+- Convoy raids and air strikes on ships are left alone.
+- Each key counts once. If two files set it, the first one counts (file name order; `loader.log` says so).
+- The penalty for joining late is worked out by the game for the whole task force, waiting ships included.
+- Without the loader, ships enter as in vanilla, also in a saved game with waiting ships.
+- Made so that every machine in multiplayer decides the same; not tested.
+
+**Example mod** (`mod/naval_reinforcements_example`): ten ships per side, carriers and capital ships first,
+damaged ships stay out. Install it with `python -I tools/make_naval_example.py "<mod folder>"`.
+
+**Guard** with `hoi4_loader_feature_naval_reinforcements = yes` (stub:
+`stubs/common/scripted_triggers/hoi4_loader_feature_naval_reinforcements.txt`).
 
 ## Map connections (`map_adjacency`)
 

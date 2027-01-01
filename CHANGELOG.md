@@ -68,6 +68,13 @@ A–F; NOTES.md has the findings and test results behind each.
   designs as it runs out: HE shells for soft attack, AT shells for hard attack, smoke for defense. With
   nothing listed, nothing is hooked. Example mod `mod/equipment_consumption_example`. Ten new
   signatures. Tested in game on 1.20.2.1 in single player; multiplayer is not.
+- **New feature `naval_reinforcements`** (engine tier; guard
+  `hoi4_loader_feature_naval_reinforcements`; NOTES.md Part AA, MODDING.md "Ships entering a naval
+  battle"; GitHub issue #50). When a task force reaches a running naval battle, a mod decides which of its
+  ships enter and which wait: a scripted trigger per ship (`can_enter`, with five new
+  `reinforcing_` triggers), `max_fighting_ships` per side, `priority`, `waiting_ships_give_aa`. Set in
+  `common/hoi4_loader_naval_reinforcements`; with nothing set, nothing is hooked. Example mod
+  `mod/naval_reinforcements_example`. Seven new signatures. Not tested yet.
 
 ## 0.7.3-beta (2026-12-20), script version 3
 
