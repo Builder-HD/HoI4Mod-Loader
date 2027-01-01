@@ -42,7 +42,8 @@ uint32_t g_designType = 0, g_typeArchetype = 0;
 uint32_t g_unitTemplate = 0, g_templateNeed = 0, g_unitPool = 0;
 uint32_t g_sideAttacks = 0, g_attackerSide = 0, g_defenderSide = 0, g_front = 0, g_frontCount = 0;
 uint32_t g_typeName = 0;
-void **g_vtManager = nullptr, **g_vtLand = nullptr, **g_vtBorder = nullptr, **g_vtSide = nullptr;
+void **g_vtManager = nullptr, **g_vtLand = nullptr, **g_vtBorder = nullptr, **g_vtSide = nullptr,
+     **g_vtBorderSide = nullptr;
 
 ConsumptionRule_t g_rule = nullptr;
 ConsumptionFault_t g_onFault = nullptr;
@@ -68,7 +69,7 @@ const Econs::Rule* RuleOf(const void* archetype) {
 }
 
 void AddSide(const void* side, bool attacker) {
-    if (!side || *(void***)side != g_vtSide) return;
+    if (!side || (*(void***)side != g_vtSide && *(void***)side != g_vtBorderSide)) return;
     // The side's own flag must agree with the place it is stored in.
     if ((Rd<uint8_t>(side, g_sideAttacks) != 0) != attacker) RaiseException(0xE0000001, 0, 0, nullptr);
     void* const* units = Rd<void* const*>(side, g_front);
@@ -181,6 +182,7 @@ void ResolveConsumption() {
     g_vtLand = FindVtableByRtti(".?AVCLandCombat@@", nullptr);
     g_vtBorder = FindVtableByRtti(".?AVCLandBorderWarCombat@@", nullptr);
     g_vtSide = FindVtableByRtti(".?AVCLandCombatant@@", nullptr);
+    g_vtBorderSide = FindVtableByRtti(".?AVCLandBorderWarCombatant@@", nullptr);
     g_typeName = EquipmentTypeNameOffset();
     if (!add || !tmpl || !front) return;
     g_designType = Rd<uint32_t>(add, kSigPoolAddTypeDisp);
@@ -205,10 +207,10 @@ void ResolveConsumption() {
     else
         Log("ERROR: equipment_consumption: the code around a signature looks different; feature off");
     Log("Equipment consumption: pool add %s (type +0x%x, archetype +0x%x), division: template +0x%x (need +0x%x), pool +0x%x; "
-        "battle: attacker +0x%x, defender +0x%x, front +0x%x/+0x%x, attacks +0x%x; type name +0x%x, vtables %d%d%d%d",
+        "battle: attacker +0x%x, defender +0x%x, front +0x%x/+0x%x, attacks +0x%x; type name +0x%x, vtables %d%d%d%d%d",
         SigDescribe(add).c_str(), g_designType, g_typeArchetype, g_unitTemplate, g_templateNeed, g_unitPool, g_attackerSide,
         g_defenderSide, g_front, g_frontCount, g_sideAttacks, g_typeName, g_vtManager != nullptr, g_vtLand != nullptr,
-        g_vtBorder != nullptr, g_vtSide != nullptr);
+        g_vtBorder != nullptr, g_vtSide != nullptr, g_vtBorderSide != nullptr);
 }
 
 bool HaveConsumption() {
