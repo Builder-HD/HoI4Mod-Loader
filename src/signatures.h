@@ -1663,6 +1663,30 @@ SIG(kSigCombatFront, "40 53 56 41 54 41 56 41 57 48 83 EC 40 80 B9 ?? ?? ?? ?? 0
 static const size_t kSigCombatFrontFlagDisp = 0xf, kSigCombatFrontDefenderDisp = 0x24, kSigCombatFrontAttackerDisp = 0x2f,
                     kSigCombatFrontCountDisp = 0x33, kSigCombatFrontListLoad = 0x5e;
 CODE(kCodeCombatFrontList, "4D 8B 82 ?? ?? ?? ?? 4D 8B CB 0F 1F 84 00 00 00 00 00 49 8B 08 4D 8D 40 08")
+// A division's stats (0x140befe60, start; hooked; runs on worker threads): (template + n, out, pool,
+// manpower, archetypes only, stats out, ...; 10 arguments). In it (SigFindIn kStatsNeedRange): the
+// template's need, lea r9,[template + n + disp32 at +3]; and (kStatsAddRange) AddDesign (E8 at +0x16).
+SIG(kSigDivisionStats, "48 89 5C 24 20 4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 0F 29 B4 24 ?? ?? ?? ?? 49 8B D9 49 8B F0 48 8B FA 4C 8B F1 45 33 ED")
+static const size_t kStatsNeedRange = 0x200, kStatsAddRange = 0x1200;
+CODE(kCodeStatsNeed, "4D 8D 8E ?? ?? ?? ?? 49 8D 96 ?? ?? ?? ?? 4C 8B C6 48 8D 4D ?? E8")
+CODE(kCodeStatsAddDesign, "C6 44 24 28 00 48 89 74 24 20 48 8B 54 24 ?? 48 8B 8D ?? ?? ?? ?? E8")
+static const size_t kCodeStatsNeedDisp = 3, kCodeStatsAddDesignCall = 0x16;
+// AddDesign (0x1410a3550; hooked; it has a twin, so only reached by the call): (sum, battalion, design,
+// multiplier, fuel factor, max, support, slots). The stats are at sum + disp8 at +0x23 ...
+CODE(kCodeAddDesign, "40 53 48 83 EC 40 8B 84 24 88 00 00 00 48 8B D9 89 44 24 38 48 83 C2 40 0F B6 84 24 80 00 00 00 48 83 C1 ?? 88 44 24 30 0F B6 44 24 78 88 44 24 28 48 8B 44 24 70 48 89 44 24 20 E8")
+static const size_t kCodeAddDesignSumDisp = 0x23, kCodeAddDesignCall = 0x3b;
+// ... its callee: design->type [disp32 +0x2c], type->archetype [disp32 +0x33]; the adder (E8 at +0x71) ...
+CODE(kCodeAddDesignStats, "40 53 48 83 EC 50 44 0F B6 9C 24 88 00 00 00 48 8B DA 45 84 DB 75 05 4D 85 C9 74 5A 4C 8B 51 08 4D 85 D2 75 04 B2 01 EB 11 49 8B 80 ?? ?? ?? ?? 4C 3B 90 ?? ?? ?? ??")
+static const size_t kCodeAddDesignTypeDisp = 0x2c, kCodeAddDesignArchetypeDisp = 0x33, kCodeAddDesignAdder = 0x71;
+// ... in which (SigFindIn 0x40) stat 0 is at + disp8 at +3, 8 bytes each, in the order of the game's stat table.
+CODE(kCodeAdderFirstStat, "48 8D 79 ??")
+// A design's modules (in 0x1410a44f0, "has the modules an equipment limit asks for"): list [disp32 +3],
+// count [disp32 +0xc], 0x10 each, the module at +8. The test (E8 at +0x29): the module's name token at +8
+// or its category's at [disp8 +7].
+SIG(kSigDesignModules, "48 8B B5 ?? ?? ?? ?? 33 FF 48 63 AD ?? ?? ?? ?? 41 8B 1E 45 8B 7E 04 48 C1 E5 04 48 03 EE 48 3B F5 74 ?? 48 8B 4E 08 8B D3 E8")
+static const size_t kSigDesignModulesDisp = 3, kSigDesignModulesCountDisp = 0xc, kSigDesignModulesTest = 0x29;
+CODE(kCodeModuleIs, "3B 51 ?? 74 08 3B 51 ?? 74 03 32 C0 C3 B0 01 C3")
+static const size_t kCodeModuleIsNameDisp = 2, kCodeModuleIsCategoryDisp = 7;
 
 #undef CODE
 #undef SIG

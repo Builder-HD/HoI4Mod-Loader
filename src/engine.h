@@ -998,10 +998,13 @@ bool AfterHourlyTick(void (*fn)());
 // --- Equipment consumption (equipment_consumption; engine_consumption.cpp, NOTES.md Part Y) -------
 void ResolveConsumption();
 bool HaveConsumption();
-// The rule of an equipment archetype, or null. The pointer stays valid.
-using ConsumptionRule_t = const Econs::Rule* (*)(const char* archetype);
+bool HaveConsumptionStats();    // can a design's stats fall when the equipment runs out?
+bool HaveConsumptionModules();  // can a rule ask for a design's modules?
 using ConsumptionFault_t = void (*)();  // main thread; nothing is used any more
-bool HookConsumption(ConsumptionRule_t rule, ConsumptionFault_t onFault);
+// The rules stay where they are and don't change once a game is entered.
+bool HookConsumption(const std::vector<Econs::Rule>* rules, ConsumptionFault_t onFault);
+// The rules' tokens and stat ids are filled in: designs' stats may fall from now on. Before any game.
+void ConsumptionRulesReady();
 bool StartConsumption();  // a game was entered; false if its list of battles is not found
 void StopConsumption();   // before a game is entered
 

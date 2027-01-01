@@ -1221,6 +1221,30 @@ def check_equipment_consumption(img, codes, text_va, text):
     atk, dfn = u8(f + k['kSigCombatFrontAttackerDisp']), u8(f + k['kSigCombatFrontDefenderDisp'])
     r.append(('kCodeCombatFrontList (attacker +0x%x, defender +0x%x, front +0x%x)' % (atk, dfn, front),
               img.match_at(load, codes['kCodeCombatFrontList']) and count == front + 0xc and dfn == atk + 8, hex(f)))
+    one = {}
+    for n in ('kSigDivisionStats', 'kSigDesignModules'):
+        m = [text_va + x.start() for x in cs.compile_pattern(sigs[n]).finditer(text)]
+        one[n] = m[0] if len(m) == 1 else None
+        if not one[n]:
+            r.append((n, False, '%d matches' % len(m)))
+    if one['kSigDivisionStats']:
+        s = one['kSigDivisionStats']
+        find = lambda start, size, code: next((v for v in range(start, start + size) if img.match_at(v, codes[code])), None)
+        need, call = find(s, k['kStatsNeedRange'], 'kCodeStatsNeed'), find(s, k['kStatsAddRange'], 'kCodeStatsAddDesign')
+        add = rel32(img, call + k['kCodeStatsAddDesignCall']) if call else None
+        inner = rel32(img, add + k['kCodeAddDesignCall']) if add and img.match_at(add, codes['kCodeAddDesign']) else None
+        ok = need and inner and img.match_at(inner, codes['kCodeAddDesignStats']) and u8(inner + k['kCodeAddDesignAdder']) == 0xE8 and \
+            u32(inner + k['kCodeAddDesignTypeDisp']) == u32(a + k['kSigPoolAddTypeDisp']) and \
+            u32(inner + k['kCodeAddDesignArchetypeDisp']) == u32(a + k['kSigPoolAddArchetypeDisp'])
+        first = find(rel32(img, inner + k['kCodeAddDesignAdder']), 0x40, 'kCodeAdderFirstStat') if ok else None
+        r.append(('kCodeStatsAddDesign (need +0x%x, stats +0x%x)' % (
+            u32(need + k['kCodeStatsNeedDisp']) if need else 0, u8(add + k['kCodeAddDesignSumDisp']) + u8(first + 3) if first else 0),
+            bool(first), hex(add or 0)))
+    if one['kSigDesignModules']:
+        m = one['kSigDesignModules']
+        test = rel32(img, m + k['kSigDesignModulesTest'])
+        r.append(('kCodeModuleIs (modules +0x%x)' % u32(m + k['kSigDesignModulesDisp']), img.match_at(test, codes['kCodeModuleIs']) and
+                  u32(m + k['kSigDesignModulesCountDisp']) == u32(m + k['kSigDesignModulesDisp']) + 0xc, hex(test)))
     return r
 
 

@@ -4,10 +4,13 @@
 //   artillery_shells = {      # an equipment archetype
 //       attacking = 0.03      # share of a full load used per hour of fighting
 //       defending = 0.02
+//       weapon = { artillery_equipment }   # optional: only these use it ...
+//       module = { shell_he }              # ... with one of these modules or module categories
+//       empty = { soft_attack = -0.7 }     # optional: their stats at 0, nothing at a full load
 //   }
 //
 // Everything else is the mod's ordinary script: the equipment, the battalions' `need` (a full load)
-// and `essential` (the penalty for running out), production, starting stock, the AI.
+// and `essential` (a penalty on the whole battalion), production, starting stock, the AI.
 #include <windows.h>
 
 #include <string>
@@ -15,6 +18,7 @@
 
 #include "engine.h"
 #include "equipment_consumption.h"
+#include "equipment_designers.h"
 #include "lifecycle.h"
 #include "loader.h"
 #include "mod_list.h"
@@ -24,12 +28,43 @@ namespace {
 const char* const kFeature = "equipment_consumption";
 const char kFolder[] = "common/hoi4_loader_equipment_consumption";
 
-std::vector<Econs::Rule> g_rules;  // read only after init
+std::vector<Econs::Rule> g_rules;  // read only once the lexer is ready
 
-const Econs::Rule* RuleFor(const char* archetype) {
-    for (const Econs::Rule& r : g_rules)
-        if (r.equipment == archetype) return &r;
-    return nullptr;
+std::string Words(const std::vector<std::string>& list) {
+    std::string s;
+    for (const std::string& w : list) s += (s.empty() ? "" : " ") + w;
+    return s;
+}
+
+// What this build or the game can't do is left out, with a line in the log.
+void Settle() {
+    std::vector<Econs::Rule> kept;
+    for (Econs::Rule& r : g_rules) {
+        if (!r.modules.empty() && !Engine::HaveConsumptionModules()) {
+            Log("%s: %s: modules can't be read on this build; skipped", kFeature, r.equipment.c_str());
+            continue;
+        }
+        std::vector<Econs::EmptyStat> stats;
+        for (Econs::EmptyStat s : r.empty) {
+            const char* key = Eqd::StatLocKey(s.stat);
+            s.id = key ? Engine::StatIdByKey(key) : -1;
+            if (!Engine::HaveConsumptionStats())
+                Log("%s: %s: stats can't be changed on this build; %s stays", kFeature, r.equipment.c_str(), s.stat.c_str());
+            else if (s.id < 0)
+                Log("%s: %s line %d: %s: unknown stat %s; left out", kFeature, r.file.c_str(), r.line, r.equipment.c_str(), s.stat.c_str());
+            else
+                stats.push_back(s);
+        }
+        r.empty = stats;
+        kept.push_back(r);
+    }
+    g_rules = kept;
+}
+
+void InternModules() {
+    for (Econs::Rule& r : g_rules)
+        for (const std::string& m : r.modules) r.moduleTokens.push_back(Engine::Intern(m.c_str()));
+    Engine::ConsumptionRulesReady();
 }
 
 void LoadDefinitions() {
@@ -48,9 +83,16 @@ void LoadDefinitions() {
         Econs::Merge(&g_rules, rules, &problems);
     }
     for (const Econs::Problem& p : problems) Log("%s: %s line %d: %s", kFeature, p.file.c_str(), p.line, p.message.c_str());
-    for (const Econs::Rule& r : g_rules)
+    Settle();
+    for (const Econs::Rule& r : g_rules) {
         Log("%s: %s: attacking %.5f, defending %.5f of a full load per hour", kFeature, r.equipment.c_str(),
             (double)r.attacking / Econs::kOne, (double)r.defending / Econs::kOne);
+        if (r.byDesign())
+            Log("%s:   used by %s%s%s", kFeature, r.weapons.empty() ? "any equipment" : Words(r.weapons).c_str(),
+                r.modules.empty() ? "" : " with ", Words(r.modules).c_str());
+        for (const Econs::EmptyStat& s : r.empty)
+            Log("%s:   without it %s changes by %.5f", kFeature, s.stat.c_str(), (double)s.atEmpty / Econs::kOne);
+    }
     Log("%s: %zu equipment(s) from %zu file(s)", kFeature, g_rules.size(), scan.files.size());
 }
 
@@ -72,10 +114,11 @@ bool EquipmentConsumptionInit() {
     }
     LoadDefinitions();
     if (g_rules.empty()) return true;  // nothing listed: nothing is hooked
-    if (!Engine::HookConsumption(&RuleFor, &OnFault)) {
+    if (!Engine::HookConsumption(&g_rules, &OnFault)) {
         Log("%s: the hourly hook could not be queued", kFeature);
         return false;
     }
+    OnLexerReady(&InternModules);
     OnGameEntering(&OnEntering);
     OnGameEntered(&OnEntered);
     return true;

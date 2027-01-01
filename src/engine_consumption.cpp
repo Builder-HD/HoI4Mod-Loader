@@ -3,10 +3,16 @@
 // engine_on_actions fires its events: on the main thread, after the whole tick, at the same game
 // hour on every machine. What one division loses depends on that division only, so the order they
 // are visited in does not matter.
+//
+// Running out can lower single stats of the designs that use the equipment: the engine adds a
+// division's stats design by design, and the hook scales what one design adds. That runs on worker
+// threads and for previews too, so it only reads: the pool and the template it was called with, and
+// rules that never change during a game.
 #include <windows.h>
 #include <string.h>
 
 #include <algorithm>
+#include <atomic>
 #include <unordered_map>
 #include <vector>
 
@@ -45,7 +51,32 @@ uint32_t g_typeName = 0;
 void **g_vtManager = nullptr, **g_vtLand = nullptr, **g_vtBorder = nullptr, **g_vtSide = nullptr,
      **g_vtBorderSide = nullptr;
 
-ConsumptionRule_t g_rule = nullptr;
+// Designs: their modules, and the sums their stats are added to.
+struct ModuleRef {
+    uint64_t slot;
+    const void* module;
+};
+uint32_t g_designModules = 0, g_designModuleCount = 0;
+uint8_t g_moduleName = 0, g_moduleCategory = 0;
+void** g_vtPool = nullptr;
+
+using DivisionStats_t = void*(__fastcall*)(const void* tmpl, void* out, const void* pool, int64_t manpower, uint64_t archetypes, void* stats,
+                                           void* a7, uint64_t a8, uint64_t a9, uint64_t a10);
+using AddDesign_t = void*(__fastcall*)(void* sum, const void* battalion, const void* design, int64_t multiplier, uint64_t fuel, uint64_t max,
+                                       uint64_t support, uint64_t slots);
+DivisionStats_t g_divisionStats = nullptr, g_divisionStatsOrig = nullptr;
+AddDesign_t g_addDesign = nullptr, g_addDesignOrig = nullptr;
+uint32_t g_statsNeed = 0;  // the template pointer the calculation gets -> the template's need
+size_t g_firstStat = 0;    // sum -> stat 0
+
+const int kMaxWeak = 64, kMaxStats = 128;
+const Econs::Rule* g_weak[kMaxWeak];  // the rules with `empty`; fixed before g_weakOn is set
+int g_weakCount = 0, g_statCount = 0;
+std::atomic<bool> g_weakOn{false}, g_weakFault{false};
+std::atomic<int> g_weakLogged{0};
+thread_local const int64_t* t_fill = nullptr;  // of the division being calculated: one per g_weak
+
+const std::vector<Econs::Rule>* g_rule = nullptr;
 ConsumptionFault_t g_onFault = nullptr;
 const uint8_t* g_manager = nullptr;  // of the running game
 bool g_off = false;                  // main thread only, as everything below
@@ -58,12 +89,18 @@ struct Fighter {
 std::vector<Fighter> g_fighters;
 std::unordered_map<const void*, const Econs::Rule*> g_rules;  // archetype -> its rule or null, by first sight
 
+bool Named(const void* type, const std::string& name) {
+    const EngineString* s = (const EngineString*)((const uint8_t*)type + g_typeName);
+    return s->size == name.size() && s->cap >= s->size && memcmp(s->c_str(), name.data(), name.size()) == 0;
+}
+
 // The rule for an archetype of a pool. Names are looked up once per archetype.
 const Econs::Rule* RuleOf(const void* archetype) {
     auto it = g_rules.find(archetype);
     if (it != g_rules.end()) return it->second;
-    const EngineString* s = (const EngineString*)((const uint8_t*)archetype + g_typeName);
-    const Econs::Rule* r = s->size > 0 && s->size < 200 && s->cap >= s->size ? g_rule(s->c_str()) : nullptr;
+    const Econs::Rule* r = nullptr;
+    for (const Econs::Rule& x : *g_rule)
+        if (Named(archetype, x.equipment)) r = &x;
     g_rules.emplace(archetype, r);
     return r;
 }
@@ -103,6 +140,56 @@ int64_t NeedOf(const uint8_t* need, const void* archetype) {
     return 0;
 }
 
+bool IsWeapon(const Econs::Rule& r, const void* type) {
+    for (const std::string& w : r.weapons)
+        if (type && Named(type, w)) return true;
+    return r.weapons.empty();
+}
+
+// How many times a design uses the rule's equipment: its matching modules, 1 if the rule names none,
+// 0 if it doesn't use it. Reads only.
+int UsesOf(const Econs::Rule& r, const void* design) {
+    const void* type = design ? Rd<const void*>(design, g_designType) : nullptr;
+    if (!type || (!IsWeapon(r, Rd<const void*>(type, g_typeArchetype)) && !IsWeapon(r, type))) return 0;
+    if (r.modules.empty()) return 1;
+    const ModuleRef* m = Rd<const ModuleRef*>(design, g_designModules);
+    int n = Rd<int>(design, g_designModuleCount), uses = 0;
+    if (n < 0 || n > 1000) RaiseException(0xE0000001, 0, 0, nullptr);
+    for (int i = 0; i < n; ++i) {
+        if (!m[i].module) continue;  // an empty slot
+        int name = Rd<int>(m[i].module, g_moduleName), category = Rd<int>(m[i].module, g_moduleCategory);
+        for (int token : r.moduleTokens)
+            if (token > 0 && (token == name || token == category)) {
+                ++uses;
+                break;
+            }
+    }
+    return uses;
+}
+
+// The part of a full load that counts: all of it, or the share of the guns wanted that are there and
+// use this equipment.
+int64_t LoadOf(const Econs::Rule& r, const uint8_t* pool, const uint8_t* need, int64_t full) {
+    if (!r.byDesign() || full <= 0) return full;
+    int64_t guns = 0, wanted = 0;
+    int n = Rd<int>(pool, kListCount), all = Rd<int>(pool, kEntryCount);
+    for (int i = 0; i < n; ++i) {
+        const uint8_t* total = Rd<const uint8_t*>(pool, kList) + i * kTotalStride;
+        int first = Rd<int>(total, kTotalFirst), entries = Rd<int>(total, kTotalEntries);
+        if (first < 0 || entries < 0 || first + entries > all) RaiseException(0xE0000001, 0, 0, nullptr);
+        bool any = false;
+        for (int k = first; k < first + entries; ++k) {
+            const uint8_t* e = Rd<const uint8_t*>(pool, kEntries) + k * kEntryStride;
+            int64_t amount = Rd<int64_t>(e, kEntryAmount);
+            if (amount <= 0 || !UsesOf(r, Rd<const void*>(e, 0))) continue;
+            guns += amount;
+            any = true;
+        }
+        if (any) wanted += NeedOf(need, Rd<const void*>(total, 0));
+    }
+    return Econs::LoadOfGuns(full, guns, wanted);
+}
+
 void Consume(void* unit, bool attacks, bool defends) {
     const uint8_t* tmpl = Rd<const uint8_t*>(unit, g_unitTemplate);
     if (!tmpl) return;
@@ -116,7 +203,8 @@ void Consume(void* unit, bool attacks, bool defends) {
         int64_t rate = attacks ? rule->attacking : 0;
         if (defends && rule->defending > rate) rate = rule->defending;
         int64_t carried = Rd<int64_t>(total, kTotalAmount), full = NeedOf(tmpl + g_templateNeed, archetype);
-        int64_t use = Econs::HourlyUse(rate, full, carried);
+        if (!rate || carried <= 0) continue;
+        int64_t use = Econs::HourlyUse(rate, LoadOf(*rule, pool, tmpl + g_templateNeed, full), carried);
         if (!use) continue;
         // The same part of every design it carries: the result does not depend on their order.
         int first = Rd<int>(total, kTotalFirst), entries = Rd<int>(total, kTotalEntries);
@@ -146,14 +234,113 @@ void ConsumeAll() {
 }
 
 void HourPassed() {
+    if (g_weakFault.exchange(false) && !g_off) {
+        g_off = true;
+        g_onFault();
+    }
     if (g_off || !g_rule || !g_manager) return;
     __try {
         ConsumeAll();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_off = true;
+        g_weakOn = false;
         Log("ERROR: equipment_consumption: fault in the hourly use; nothing more is used this session");
         g_onFault();
     }
+}
+
+// --- Stats of designs whose equipment runs out (any thread; reads only) --------------------------
+
+void WeakFault(const char* where) {
+    g_weakOn = false;
+    if (!g_weakFault.exchange(true))
+        Log("ERROR: equipment_consumption: fault in %s; stats no longer fall this session", where);
+}
+
+// How full the division is of each rule's equipment. False: full of everything, nothing falls.
+bool ReadFills(const uint8_t* tmpl, const uint8_t* pool, int64_t* fill) {
+    __try {
+        if (!tmpl || !pool || *(void***)pool != g_vtPool) return false;
+        const uint8_t* need = tmpl + g_statsNeed;
+        const uint8_t* wants = Rd<const uint8_t*>(need, kList);
+        const uint8_t* totals = Rd<const uint8_t*>(pool, kList);
+        int wanted = Rd<int>(need, kListCount), n = Rd<int>(pool, kListCount);
+        bool weak = false;
+        for (int r = 0; r < g_weakCount; ++r) {
+            fill[r] = Econs::kOne;
+            for (int i = 0; i < wanted; ++i) {
+                const void* archetype = Rd<const void*>(wants, i * kNeedStride);
+                if (!archetype || !Named(archetype, g_weak[r]->equipment)) continue;
+                int64_t carried = 0;
+                for (int k = 0; k < n; ++k)
+                    if (Rd<const void*>(totals, k * kTotalStride) == archetype) carried = Rd<int64_t>(totals, k * kTotalStride + kTotalAmount);
+                // Against what the guns it has would carry: a half-equipped division isn't short of shells too.
+                fill[r] = Econs::FillOf(carried, LoadOf(*g_weak[r], pool, need, Rd<int64_t>(wants, i * kNeedStride + kNeedAmount)));
+                break;
+            }
+            if (fill[r] < Econs::kOne) weak = true;
+        }
+        return weak;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        WeakFault("reading what a division carries");
+        return false;
+    }
+}
+
+void* __fastcall DivisionStatsDetour(const void* tmpl, void* out, const void* pool, int64_t manpower, uint64_t archetypes, void* stats, void* a7,
+                                     uint64_t a8, uint64_t a9, uint64_t a10) {
+    int64_t fill[kMaxWeak];
+    const int64_t* before = t_fill;
+    t_fill = g_weakOn.load(std::memory_order_acquire) && ReadFills((const uint8_t*)tmpl, (const uint8_t*)pool, fill) ? fill : nullptr;
+    void* r = g_divisionStatsOrig(tmpl, out, pool, manpower, archetypes, stats, a7, a8, a9, a10);
+    t_fill = before;
+    return r;
+}
+
+// Which rules this design falls under, as bits of g_weak; the sums before it is added.
+uint64_t BeforeDesign(const uint8_t* sums, const void* design, const int64_t* fill, int64_t* before) {
+    __try {
+        uint64_t hit = 0;
+        for (int r = 0; r < g_weakCount; ++r)
+            if (fill[r] < Econs::kOne && UsesOf(*g_weak[r], design)) hit |= 1ull << r;
+        if (hit) memcpy(before, sums, g_statCount * sizeof *before);
+        return hit;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        WeakFault("reading a design");
+        return 0;
+    }
+}
+
+void AfterDesign(uint8_t* sums, const int64_t* fill, const int64_t* before, uint64_t hit) {
+    __try {
+        for (int r = 0; r < g_weakCount; ++r) {
+            if (!(hit >> r & 1)) continue;
+            const std::vector<Econs::EmptyStat>& stats = g_weak[r]->empty;
+            for (size_t k = 0; k < stats.size(); ++k) {
+                int64_t* sum = (int64_t*)sums + stats[k].id;
+                int64_t share = *sum - before[stats[k].id];
+                if (!share) continue;
+                int64_t now = Econs::Weakened(share, stats[k].atEmpty, fill[r]);
+                *sum = before[stats[k].id] + now;
+                if (g_weakLogged.load(std::memory_order_relaxed) < 10 && g_weakLogged.fetch_add(1) < 10)
+                    Log("equipment_consumption: %s at %.0f%%: %s of one design %.3f -> %.3f", g_weak[r]->equipment.c_str(), fill[r] / 1e3,
+                        stats[k].stat.c_str(), share / 1e5, now / 1e5);
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        WeakFault("changing a design's stats");
+    }
+}
+
+void* __fastcall AddDesignDetour(void* sum, const void* battalion, const void* design, int64_t multiplier, uint64_t fuel, uint64_t max,
+                                 uint64_t support, uint64_t slots) {
+    const int64_t* fill = t_fill;
+    int64_t before[kMaxStats];
+    uint8_t* sums = (uint8_t*)sum + g_firstStat;
+    uint64_t hit = fill ? BeforeDesign(sums, design, fill, before) : 0;
+    void* r = g_addDesignOrig(sum, battalion, design, multiplier, fuel, max, support, slots);
+    if (hit) AfterDesign(sums, fill, before, hit);
+    return r;
 }
 
 // The battle manager inside the gamestate, by its vtable. Exactly one, else null.
@@ -170,6 +357,38 @@ const uint8_t* FindManager() {
         return nullptr;
     }
     return found;
+}
+
+void ResolveStats() {
+    uint8_t* stats = SigFindUnique("division_stats", kSigDivisionStats);
+    g_vtPool = FindVtableByRtti(".?AVCEquipmentVariantPool@@", nullptr);
+    if (!stats) return;
+    const uint8_t* need = SigFindIn(stats, kStatsNeedRange, kCodeStatsNeed);
+    const uint8_t* call = SigFindIn(stats, kStatsAddRange, kCodeStatsAddDesign);
+    uint8_t* add = call ? (uint8_t*)SigFollowRel32((uint8_t*)call + kCodeStatsAddDesignCall) : nullptr;
+    uint8_t* inner = add && SigMatchAt(add, kCodeAddDesign) ? (uint8_t*)SigFollowRel32(add + kCodeAddDesignCall) : nullptr;
+    bool ok = need && inner && SigMatchAt(inner, kCodeAddDesignStats) && inner[kCodeAddDesignAdder] == 0xE8 &&
+              Rd<uint32_t>(inner, kCodeAddDesignTypeDisp) == g_designType && Rd<uint32_t>(inner, kCodeAddDesignArchetypeDisp) == g_typeArchetype;
+    const uint8_t* first = ok ? SigFindIn((const uint8_t*)SigFollowRel32(inner + kCodeAddDesignAdder), 0x40, kCodeAdderFirstStat) : nullptr;
+    if (!first) {
+        Log("ERROR: equipment_consumption: the stat calculation looks different; stats can't fall");
+        return;
+    }
+    g_statsNeed = Rd<uint32_t>(need, kCodeStatsNeedDisp);
+    g_firstStat = (size_t)add[kCodeAddDesignSumDisp] + first[3];
+    g_divisionStats = (DivisionStats_t)stats;
+    g_addDesign = (AddDesign_t)add;
+}
+
+void ResolveModules() {
+    uint8_t* p = SigFindUnique("design_modules", kSigDesignModules);
+    const uint8_t* test = p ? (const uint8_t*)SigFollowRel32(p + kSigDesignModulesTest) : nullptr;
+    if (!test || !SigMatchAt((uint8_t*)test, kCodeModuleIs)) return;
+    g_moduleName = test[kCodeModuleIsNameDisp];
+    g_moduleCategory = test[kCodeModuleIsCategoryDisp];
+    g_designModuleCount = Rd<uint32_t>(p, kSigDesignModulesCountDisp);
+    g_designModules = Rd<uint32_t>(p, kSigDesignModulesDisp);
+    if (g_designModuleCount != g_designModules + 0xc) g_designModules = 0;
 }
 
 }  // namespace
@@ -211,16 +430,45 @@ void ResolveConsumption() {
         SigDescribe(add).c_str(), g_designType, g_typeArchetype, g_unitTemplate, g_templateNeed, g_unitPool, g_attackerSide,
         g_defenderSide, g_front, g_frontCount, g_sideAttacks, g_typeName, g_vtManager != nullptr, g_vtLand != nullptr,
         g_vtBorder != nullptr, g_vtSide != nullptr, g_vtBorderSide != nullptr);
+    if (!ok) return;
+    ResolveModules();
+    ResolveStats();
+    Log("Equipment consumption: design modules +0x%x/+0x%x (name +0x%x, category +0x%x); division stats %s (need +0x%x), add design %s (stats +0x%zx)",
+        g_designModules, g_designModuleCount, g_moduleName, g_moduleCategory, SigDescribe((void*)g_divisionStats).c_str(), g_statsNeed,
+        SigDescribe((void*)g_addDesign).c_str(), g_firstStat);
 }
 
 bool HaveConsumption() {
     return g_poolAdd && g_typeName && g_vtManager && g_vtLand && g_vtSide && HaveHourlyTick() && HaveMilitaryCounts();
 }
 
-bool HookConsumption(ConsumptionRule_t rule, ConsumptionFault_t onFault) {
-    g_rule = rule;
+bool HaveConsumptionModules() { return g_designModules && HaveTokens(); }
+bool HaveConsumptionStats() { return g_divisionStats && g_addDesign && g_vtPool && StatIdByKey("STAT_ARMY_SOFT_ATTACK") >= 0; }
+
+bool HookConsumption(const std::vector<Econs::Rule>* rules, ConsumptionFault_t onFault) {
+    g_rule = rules;
     g_onFault = onFault;
-    return AfterHourlyTick(&HourPassed);
+    bool weak = false;
+    for (const Econs::Rule& r : *rules) weak = weak || !r.empty.empty();
+    if (!AfterHourlyTick(&HourPassed)) return false;
+    return !weak || (HookQueue((void*)g_divisionStats, (void*)&DivisionStatsDetour, (void**)&g_divisionStatsOrig, "ec_division_stats") &&
+                     HookQueue((void*)g_addDesign, (void*)&AddDesignDetour, (void**)&g_addDesignOrig, "ec_add_design"));
+}
+
+void ConsumptionRulesReady() {
+    if (!g_rule || !g_addDesignOrig || g_off) return;
+    for (const Econs::Rule& r : *g_rule) {
+        if (r.empty.empty()) continue;
+        if (g_weakCount == kMaxWeak) {
+            Log("ERROR: equipment_consumption: more than %d entries with empty; %s left out", kMaxWeak, r.equipment.c_str());
+            continue;
+        }
+        for (const Econs::EmptyStat& s : r.empty)
+            if (s.id < 0 || s.id >= kMaxStats) return Log("ERROR: equipment_consumption: %s has no id; stats can't fall", s.stat.c_str());
+        for (const Econs::EmptyStat& s : r.empty) g_statCount = (std::max)(g_statCount, s.id + 1);
+        g_weak[g_weakCount++] = &r;
+    }
+    g_weakOn.store(g_weakCount > 0, std::memory_order_release);
 }
 
 void StopConsumption() {

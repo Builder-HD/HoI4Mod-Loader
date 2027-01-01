@@ -32,6 +32,35 @@ bool ShareOf(const std::string& text, int64_t* out) {
     return true;
 }
 
+bool FactorOf(const std::string& text, int64_t* out) {
+    bool negative = !text.empty() && text[0] == '-';
+    if (!ShareOf(negative ? text.substr(1) : text, out)) return false;
+    if (negative) *out = -*out;
+    return true;
+}
+
+namespace {
+
+// empty = { soft_attack = -0.7 }: false with *why if anything in it is wrong.
+bool ReadEmpty(const Node& n, std::vector<EmptyStat>* out, std::string* why) {
+    if (!n.block || n.children.empty()) {
+        *why = "empty takes a block: empty = { soft_attack = -0.7 }";
+        return false;
+    }
+    for (const Node& c : n.children) {
+        EmptyStat s;
+        s.stat = c.key;
+        if (c.key.empty() || c.block || !FactorOf(c.value, &s.atEmpty)) {
+            *why = "empty: " + Label(c) + " must be a number from -1 to 1 with at most five decimals";
+            return false;
+        }
+        out->push_back(s);
+    }
+    return true;
+}
+
+}  // namespace
+
 void ParseFile(const std::string& text, const std::string& fileName, std::vector<Rule>* out, std::vector<Problem>* problems) {
     std::vector<Node> top;
     std::string error;
@@ -49,8 +78,20 @@ void ParseFile(const std::string& text, const std::string& fileName, std::vector
         bool ok = true;
         for (const Node& c : e.children) {
             int64_t* target = c.key == "attacking" ? &r.attacking : c.key == "defending" ? &r.defending : nullptr;
-            if (!target) {
-                problems->push_back({fileName, c.line, e.key + ": unknown key " + Label(c) + " (expected attacking or defending)"});
+            std::vector<std::string>* words = c.key == "weapon" ? &r.weapons : c.key == "module" ? &r.modules : nullptr;
+            std::string why;
+            if (words) {
+                if (!ScriptTree::ListOf(c, words, &why) || words->empty()) {
+                    problems->push_back({fileName, c.line, e.key + ": " + c.key + " takes one name or a list" + (why.empty() ? "" : ": " + why)});
+                    ok = false;
+                }
+            } else if (c.key == "empty") {
+                if (!ReadEmpty(c, &r.empty, &why)) {
+                    problems->push_back({fileName, c.line, e.key + ": " + why});
+                    ok = false;
+                }
+            } else if (!target) {
+                problems->push_back({fileName, c.line, e.key + ": unknown key " + Label(c) + " (expected attacking, defending, weapon, module or empty)"});
                 ok = false;
             } else if (c.block || !ShareOf(c.value, target)) {
                 problems->push_back({fileName, c.line, e.key + ": " + c.key + " must be a number from 0 to 1 with at most five decimals"});
@@ -59,6 +100,10 @@ void ParseFile(const std::string& text, const std::string& fileName, std::vector
         }
         if (ok && r.attacking == 0 && r.defending == 0) {
             problems->push_back({fileName, e.line, e.key + ": neither attacking nor defending is above 0"});
+            ok = false;
+        }
+        if (ok && !r.empty.empty() && !r.byDesign()) {
+            problems->push_back({fileName, e.line, e.key + ": empty needs weapon or module, to say whose stats fall"});
             ok = false;
         }
         if (ok)
@@ -83,6 +128,13 @@ void Merge(std::vector<Rule>* all, const std::vector<Rule>& rules, std::vector<P
     }
 }
 
+// a x b / c rounded down, for a, b >= 0 and c > 0 with a result that fits in 64 bits.
+static int64_t MulDiv(int64_t a, int64_t b, int64_t c) {
+    int64_t high = 0, rest = 0;
+    int64_t low = _mul128(a, b, &high);
+    return _div128(high, low, c, &rest);
+}
+
 int64_t HourlyUse(int64_t rate, int64_t full, int64_t carried) {
     // The engine caps amounts at 9.2e13; a template's need is far below this, so nothing overflows.
     if (rate <= 0 || full <= 0 || carried <= 0 || full > INT64_MAX / kOne) return 0;
@@ -94,10 +146,25 @@ int64_t DesignUse(int64_t amount, int64_t use, int64_t carried) {
     if (amount <= 0 || use <= 0 || carried <= 0) return 0;
     if (amount >= carried) return use < amount ? use : amount;
     if (use >= carried) return amount;
-    // amount < carried and use < carried: the 128-bit quotient fits.
-    int64_t high = 0, rest = 0;
-    int64_t low = _mul128(amount, use, &high);
-    return _div128(high, low, carried, &rest);
+    return MulDiv(amount, use, carried);
+}
+
+int64_t LoadOfGuns(int64_t full, int64_t usingGuns, int64_t neededGuns) {
+    if (full <= 0 || usingGuns <= 0) return 0;
+    if (neededGuns <= 0 || usingGuns >= neededGuns) return full;
+    return MulDiv(full, usingGuns, neededGuns);
+}
+
+int64_t FillOf(int64_t carried, int64_t full) {
+    if (full <= 0 || carried >= full) return kOne;
+    return carried <= 0 ? 0 : MulDiv(kOne, carried, full);
+}
+
+int64_t Weakened(int64_t share, int64_t atEmpty, int64_t fill) {
+    int64_t factor = kOne + atEmpty * (kOne - fill) / kOne;
+    bool negative = share < 0;
+    int64_t v = MulDiv(negative ? -share : share, factor, kOne);
+    return negative ? -v : v;
 }
 
 }  // namespace Econs

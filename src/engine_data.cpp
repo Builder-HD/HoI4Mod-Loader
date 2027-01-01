@@ -64,6 +64,7 @@ CountryAir_t g_countryAirPlanes = nullptr;
 WingRegion_t g_wingRegion = nullptr;
 WingPlanes_t g_wingPlanes = nullptr;
 uint32_t g_airWings = 0, g_airWingCount = 0, g_regionIdField = 0;
+uint32_t g_countries = 0;  // gamestate -> country list, by tag; its count is 0xc further
 
 // A CPdxArray-style list { T* data @list, int count @count } of pointers.
 struct PtrList {
@@ -107,6 +108,10 @@ void ResolveData() {
         Log("ERROR: data triggers: the two tag->country call sites disagree; region_control disabled");
         g_countryAir = nullptr;
         g_tagToCountry = nullptr;
+    }
+    if (g_tagToCountry) {
+        const uint8_t* list = SigFindIn((const uint8_t*)g_tagToCountry, kCountryListRange, kCodeCountryList);
+        if (list) g_countries = Rd<uint32_t>(list, kCodeCountryListDisp);
     }
     if (HaveRegionControl())
         Log("Data triggers: region naval +0x%x, diplomacy +0x%x, relation war +0x%x", g_regionNavalOffset, g_diplomacyOffset,
@@ -607,6 +612,28 @@ void* CountryByTag(int tag) {
     if (tag <= 0 || !g_tagToCountry || !GameState()) return nullptr;
     return g_tagToCountry(&tag);
 }
+
+int CountrySlots() {
+    void* gs = g_countries ? GameState() : nullptr;
+    int n = gs ? Rd<int>(gs, g_countries + 0xc) : 0;
+    return n > 0 && n < 100000 && Rd<void*>(gs, g_countries) ? n : 0;
+}
+void* CountryInSlot(int slot) { return slot > 0 && slot < CountrySlots() ? Rd<void**>(GameState(), g_countries)[slot] : nullptr; }
+uint32_t CountryProductionOffset() { return g_countryProduction; }
+
+void* const* NavalUnitShips(void* navalUnit, int* count) {
+    const uint8_t* ships = g_shipsOf ? g_shipsOf(navalUnit) : nullptr;
+    *count = ships ? Rd<int>(ships, kShipCount) : 0;
+    return ships ? Rd<void* const*>(ships, 0) : nullptr;
+}
+
+void* const* CountryWingGroups(void* country, int* count) {
+    void* air = HavePlanes() ? g_countryAirPlanes(country) : nullptr;
+    PtrList l = ListAt(air, g_airWings, g_airWingCount);
+    *count = l.count;
+    return l.data;
+}
+const uint8_t* WingPlanesCode() { return (const uint8_t*)g_wingPlanes; }
 
 // relation(a -> b): a's diplomatic view of b, or null.
 static void* Relation(int tagA, int tagB) {

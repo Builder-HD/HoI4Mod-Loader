@@ -747,4 +747,9 @@ void SetEngineEventsRunning(bool running) {
     }
 }
 
+void CombatSideUnits(uint32_t* list, uint32_t* count) {
+    *list = g_sideUnits;
+    *count = g_sideCount;
+}
+
 }  // namespace Engine

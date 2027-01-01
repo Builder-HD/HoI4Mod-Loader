@@ -80,6 +80,39 @@ int main() {
     while (left > 0 && hours < 100) left -= DesignUse(left, HourlyUse(3000, 1000 * kOne, left), left), ++hours;
     Check(left == 0 && hours == 34, "34 hours");
 
+    // By design: weapon, module, empty.
+    for (const char* good : {"-0.7", "0.7", "-1", "1", "-0.00001"}) Check(FactorOf(good, &v), good);
+    Check(FactorOf("-0.7", &v) && v == -70000, "-0.7 is exact");
+    for (const char* wrong : {"", "-", "--1", "-1.1", "1.1", "-0.000001"}) Check(!FactorOf(wrong, &v), wrong);
+    rules.clear();
+    problems.clear();
+    ParseFile("he = {\n attacking = 0.01\n weapon = artillery_equipment\n module = { shell_he shell_mixed }\n empty = { soft_attack = -0.7 defense = 0.1 }\n}\n"
+              "a = { attacking = 0.1 empty = { soft_attack = -0.5 } }\nb = { attacking = 0.1 module = x empty = { soft_attack = -2 } }\n"
+              "c = { attacking = 0.1 module = { } }\nd = { attacking = 0.1 module = { x = y } }\ne = { attacking = 0.1 module = x empty = -0.5 }\n",
+              "d.txt", &rules, &problems);
+    Check(rules.size() == 1 && rules[0].byDesign() && rules[0].weapons == std::vector<std::string>{"artillery_equipment"} &&
+              rules[0].modules == std::vector<std::string>({"shell_he", "shell_mixed"}),
+          "weapon and module lists");
+    Check(rules.size() == 1 && rules[0].empty.size() == 2 && rules[0].empty[0].stat == "soft_attack" && rules[0].empty[0].atEmpty == -70000 &&
+              rules[0].empty[1].atEmpty == 10000,
+          "empty");
+    Check(HasProblem(problems, "a: empty needs weapon or module"), "empty without a user");
+    Check(HasProblem(problems, "b: empty: soft_attack must be"), "empty out of range");
+    Check(HasProblem(problems, "c: module takes"), "an empty list");
+    Check(HasProblem(problems, "d: module takes"), "not a list");
+    Check(HasProblem(problems, "e: empty takes a block"), "empty is no block");
+    Check(LoadOfGuns(36 * kOne, 36 * kOne, 36 * kOne) == 36 * kOne, "all guns use it");
+    Check(LoadOfGuns(36 * kOne, 9 * kOne, 36 * kOne) == 9 * kOne, "a quarter of the guns");
+    Check(LoadOfGuns(36 * kOne, 50 * kOne, 36 * kOne) == 36 * kOne, "more guns than wanted");
+    Check(LoadOfGuns(36 * kOne, 0, 36 * kOne) == 0 && LoadOfGuns(0, 5, 5) == 0, "no guns, no load");
+    Check(LoadOfGuns(90000000000000, 1, 3) == 30000000000000, "large amounts don't overflow");
+    Check(FillOf(0, 36 * kOne) == 0 && FillOf(18 * kOne, 36 * kOne) == 50000 && FillOf(40 * kOne, 36 * kOne) == kOne, "fill");
+    Check(FillOf(0, 0) == kOne, "a template that wants none is never empty");
+    Check(Weakened(1000000, -70000, 0) == 300000, "nothing left");
+    Check(Weakened(1000000, -70000, 50000) == 650000, "half left");
+    Check(Weakened(1000000, -70000, kOne) == 1000000 && Weakened(1000000, -kOne, 0) == 0, "full, and all lost");
+    Check(Weakened(-1000000, -70000, 0) == -300000 && Weakened(1000000, 50000, 0) == 1500000, "negative shares and gains");
+
     std::printf("equipment_consumption_test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }
