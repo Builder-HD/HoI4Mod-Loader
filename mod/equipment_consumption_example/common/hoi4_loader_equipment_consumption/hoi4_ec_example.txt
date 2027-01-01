@@ -41,11 +41,16 @@ hoi4_ec_torpedoes = {
 	per_ship = 0.05
 	module = { ship_torpedo ship_torpedo_sub }
 }
+# Bombs: only when the planes attack something. CAS: a land battle in its air zone; strategic bombers:
+# a building. per_plane then counts for each attack (at most one every 8 hours).
 hoi4_ec_bombs = {
-	per_plane = 0.002
+	per_plane = 0.02
 	mission = { cas strategic_bomber naval_bomber port_strike attack_logistics }
+	when = battle
 }
+# Aircraft ammunition: only in fights with other planes. when = always would use it every hour in the air.
 hoi4_ec_aircraft_ammo = {
-	per_plane = 0.001
+	per_plane = 0.01
 	mission = { air_superiority interception }
+	when = battle
 }
