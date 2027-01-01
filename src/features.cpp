@@ -42,6 +42,7 @@ static Feature g_features[] = {
     {"production_line_pause", Tier::Engine, &ProductionLinePauseInit, "lifecycle", false, 0},
     {"province_terrain", Tier::Engine, &ProvinceTerrainInit, "lifecycle", false, 0},
     {"engine_on_actions", Tier::Engine, &EngineOnActionsInit, "lifecycle", false, 0},
+    {"continuous_research", Tier::Engine, &ContinuousResearchInit, "lifecycle", false, 0},
     {"map_adjacency", Tier::Engine, &MapAdjacencyInit, "lifecycle", false, 0},
     {"equipment_conversion", Tier::Engine, &EquipmentConversionInit, "lifecycle", false, 0},
     {"attention_area", Tier::Engine, &AttentionAreaInit, "lifecycle", false, 0},

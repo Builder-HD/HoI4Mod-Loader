@@ -1,0 +1,70 @@
+# A continuous research: an ordinary technology, listed in common/hoi4_loader_continuous_research.
+technologies = {
+	hoi4_cr_armor_speed = {
+		research_cost = 0.1   # short, to see the cycles quickly (1 is about 100 days)
+
+		# The Armor tab: one folder with No Step Back, the other without. Their gridboxes:
+		# tools/make_research_example.py.
+		folder = {
+			name = nsb_armour_folder
+			position = { x = 0 y = 0 }
+		}
+		folder = {
+			name = armour_folder
+			position = { x = 0 y = 0 }
+		}
+
+		# Without hoi4_loader it would be an ordinary technology with nothing to give. The game takes
+		# the technology out of its slot once this is false, so it also caps the cycles.
+		allow = {
+			hoi4_loader_feature_continuous_research = yes
+			NOT = { check_variable = { hoi4_cr_armor_speed_level > 9 } }
+		}
+
+		# Runs at the end of every cycle.
+		on_research_complete = {
+			add_to_variable = { hoi4_cr_armor_speed_level = 1 }
+			# The next cycle costs more: 1x, 1.2x, 1.44x ... (add_to_variable gives even steps).
+			if = {
+				limit = { check_variable = { hoi4_cr_armor_cost = 0 } }
+				set_variable = { hoi4_cr_armor_cost = 1 }
+			}
+			multiply_variable = { hoi4_cr_armor_cost = 1.2 }
+			add_equipment_bonus = {
+				name = hoi4_cr_armor_speed
+				bonus = { armor = { maximum_speed = 0.05 instant = yes } }
+			}
+			# The game's own "research finished" window opens after this. For a popup of your own as
+			# well, add: country_event = { id = my_events.1 }
+		}
+
+		ai_will_do = { factor = 0 }   # an AI would never pick something else again
+		categories = { armor }
+	}
+
+	# The same with reset_on_stop: stopping loses the current cycle. Every cycle costs the same, and
+	# there are at most 5.
+	hoi4_cr_industry = {
+		research_cost = 0.2
+		folder = {
+			name = industry_folder
+			position = { x = 0 y = 0 }
+		}
+		allow = {
+			hoi4_loader_feature_continuous_research = yes
+			NOT = { check_variable = { hoi4_cr_industry_level > 4 } }
+		}
+		on_research_complete = {
+			add_to_variable = { hoi4_cr_industry_level = 1 }
+			# A dynamic modifier that reads a variable: one entry that grows.
+			add_to_variable = { hoi4_cr_industry_output = 0.02 }
+			if = {
+				limit = { NOT = { has_dynamic_modifier = { modifier = hoi4_cr_industry_modifier } } }
+				add_dynamic_modifier = { modifier = hoi4_cr_industry_modifier }
+			}
+			force_update_dynamic_modifier = yes
+		}
+		ai_will_do = { factor = 0 }
+		categories = { industry }
+	}
+}

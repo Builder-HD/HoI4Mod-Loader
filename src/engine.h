@@ -931,4 +931,24 @@ void SetEngineEventsRunning(bool running);  // true while a game runs (after its
 // functions are unresolved or a fault was contained (then *result is unset).
 bool WithCountryScope(int tag, bool (*fn)(const void* scope, void* ctx), void* ctx, bool* result);
 
+// --- Continuous research (continuous_research; engine_continuous_research.cpp, NOTES.md Part Z) --
+void ResolveContinuousResearch();
+bool HaveContinuousResearch();
+// Called as a slot completes: does this technology start over?
+using ResearchRepeats_t = bool (*)(const char* technology);
+using ResearchFault_t = void (*)(const char* where);  // a hook faulted: all of them are vanilla from now on
+bool HookContinuousResearch(ResearchRepeats_t repeats, ResearchFault_t onFault);
+// Whether taking this technology out of its slot throws its progress away (vanilla keeps it).
+using ResearchResets_t = bool (*)(const char* technology);
+void SetResearchReset(ResearchResets_t resets);
+// Whether this technology gets the wide box with its name in the research tree.
+using ResearchWide_t = bool (*)(const char* technology);
+bool HaveResearchWideBox();
+bool HookResearchWideBox(ResearchWide_t wide);
+// Rising cost: the name of the country variable that multiplies this technology's cost, or null.
+using ResearchCostVariable_t = const char* (*)(const char* technology);
+bool HaveResearchCost();
+bool HookResearchCost(ResearchCostVariable_t variable);
+void ResetResearchCost();  // before a game is entered
+
 }  // namespace Engine

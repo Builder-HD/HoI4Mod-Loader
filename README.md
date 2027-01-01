@@ -55,6 +55,10 @@ Take the `hoi4_loader-v….zip` file under **Assets**, not "Source code".
 have. Click it to remove one level. During a war the removal cooldown applies, as for other
 buildings.
 
+**Continuous research** is a Hearts of Iron III mechanic reworked for Hearts of Iron IV: a mod can
+add technologies that are researched again and again, with a bonus each time. See
+[MODDING.md](MODDING.md), "Continuous research".
+
 ## Uninstall
 
 1. Quit the game.

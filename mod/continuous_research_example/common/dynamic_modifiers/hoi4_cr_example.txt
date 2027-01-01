@@ -1,0 +1,5 @@
+hoi4_cr_industry_modifier = {
+	enable = { always = yes }
+	icon = GFX_idea_generic_production_bonus
+	industrial_capacity_factory = hoi4_cr_industry_output
+}

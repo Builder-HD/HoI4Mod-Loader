@@ -162,6 +162,7 @@ bool ProductionTabsInit();      // plugin_production_tabs.cpp
 bool ProductionLinePauseInit(); // plugin_production_pause.cpp
 bool ProvinceTerrainInit();     // plugin_province_terrain.cpp
 bool EngineOnActionsInit();     // plugin_engine_on_actions.cpp
+bool ContinuousResearchInit();  // plugin_continuous_research.cpp
 bool MapAdjacencyInit();        // plugin_map_adjacency.cpp
 bool EquipmentConversionInit();  // plugin_equipment_conversion.cpp
 bool AttentionAreaInit();        // plugin_attention_area.cpp

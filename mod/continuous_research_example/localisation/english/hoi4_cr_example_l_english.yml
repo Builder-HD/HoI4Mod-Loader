@@ -1,0 +1,6 @@
+﻿l_english:
+ hoi4_cr_armor_speed:0 "Improve Speed"
+ hoi4_cr_armor_speed_desc:0 "Continuous research: every completed cycle gives armor §G+5%§! maximum speed, and the research starts over. At most 10 cycles."
+ hoi4_cr_industry:0 "Improve Industry Capacity"
+ hoi4_cr_industry_desc:0 "Continuous research: every completed cycle gives §G+2%§! factory output, and the research starts over. Stopping it loses the current cycle's progress. At most 5 cycles."
+ hoi4_cr_industry_modifier:0 "Improved Industry Capacity"
