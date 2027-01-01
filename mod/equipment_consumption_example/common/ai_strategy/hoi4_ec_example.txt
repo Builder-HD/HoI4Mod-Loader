@@ -1,0 +1,173 @@
+# The AI keeps a stock of every kind: factories are added while it is low and taken off again once it isn't.
+hoi4_ec_he_1 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_military_factories > 2
+		has_equipment = { hoi4_ec_he_shells < 1000 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_he_shells
+		value = 1
+	}
+}
+hoi4_ec_he_2 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_military_factories > 10
+		has_equipment = { hoi4_ec_he_shells < 2000 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_he_shells
+		value = 1
+	}
+}
+hoi4_ec_he_3 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_military_factories > 30
+		has_equipment = { hoi4_ec_he_shells < 4000 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_he_shells
+		value = 3
+	}
+}
+hoi4_ec_at_1 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_military_factories > 5
+		has_equipment = { hoi4_ec_at_shells < 100 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_at_shells
+		value = 1
+	}
+}
+hoi4_ec_smoke_1 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_military_factories > 5
+		has_equipment = { hoi4_ec_smoke_shells < 100 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_smoke_shells
+		value = 1
+	}
+}
+hoi4_ec_anti_air_1 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_military_factories > 5
+		has_equipment = { hoi4_ec_anti_air_shells < 200 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_anti_air_shells
+		value = 1
+	}
+}
+hoi4_ec_naval_1 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_naval_factories > 2
+		num_of_military_factories > 5
+		has_equipment = { hoi4_ec_naval_shells < 500 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_naval_shells
+		value = 1
+	}
+}
+hoi4_ec_naval_2 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_naval_factories > 15
+		num_of_military_factories > 5
+		has_equipment = { hoi4_ec_naval_shells < 3000 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_naval_shells
+		value = 2
+	}
+}
+hoi4_ec_torpedoes_1 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_naval_factories > 2
+		num_of_military_factories > 5
+		has_equipment = { hoi4_ec_torpedoes < 300 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_torpedoes
+		value = 1
+	}
+}
+hoi4_ec_bombs_1 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_military_factories > 5
+		has_equipment = { hoi4_ec_bombs < 500 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_bombs
+		value = 1
+	}
+}
+hoi4_ec_bombs_2 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_military_factories > 30
+		has_equipment = { hoi4_ec_bombs < 1500 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_bombs
+		value = 2
+	}
+}
+hoi4_ec_aircraft_ammo_1 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_military_factories > 5
+		has_equipment = { hoi4_ec_aircraft_ammo < 500 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_aircraft_ammo
+		value = 1
+	}
+}
+hoi4_ec_aircraft_ammo_2 = {
+	allowed = { always = yes }
+	enable = {
+		num_of_military_factories > 30
+		has_equipment = { hoi4_ec_aircraft_ammo < 1500 }
+	}
+	abort_when_not_enabled = yes
+	ai_strategy = {
+		type = equipment_production_min_factories_archetype
+		id = hoi4_ec_aircraft_ammo
+		value = 2
+	}
+}

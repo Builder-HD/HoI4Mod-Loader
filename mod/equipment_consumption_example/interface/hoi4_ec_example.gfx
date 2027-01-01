@@ -1,0 +1,15 @@
+# Module pictures: the game's own.
+spriteTypes = {
+	spriteType = { name = "GFX_EMI_hoi4_ec_he" textureFile = "gfx/interface/equipmentdesigner/tanks/modules/tank_module_extra_ammo_storage.dds" }
+	spriteType = { name = "GFX_EMI_hoi4_ec_at" textureFile = "gfx/interface/equipmentdesigner/tanks/modules/tank_module_wet_ammo_storage.dds" }
+	spriteType = { name = "GFX_EMI_hoi4_ec_smoke" textureFile = "gfx/interface/equipmentdesigner/tanks/modules/tank_module_smoke_launcher.dds" }
+	# Pictures of the equipment in the production list: GFX_<equipment>_medium.
+	spriteType = { name = "GFX_hoi4_ec_he_shells_1_medium" textureFile = "gfx/interface/technologies/basic_heavy_shell.dds" }
+	spriteType = { name = "GFX_hoi4_ec_at_shells_1_medium" textureFile = "gfx/interface/technologies/basic_medium_shell.dds" }
+	spriteType = { name = "GFX_hoi4_ec_smoke_shells_1_medium" textureFile = "gfx/interface/technologies/basic_light_shell.dds" }
+	spriteType = { name = "GFX_hoi4_ec_anti_air_shells_1_medium" textureFile = "gfx/interface/technologies/explosive_ammo_equipment.dds" }
+	spriteType = { name = "GFX_hoi4_ec_naval_shells_1_medium" textureFile = "gfx/interface/technologies/basic_heavy_shell.dds" }
+	spriteType = { name = "GFX_hoi4_ec_torpedoes_1_medium" textureFile = "gfx/interface/technologies/basic_torpedo.dds" }
+	spriteType = { name = "GFX_hoi4_ec_bombs_1_medium" textureFile = "gfx/interface/technologies/bba_tech_early_bombs.dds" }
+	spriteType = { name = "GFX_hoi4_ec_aircraft_ammo_1_medium" textureFile = "gfx/interface/technologies/basic_light_shell.dds" }
+}

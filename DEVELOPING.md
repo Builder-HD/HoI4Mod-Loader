@@ -70,6 +70,9 @@ src/plugin_engine_on_actions.cpp  engine_on_actions feature (on_action names, da
 src/engine_events.cpp         engine access for engine_on_actions (event hooks, marked passes, firing order)
 src/plugin_continuous_research.cpp  continuous_research feature (mods' lists of technologies)
 src/engine_continuous_research.cpp  engine access for it (the research completion hook)
+src/plugin_equipment_consumption.cpp  equipment_consumption feature (mods' lists of equipment divisions, ships and planes use up)
+src/equipment_consumption.cpp  equipment_consumption without engine access: parser, merging, arithmetic (tested)
+src/engine_consumption.cpp    engine access for it (battles, division equipment, design stats, air wings, stockpiles)
 src/plugin_map_adjacency.cpp  map_adjacency feature (border and state effects, trigger, hoi4_adj/hoi4_imp flags, game entry)
 src/engine_adjacency.cpp      engine access for map_adjacency (neighbour entries' border type, state impassable flag)
 src/script_tree.cpp           the Paradox script reader shared by the definition parsers

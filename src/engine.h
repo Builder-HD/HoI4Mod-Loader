@@ -22,6 +22,10 @@ struct EngineString {
 };
 static_assert(sizeof(EngineString) == 32, "EngineString must match MSVC std::string");
 
+namespace Econs {
+struct Rule;  // equipment_consumption.h
+}
+
 namespace Engine {
 
 // Resolves every symbol. Returns false only if nothing usable was found; individual groups
@@ -607,6 +611,13 @@ bool HaveArmies();
 bool HaveCountryDivisions();
 bool CountryDivisionList(int tag, std::vector<void*>* out);
 int UnitOwnerTag(const void* unit);
+int CountrySlots();             // the running game's country list, by tag; 0 if unknown
+void* CountryInSlot(int slot);  // null for a slot without a country
+uint32_t CountryProductionOffset();
+void* const* NavalUnitShips(void* navalUnit, int* count);
+void* const* CountryWingGroups(void* country, int* count);  // its groups of air wings
+const uint8_t* WingPlanesCode();
+void CombatSideUnits(uint32_t* list, uint32_t* count);  // offsets of a battle side's units; 0 if unknown
 // The character with this id token among the country's own characters (has_character's lookup),
 // or null. Works in new games and after loading a save.
 void* CountryCharacterByToken(int tag, int token);
@@ -712,6 +723,7 @@ Route DivisionRoute(void* unit, void* to, int64_t* time, int* steps = nullptr, i
 // starts. Graphics only: nothing here reads or writes game state beyond equipment data.
 void ResolveAirScenarios();
 bool HaveAirScenarios();
+uint32_t EquipmentTypeNameOffset();  // CEquipmentType -> its name; 0 if unresolved
 int AirSlotCount();
 const char* AirSlotName(int slot);  // the game's name table entry
 bool AirEntityExists(const char* name);  // the entity database's lookup (logs nothing)
@@ -984,5 +996,26 @@ using ResearchCostVariable_t = const char* (*)(const char* technology);
 bool HaveResearchCost();
 bool HookResearchCost(ResearchCostVariable_t variable);
 void ResetResearchCost();  // before a game is entered
+
+// The hourly tick, shared: fn runs after each one (main thread, the same game hour on every machine),
+// after engine_on_actions has fired the tick's events. Init only; at most 8.
+bool HaveHourlyTick();
+bool AfterHourlyTick(void (*fn)());
+
+// --- Equipment consumption (equipment_consumption; engine_consumption.cpp, NOTES.md Part Y) -------
+void ResolveConsumption();
+bool HaveConsumption();
+bool HaveConsumptionStats();    // can a design's stats fall when the equipment runs out?
+bool HaveConsumptionModules();  // can a rule ask for a design's modules?
+bool HaveConsumptionShips();    // can ships in naval battles draw on the stockpile?
+bool HaveConsumptionPlanes();   // can planes on missions?
+bool HaveConsumptionAirBattles();  // can air fights and attacks be seen?
+using ConsumptionFault_t = void (*)();  // main thread; nothing is used any more
+// The rules stay where they are and don't change once a game is entered.
+bool HookConsumption(const std::vector<Econs::Rule>* rules, ConsumptionFault_t onFault);
+// The rules' tokens and stat ids are filled in: designs' stats may fall from now on. Before any game.
+void ConsumptionRulesReady();
+bool StartConsumption();  // a game was entered; false if its list of battles is not found
+void StopConsumption();   // before a game is entered
 
 }  // namespace Engine

@@ -1,0 +1,18 @@
+# What a gun can be set up to fire: up to three kinds, one per slot. What running out costs is in
+# common/hoi4_loader_equipment_consumption.
+equipment_modules = {
+	hoi4_ec_he = {
+		category = hoi4_ec_shells
+		multiply_stats = { soft_attack = 0.1 }
+		add_stats = { build_cost_ic = 0.2 }
+	}
+	hoi4_ec_at = {
+		category = hoi4_ec_shells
+		add_stats = { hard_attack = 8 ap_attack = 40 build_cost_ic = 0.3 }
+	}
+	hoi4_ec_smoke = {
+		category = hoi4_ec_shells
+		multiply_stats = { defense = 0.25 breakthrough = 0.1 }
+		add_stats = { build_cost_ic = 0.2 }
+	}
+}

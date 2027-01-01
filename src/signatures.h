@@ -1640,6 +1640,87 @@ SIG(kSigScopeCountryVariables, "48 83 C1 18 E8 ?? ?? ?? ?? 84 C0 74 ?? 45 33 C9 
 static const size_t kSigScopeCountryVariablesDisp = 0x2f;
 SIG(kSigVariableSlot, "4C 89 44 24 18 48 83 EC 48 8B 42 08 48 83 C1 10 4C 8B 0A 4C 8B DA 41 B8 C5 9D 1C 81 85 C0 7E ?? 44 8B D0 41 0F B6 11 4D 8D 49 01 41 33 D0 44 69 C2 93 01 00 01 49 83 EA 01 75 ?? 48 8D 44 24 60 4D 8B CB 48 8D 54 24 30 48 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 44 24 30 48 83 C0 28")
 
+// --- Equipment consumption (equipment_consumption, NOTES.md Part Y; addresses 1.20.1) ------------
+// An equipment pool's Add(pool, design, +/- amount) (0x1410963c0, start): design->type [disp32 +0x1b],
+// type->archetype [disp32 +0x2f]. The pool: archetypes at +8 (0x18 each), count +0x14.
+SIG(kSigPoolAdd, "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 56 41 57 48 83 EC 30 48 8B 82 ?? ?? ?? ?? 33 FF 49 8B D8 4C 8B FA 48 8B F1 8B EF 4C 8B 98 ?? ?? ?? ?? 48 63 41 14 45 8B 93 ?? ?? ?? ?? 85 C0 7E ?? 48 8B 56 08")
+static const size_t kSigPoolAddTypeDisp = 0x1b, kSigPoolAddArchetypeDisp = 0x2f, kSigPoolAddAmounts = 0x131;
+// Its end: the archetype's total at [+0x10], the design's entry at pool->[+0x20] + 0x10 * i, amount +8.
+CODE(kCodePoolAddAmounts, "48 8B 4E 08 49 B9 ?? ?? ?? ?? ?? ?? ?? ?? 49 B8 ?? ?? ?? ?? ?? ?? ?? ?? 4A 8B 54 31 10 48 03 D3 49 3B D1 7E 05 49 8B D1 EB 08 49 3B D0 7D 03 49 8B D0 4A 89 54 31 10 48 63 D5 48 C1 E2 04 48 03 56 20 48 8B 4A 08 48 03 CB")
+// A division gets a template (0x140ced070, at +0x18): division->template [disp32 +0x24], the
+// template's need [disp32 +0x2b], the division's pool (lea at +0x7f), the need's lookup by archetype
+// (call at +0xb4).
+SIG(kSigUnitSetTemplate, "48 8B F9 48 8B 81 ?? ?? ?? ?? 48 85 C0 0F 85 ?? ?? ?? ?? 48 8B 81 ?? ?? ?? ?? 48 89 81 ?? ?? ?? ?? 48 89 91 ?? ?? ?? ?? 4C 8D BA ?? ?? ?? ?? B8 ?? ?? ?? ?? 48 85 D2 4C 0F 44 F8")
+static const size_t kSigUnitSetTemplateDisp = 0x24, kSigUnitSetTemplateNeedDisp = 0x2b, kSigUnitSetTemplatePoolLea = 0x7f,
+                    kSigUnitSetTemplateLookupCall = 0xb4;
+CODE(kCodeUnitTemplatePool, "48 8D 8F ?? ?? ?? ?? E8")
+// The need's lookup (0x1410980f0): pairs at +8 (archetype, amount at +8; 0x10 each), count +0x14.
+CODE(kCodeNeedLookup, "4D 8B 88 ?? ?? ?? ?? 41 80 79 10 00 74 ?? 48 63 41 14 45 33 C0 85 C0 7E ?? 4C 8B 59 08 4C 8B D0 49 8B C3 33 C9 4C 39 08 74 ?? 41 FF C0 48 FF C1 48 83 C0 10 49 3B CA 7C ?? 48 C7 02 00 00 00 00 48 8B C2 C3 49 63 C0 48 C1 E0 04 49 03 C3 74 ?? 48 8B 40 08")
+// A battle side's average against the other side (0x14134adc0, start): is this side the attacker
+// [disp32 +0xf]; if so the other is battle->[disp8 +0x24], else battle->[disp8 +0x2f]; its divisions
+// in the front line, count [disp32 +0x33], list (load at +0x5e).
+SIG(kSigCombatFront, "40 53 56 41 54 41 56 41 57 48 83 EC 40 80 B9 ?? ?? ?? ?? 00 4C 8B FA 4C 8B F1 74 ?? E8 ?? ?? ?? ?? 4C 8B 50 ?? EB ?? E8 ?? ?? ?? ?? 4C 8B 50 ?? 4D 63 82 ?? ?? ?? ??")
+static const size_t kSigCombatFrontFlagDisp = 0xf, kSigCombatFrontDefenderDisp = 0x24, kSigCombatFrontAttackerDisp = 0x2f,
+                    kSigCombatFrontCountDisp = 0x33, kSigCombatFrontListLoad = 0x5e;
+CODE(kCodeCombatFrontList, "4D 8B 82 ?? ?? ?? ?? 4D 8B CB 0F 1F 84 00 00 00 00 00 49 8B 08 4D 8D 40 08")
+// A division's stats (0x140befe60, start; hooked; runs on worker threads): (template + n, out, pool,
+// manpower, archetypes only, stats out, ...; 10 arguments). In it (SigFindIn kStatsNeedRange): the
+// template's need, lea r9,[template + n + disp32 at +3]; and (kStatsAddRange) AddDesign (E8 at +0x16).
+SIG(kSigDivisionStats, "48 89 5C 24 20 4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 0F 29 B4 24 ?? ?? ?? ?? 49 8B D9 49 8B F0 48 8B FA 4C 8B F1 45 33 ED")
+static const size_t kStatsNeedRange = 0x200, kStatsAddRange = 0x1200;
+CODE(kCodeStatsNeed, "4D 8D 8E ?? ?? ?? ?? 49 8D 96 ?? ?? ?? ?? 4C 8B C6 48 8D 4D ?? E8")
+CODE(kCodeStatsAddDesign, "C6 44 24 28 00 48 89 74 24 20 48 8B 54 24 ?? 48 8B 8D ?? ?? ?? ?? E8")
+static const size_t kCodeStatsNeedDisp = 3, kCodeStatsAddDesignCall = 0x16;
+// AddDesign (0x1410a3550; hooked; it has a twin, so only reached by the call): (sum, battalion, design,
+// multiplier, fuel factor, max, support, slots). The stats are at sum + disp8 at +0x23 ...
+CODE(kCodeAddDesign, "40 53 48 83 EC 40 8B 84 24 88 00 00 00 48 8B D9 89 44 24 38 48 83 C2 40 0F B6 84 24 80 00 00 00 48 83 C1 ?? 88 44 24 30 0F B6 44 24 78 88 44 24 28 48 8B 44 24 70 48 89 44 24 20 E8")
+static const size_t kCodeAddDesignSumDisp = 0x23, kCodeAddDesignCall = 0x3b;
+// ... its callee: design->type [disp32 +0x2c], type->archetype [disp32 +0x33]; the adder (E8 at +0x71) ...
+CODE(kCodeAddDesignStats, "40 53 48 83 EC 50 44 0F B6 9C 24 88 00 00 00 48 8B DA 45 84 DB 75 05 4D 85 C9 74 5A 4C 8B 51 08 4D 85 D2 75 04 B2 01 EB 11 49 8B 80 ?? ?? ?? ?? 4C 3B 90 ?? ?? ?? ??")
+static const size_t kCodeAddDesignTypeDisp = 0x2c, kCodeAddDesignArchetypeDisp = 0x33, kCodeAddDesignAdder = 0x71;
+// ... in which (SigFindIn 0x40) stat 0 is at + disp8 at +3, 8 bytes each, in the order of the game's stat table.
+CODE(kCodeAdderFirstStat, "48 8D 79 ??")
+// A design's modules (in 0x1410a44f0, "has the modules an equipment limit asks for"): list [disp32 +3],
+// count [disp32 +0xc], 0x10 each, the module at +8. The test (E8 at +0x29): the module's name token at +8
+// or its category's at [disp8 +7].
+SIG(kSigDesignModules, "48 8B B5 ?? ?? ?? ?? 33 FF 48 63 AD ?? ?? ?? ?? 41 8B 1E 45 8B 7E 04 48 C1 E5 04 48 03 EE 48 3B F5 74 ?? 48 8B 4E 08 8B D3 E8")
+static const size_t kSigDesignModulesDisp = 3, kSigDesignModulesCountDisp = 0xc, kSigDesignModulesTest = 0x29;
+CODE(kCodeModuleIs, "3B 51 ?? 74 08 3B 51 ?? 74 03 32 C0 C3 B0 01 C3")
+static const size_t kCodeModuleIsNameDisp = 2, kCodeModuleIsCategoryDisp = 7;
+// A wing's start of a mission (0x140fe98c0): the missions chosen [disp32 +0xd], the mission object inside
+// the wing [disp32 +0x2e]. In it (SigFindIn kWingActiveRange): the missions being flown, bits [disp32 +3],
+// 0 while the wing is at its base.
+SIG(kSigWingMission, "40 56 57 41 54 41 56 48 83 EC 48 83 B9 ?? ?? ?? ?? 00 4D 8B E0 4C 8B F2 48 8B F9 0F 84 ?? ?? ?? ?? 83 79 ?? 00 0F 8E ?? ?? ?? ?? 48 81 C1 ?? ?? ?? ?? E8")
+static const size_t kSigWingMissionObjectDisp = 0x2e, kWingActiveRange = 0x100;
+CODE(kCodeWingActive, "44 8B 8F ?? ?? ?? ?? 45 85 C9 75 ?? 8B CE 66 90 41 B9 01 00 00 00 41 D3 E1 44 85 CA 75 ?? FF C1 83 F9 12 7C")
+static const size_t kCodeWingActiveDisp = 3;
+// What a mission's planes cost in fuel: how many fly it, mission->[disp32 +0x2b] (an int).
+SIG(kSigMissionFlying, "40 53 48 83 EC 20 48 8B D9 F7 C2 FB F6 FF FF 74 ?? 48 8B 49 28 44 8B CA 48 8D 54 24 40 41 B8 33 00 00 00 E8 ?? ?? ?? ?? 48 63 8B ?? ?? ?? ?? 48 0F AF 08 B8 ?? ?? ?? ?? 48 89 0C 03")
+static const size_t kSigMissionFlyingDisp = 0x2b;
+// The planes of a group of wings (kSigPlanesWingPlanes' target, 0x140fe3f70, start): its wings [disp8 +3],
+// count [disp8 +9].
+CODE(kCodeWingPlanes, "48 8B 51 ?? 33 C0 48 63 49 ?? 4C 8D 04 CA 49 3B D0 74 ?? 0F 1F 40 00 66 0F 1F 84 00 00 00 00 00 48 8B 0A 48 83 C2 08 03 41 ?? 49 3B D0 75 F1 C3")
+static const size_t kCodeWingPlanesListDisp = 3, kCodeWingPlanesCountDisp = 9;
+// The end of tag -> country (SigFindIn kCountryListRange): gamestate->[disp32 +6], a list by tag.
+CODE(kCodeCountryList, "48 63 C8 48 8B 87 ?? ?? ?? ?? 48 8B 04 C8 48 83 C4 30 5F C3")
+static const size_t kCodeCountryListDisp = 6, kCountryListRange = 0x200;
+// A mission attacks one target (mission, its bit, target, planes still free, flag); every ground attack
+// comes through here. mission->[disp8 +0x45] = its wing. (0x14100a7e0)
+SIG(kSigAirAttack, "4C 89 4C 24 20 89 54 24 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 ?? 48 81 EC ?? ?? ?? ?? 45 33 E4 4C 8B F9 41 8B C4 44 89 65 ?? 89 45 ?? 4D 8B E9 89 45 ?? 49 8B F0 41 8B 01 8B DA 89 45 ?? 48 8B 41 ??")
+static const size_t kSigAirAttackWingDisp = 0x45;
+// One country's planes against the enemies in one region (region, province, country tag, own list, enemy
+// list). Lists: { entries, int, int count }, an entry 0x18 bytes: mission, int planes (of the enemy: those
+// spotted), int left. mission->[disp32 +0x5b] = its planes. (0x141009560)
+SIG(kSigAirFight, "4C 89 4C 24 20 4C 89 44 24 18 89 54 24 10 48 89 4C 24 08 53 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 48 49 8B 39 33 DB 49 63 41 0C 4D 8B F9 4D 8B E8 4C 8B F1 44 8B E3 4C 8D 14 40 4A 8D 2C D7")
+static const size_t kSigAirFightPlanes = 0x59, kSigAirFightPlanesDisp = 0x5b, kAirFightRange = 0x2c0;
+CODE(kCodeAirFightPlanes, "8B B0 ?? ?? ?? ?? 74 ?? 38 1D")
+// In it (SigFindIn kAirFightRange): how many planes can shoot at one enemy, an int64 at [rip disp32 +0x20].
+CODE(kCodeAirFightCap, "48 63 84 24 ?? ?? ?? ?? 49 B9 09 E1 D1 C6 11 6B F1 29 48 69 C8 A0 86 01 00 49 8B C1 48 0F AF 0D ?? ?? ?? ??")
+static const size_t kCodeAirFightCapDisp = 0x20;
+// Whose wing it is: wing->[disp8 +0xf]->[disp8 +0x13]->[disp32 +0x16], a country tag. (0x140fe25b0)
+SIG(kSigWingOwner, "48 8D 81 ?? ?? ?? ?? 83 38 00 7F ?? 48 8B 41 ?? 48 8B 40 ?? 48 05 ?? ?? ?? ?? C3")
+static const size_t kSigWingOwnerGroupDisp = 0xf, kSigWingOwnerAirDisp = 0x13, kSigWingOwnerTagDisp = 0x16;
+
 #undef CODE
 #undef SIG
 #undef ANCHOR

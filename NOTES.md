@@ -9017,3 +9017,335 @@ loading (the log shows the loaded save, no errors).
 
 **Still to check in game:** a save with the technology in a slot, loaded without the loader; `allow`
 emptying the slot at the cap; the second example's bonus (no cycle of it completed yet); multiplayer.
+
+# Part Y: ammunition (`equipment_consumption`)
+
+Request (2027-01-01): find out how ammunition could work in HoI4 with the loader as the base. Y1-Y6 are
+the research and the proposed design. **Y3 was approved on 2027-01-01 and is built: Y7.** Ammunition per
+design (second half of Y6) is not approved yet.
+
+**Short answer.** Ammunition as ordinary equipment already works in script: factories build it, it is
+stockpiled, divisions carry it and are refilled, and running out weakens them. The one thing script
+can't do is use it up by fighting. So the loader needs one small, general feature: divisions in
+combat consume listed equipment every hour.
+
+## Y1: what script already does
+
+Probe mod (1.20.2.1 checksum-patched, single player, Italy 1936): an equipment `ammo_probe_shells`
+in the `need` of line artillery (1000) and support artillery (500), and in line artillery's
+`essential`.
+
+| Question | Result |
+|---|---|
+| Can it be built? | Yes, but the equipment's `type` must be one a production tab lists (Part O). `type = support` alone: listed nowhere, and no AI built it. `type = { infantry motorized support }` (as vanilla support equipment): listed. |
+| Does the AI build it? | Yes, without any hint, but slowly. Germany, no strategy: 0 -> 6137 of 14500 wanted by 27 Sep 1936. Soviets / France, `equipment_production_min_factories_archetype` = 2: 3803 of 43000 / 3008 of 14000. No stock built up in that time. |
+| Do divisions refill? | Yes: emptied divisions were refilled from the stockpile within 43 hours at most (ordinary reinforcement). |
+| Does running out hurt? | Only through `essential`. Without it: no combat stat changed except average reliability. With it, line artillery at 0 shells: soft attack 57.6 -> 31.6, hard attack 7.9 -> 5.9, two more stats (probably defense and breakthrough; names not verified) 173 -> 162 and 41.2 -> 31.2, maximum strength 204.7 -> 203.1. |
+| Does fighting use it up? | **No.** A division stayed at 500 through all its combat; countries lost only 1-2 through ordinary combat losses. |
+| Saves without the loader | Expected to load, since it is only equipment; not tested. |
+
+- `essential` follows the fill level: at half the shells the battalion counts as half filled. Several
+  essential items are weighted by production cost.
+- The production list showed a cost of 0.10 for `build_cost_ic = 0.02`, so very cheap items seem to
+  have a floor. One unit should stand for a crate, not a shell.
+- Divisions that exist before the equipment is available start empty (third run); with it available
+  from the start they began filled (first run). A mod must give starting stock in history.
+- Script can't change one division's equipment and has no trigger for its fill.
+- Vanilla has no ammunition system. BlackICE only has ammunition as equipment upgrades.
+
+**Emulated consumption** (shells written from outside, -5% of a full load per combat hour, one
+division, 75 combat hours): the load fell 500 -> 0, was refilled partly or fully between fights and
+was back at 500 afterwards. The loop "fight, run short, refill" works on vanilla's own mechanics.
+
+## Y2: engine findings (1.20.1 -> 1.20.2.1; for orientation only)
+
+Found in 1.20.1 and matched to 1.20.2.1 by code similarity. No signatures yet.
+
+| What | 1.20.1 | 1.20.2.1 | Similarity |
+|---|---|---|---|
+| equipment pool: add (pool, equipment, +/- amount) | `0x1410963c0` | `0x1410989a0` | 0.991 |
+| division stats, `essential` and fuel penalties | `0x140befe60` | `0x140bf1eb0` | 0.944 |
+| daily stat calculation (`CalculateActiveUnitStats`) | `0x140cec110` | `0x140cee170` | 0.884 |
+| recalculate one division now (CArmy vtable `+0xb0`, main thread only) | `0x140cebf60` | `0x140cedfc0` | 0.821 |
+| hourly fuel use of a division | `0x140cd73b0` | `0x140cd9400` | 0.947 |
+| hourly fuel update of a country | `0x141181a00` | `0x141184710` | 0.961 |
+| combat modifiers of a side's unit (out of supply etc.) | `0x141342e00` | `0x1413464f0` | 0.935 |
+| equipment losses in combat | `0x140cea220` | `0x140cec280` | 0.903 |
+
+- **Division** (`CArmy`): equipment pool `+0x348`, number of combats it is in `+0x1b4`, strength
+  `+0x420`, organisation `+0x428`, fuel `+0x620`, computed stats `*(+0x138) + 0xa0`, 8 bytes each.
+- **Pool:** archetype totals at `+8` (stride 0x18, count `+0x14`), entries at `+0x20` (equipment,
+  amount; stride 0x10, count `+0x2c`). Amounts are int64, 1.0 = 100000. Read and written in the
+  running 1.20.2.1 game; the changed load showed up in the division's stats.
+- Stats are recalculated once a day per division, at an hour that depends on its id, in parallel. A
+  shortage therefore acts within 24 hours without any extra call.
+- **Fuel is the model:** drained every hour in a serial loop, and scales the stats of each weapon that
+  needs it.
+- The loader already hooks the hourly tick (`HourlyDetour`, `engine_events.cpp`; serial, main thread,
+  the same game hour on every machine) and already reads land combats.
+
+## Y3: proposed design
+
+**Split:** the mod defines the ammunition, who carries it, the penalty, the cost and the AI. The loader
+only consumes. Nothing in the loader knows the word "ammunition", so the same feature can use up
+medical supplies, spare parts or anything else.
+
+```
+# common/hoi4_loader_equipment_consumption/my_mod.txt   (names are a proposal)
+artillery_shells = {        # an equipment archetype
+    attacking = 0.03        # share of a full load used per hour of combat
+    defending = 0.02
+}
+```
+
+**Decisions proposed:**
+1. Feature `equipment_consumption`, opt-in as every feature: no file, no change.
+2. Runs after the hourly tick for divisions in a land combat. It removes `share x full load`, never
+   below 0, with the engine's own pool add. A "full load" is what the template needs.
+3. A share of the load, not a number of shells: it stays right for every template.
+4. The penalty is vanilla's `essential`, and it acts at the daily recalculation. No forced
+   recalculation in version 1.
+5. Land combat only. Air, naval, bombardment and training are left for later.
+6. Fail safe: any fault logs the error and turns the feature off; divisions just stop consuming.
+
+**Possible later, each on its own approval:** a trigger for a division's fill of an equipment (script
+and AI can react); a country modifier on consumption; a penalty on attack only, or starting below a
+threshold as fuel does; air and naval.
+
+**Rejected:**
+- A tank per division like fuel: needs own save data, production, supply and UI. Equipment has them.
+- A new strategic resource: no stockpile, and nothing a division carries.
+- Script only (e.g. hourly or daily effects): can't reach one division's equipment.
+- Reusing fuel: one shared pool, already used by tanks and planes.
+
+## Y4: limits and risks
+
+- `essential` also lowers defence and a little strength, not just attack.
+- Refill can take about two days, so a load must last several days of fighting. 2-3% per hour is a
+  first guess, not a tested balance.
+- The AI fills demand slowly and doesn't know it will run out: mods need starting stock and probably
+  a production strategy. Whether the AI keeps up in a long war is not tested.
+- Every ammunition type is one more production line to manage for players and the AI.
+- Overhauls that replace the same battalion files need a compatibility patch. That is the mod's side.
+
+**Not checked:** multiplayer; game speed cost of the consumption; saving, loading and loading without the
+loader; 1.19.x (no copies here: signatures must decide, else the feature stays off); how the pool add
+behaves when called from the hourly hook (only its code was read; the tests wrote memory directly).
+
+## Y5: plan after approval (steps 1 and 2 done, see Y7)
+
+1. Signatures for the pool add and the offsets above, cross-checked; then the template's full load.
+2. The feature and its data file, a test mod, smoke test, docs.
+3. Owner's test: a fighting division's shells fall by the set share per hour; at 0 its soft attack
+   drops by the next day; it refills after the fight; a division not in combat loses nothing.
+4. Then balance, and multiplayer before any release.
+
+## Y6: ammunition per weapon and per design (owner's questions, 2027-01-01)
+
+From reading the 1.20.1 code; nothing here was run in game. Still no loader code.
+
+**Per weapon (AA guns use AA shells): covered by Y3.** `need` and `essential` belong to the
+battalion, so the AA battalion asks for AA shells and the artillery battalion for artillery shells. A
+division without AA guns never needs, carries or consumes AA shells.
+
+**Per design (a gun designed with HE needs HE shells): possible, needs a second loader part.**
+- The stat calculation (`0x140befe60`) goes through every design in the division's pool separately and
+  adds its stats with one multiplier per design (`0x1410a3550`; the fuel penalty is passed in here).
+  The loader could scale single stats of one design there. It runs in parallel for many divisions, so
+  the hook may only read.
+- The need is looked up by archetype in the template (`0x1410980f0`, template `+0x108`), not by
+  design. So vanilla can't make a division ask for HE only because its guns have an HE module.
+- The designer exists already: `equipment_designers` gives towed guns a designer with own slots.
+
+Proposed:
+
+```
+artillery_he_shells = {
+    attacking = 0.03
+    defending = 0.02
+    module = shell_he                       # only guns whose design has this module use it
+    empty = { soft_attack = -0.7 }          # at 0 shells; nothing at a full load
+}
+```
+
+1. Consumption and penalty count only the guns with the module. Two designs in one division: each
+   part uses its own shells.
+2. Each shell type names the stats it affects, e.g. HE soft attack, AT hard attack, smoke defense. These
+   shells stay out of `essential`, which would weaken the whole battalion.
+3. The battalion lists all shell types in `need`. Cost: a division also asks for a first load of types
+   its guns don't use, and looks under-equipped without them (at 0 shells the equipment status fell
+   from 1.00 to about 0.9, strength unchanged; Y1). Unused types are never consumed.
+4. Making the need itself follow the design would remove that flaw, but it touches reinforcement,
+   production demand and the AI. Not investigated; not proposed for a first version.
+
+**Lowering a debuff** (e.g. smoke softening a river or fort penalty): those penalties sit on the battalion
+and the combat, not on the design. Not investigated. Smoke as plain defense needs none of it.
+
+**Order:** Y3 first; this is a second step on top of it with its own approval.
+
+## Y7: as built (2027-01-01)
+
+`plugin_equipment_consumption.cpp` (files, feature), `equipment_consumption.cpp` (parser, arithmetic,
+unit test), `engine_consumption.cpp` (engine access). Modder docs: MODDING.md "Equipment consumption".
+
+**What it does**, after each hourly tick, on the main thread:
+1. Battles come from the `CCombatManager` inside the gamestate, found by its RTTI vtable (exactly one,
+   else off). Only `CLandCombat` and `CLandBorderWarCombat`; the list also holds other battle types.
+2. Each side's front-line list. Reserves use nothing. The side's own "attacks" flag must agree with its
+   place in the battle, else fault and off.
+3. Per division once an hour, also in several battles: the higher of `attacking` and `defending` if it
+   does both. Use = rate x the template's need, at most what it carries, split over its designs by
+   amount, rounded down. The result depends neither on the order of divisions nor of designs.
+4. Taken with the engine's pool add (negative amount), so archetype totals stay right.
+
+The hourly tick can be hooked only once, so `engine_events.cpp` now shares it (`AfterHourlyTick`).
+With nothing listed, nothing is hooked. A fault turns the feature off for the session.
+
+**Signatures** (one match each, offsets cross-checked in `tools/check_code_shapes.py`):
+
+| Signature | 1.20.1 | 1.20.2.1 | Gives |
+|---|---|---|---|
+| `kSigPoolAdd` | `0x1410963c0` | `0x1410989a0` | pool add; equipment type `+0x3f0` / `+0x3f8`, archetype `+0x538` / `+0x540` |
+| `kSigUnitSetTemplate` | `0x140ced088` | `0x140cef0e8` | division template `+0x3b8`, its need `+0x120`, pool `+0x348` |
+| `kSigCombatFront` | `0x14134adc0` | `0x14134e4e0` | attacker `+0x28`, defender `+0x30`, front list `+0xe8`/`+0xf4` |
+
+No 1.19.2 or 1.19.3 copies here: not checked there. Without a match the feature stays off.
+
+**Checked offline:** unit test (36), smoke test (252), signatures and code shapes on both copies.
+
+**Checked in game** (1.20.2.1 checksum-patched, single player, Italy 1936, example mod; an outside reader
+compared every fighting division's load hour by hour with the expected value):
+
+| Check | Result |
+|---|---|
+| Amount per hour, slow speed, all countries, 236 hours | 360 of 368 readings with shells left exact. 3 read mid-hour (no loss, then a double loss the next hour), 2 without a loss and not explained: refilled, or joined the battle after the tick. |
+| Two kinds in one division at different rates (anti-air shells also given to infantry for this test), 213 hours | 343 of 343 exact: artillery shells 1% defending, anti-air shells 1%. |
+| Empty division | stays at 0 |
+| Not fighting (all Italian divisions, 103 hours) | 2244 readings, no loss |
+| Archetype total equals the sum of its designs | always at slow speed; 16 mismatches at top speed, where the reader reads while the game writes |
+| Loading a save, then fighting on, 190 hours | 256 of 259 exact; 2 a mid-hour pair, 1 as above |
+| About 280 days at top speed | no fault, no crash |
+
+**Seen with the example mod:** by October 1936 most readings of fighting AI divisions were at 0 shells.
+The example's numbers (2% attacking, starting stock 2000) are for testing, not balance; an AI at war needs
+more stock, more production or lower rates.
+
+**Not checked:** a battalion with real anti-air guns in a battle (none fought); border wars; the speed
+cost (not measured, nothing noticed); multiplayer; loading such a save without the loader; 1.19.x. A
+misspelled equipment in the file is not reported: names are only looked up when a division carries them.
+
+## Y8: ammunition per design, as built (2027-01-01)
+
+Keys `weapon`, `module`, `empty`; the proposal of Y6, built as it stands there.
+
+- **Stats.** The division stat calculation and the function that adds one design to the sums are hooked.
+  Before: how full the pool is per rule. Around each design: the sums before and after; the difference is
+  what this design added, and only that is scaled. It runs on worker threads and for previews, so the hooks
+  only read, and the rules are fixed before they are switched on.
+- **Fill** is measured against what the guns present would carry, not the template. A half-equipped
+  division would otherwise count as short of shells although it has one crate per gun (seen in game:
+  a wrong penalty on day one).
+- **Stat ids** come from the game's own stat table by name, modules from the script tokens.
+- **Fixed on the way: border wars.** Their sides are `CLandBorderWarCombatant`, not `CLandCombatant`. Step 1
+  skipped them, so border wars used nothing.
+
+**What the designer needs from script** (each found by a test that failed):
+1. `module_slots = inherit` must stand after `archetype` and `parent` in the model, or the model has 0 slots.
+2. `default_modules` is not inherited: each model needs its own.
+3. The modules must be unlocked when the gun is, because the first design is made right then. A
+   technology given in `on_startup` comes too late.
+4. Pictures in the production list: sprite `GFX_<equipment>_medium`; `picture =` alone showed none.
+
+| Signature | 1.20.1 | 1.20.2.1 | Gives |
+|---|---|---|---|
+| `kSigDivisionStats` | `0x140befe60` | `0x140bf1eb0` | the calculation; template need `+0x108` from its argument |
+| (by its call) | `0x1410a3550` | `0x1410a5b30` | adds one design; stats at sum `+0xa0`, 8 bytes each |
+| `kSigDesignModules` | in `0x1410a44f0` | | design modules `+0xb8`/`+0xc4`, test by name or category |
+
+## Y9: ships and planes, as built (2027-01-01)
+
+Keys `per_ship`, `per_plane`, `mission`. Ships and wings hold no equipment but themselves, so what they use comes
+out of the country's stockpile, as fuel does. After each hourly tick the demand is added up per country
+and rule, then taken once with the pool add. The order of battles, fleets and wings doesn't matter.
+
+- **Ships:** `CNavalCombat` in the same battle list, its `CNavalCombatant` sides, their `CTaskForce`s, the ships
+  (the list `military_counts` uses). The ship's design pool is the first `CEquipmentVariantPool` inside it.
+- **Planes:** the country's wing groups (as in `planes_stationed`), their `CAirWing`s. A wing counts while its
+  mask of missions being flown is not 0; the number of flying planes stays at the last value after
+  landing, so it means nothing alone.
+- **Mission bits** are in the order of `NAir.MISSION_FUEL_COSTS`. Seen in game: air superiority, CAS,
+  interception and bombing. The others follow the list and were not seen.
+- **Stockpile:** the first `CEquipmentVariantPool` inside the country's production.
+- Why no penalty here: dynamic modifiers can do it (`has_equipment` in `enable`), so it stays script.
+
+| Signature | 1.20.1 | 1.20.2.1 | Gives |
+|---|---|---|---|
+| `kSigWingMission` | `0x140fe98c0` | `0x140febe70` | wing: missions flown `+0xa4`, mission object `+0x90` |
+| `kSigMissionFlying` | `0x140fff140` | `0x1410016d0` | planes flying, mission `+0xe0` (wing `+0x170`) |
+| `kCodeWingPlanes`, `kCodeCountryList` | `0x140fe3f70`, `0x140c09940` | `0x140fe64b0`, `0x140c0b990` | wings of a group; country list gamestate `+0x310` |
+
+## Y10: tests of Y8 and Y9 (2027-01-01)
+
+Offline: unit test (87), smoke test, signatures and code shapes on 1.20.1 and 1.20.2.1. No 1.19.x copies here:
+**not checked there**; without a match the part stays off.
+
+In game (1.20.2.1 checksum-patched, single player, Italy 1936, example mod; an outside reader worked out every
+value on its own; for some runs extra wars, experience and a border war were added to the installed copy):
+
+| Check | Result |
+|---|---|
+| HE at 0 / at half | only soft attack falls: 53.3 -> 43.3 / 48.3, as worked out |
+| AT at 0 | hard attack of the guns 5 -> 1; division piercing 23.5 -> 6.4 |
+| Smoke at 0 | defense of the guns 6.9 -> 4.8, breakthrough 5.5 -> 4.7; nothing else |
+| Designer | 3 slots, stats and prices shown, a changed design saved, both designs there after loading |
+| Shells per hour in battle, by design, after loading, 142 hours | all readings exact, also at 0 |
+| Naval shells, torpedoes, bombs, aircraft ammunition, 142 hours | all exact but for 42 at midnight, when new production arrives |
+| Empty stockpile | penalties on the day after, only for the kinds that ran out |
+| AI after 10 months (no extra wars) | nearly all divisions full, stocks steady or growing; the side in the Spanish civil war at 60% |
+| Border war | attackers and defenders with guns lose exactly the set share (skipped before the fix) |
+
+**Seen: two of about ten starts hung at "Loading GUI".** Both times the log had stopped before any file of
+this feature is used in a game, no thread had loader code on its stack, and the busy thread was inside
+Direct3D and the graphics driver. Cause unknown; whether it also happens without the loader or with an
+older build was not tested. Watch for it.
+
+**Not checked:** multiplayer; the speed cost (nothing noticed, not measured); loading without the loader;
+carrier planes; games without the ship and plane designer DLCs; missions other than those above; a long
+late-war game. The example's numbers are a first guess: at five times the naval use, three big navies ran
+dry in two months, so it was lowered.
+
+## Y11: planes that use it only in battle (2027-01-01)
+
+Owner's request: with `per_plane` alone, fighters over an empty zone used ammunition every hour. New key
+`when = always | battle` (default `always`).
+
+- **Two hooks, only if a rule says `battle`.** Both functions run one by one on the main thread in the air
+  tick, so the order is the same on every machine. What is used is taken from the stockpile right there;
+  nothing waits for the hourly pass, so nothing would be lost in a save.
+- **Attack:** every ground attack goes through one function (mission, its bit, target, planes still free).
+  Planes used = free before - free after; 0 when the attack failed its roll or hit nothing. **With
+  `attack_logistics` the free planes go below 0** (21 planes on 8 targets: -147), so it is capped at 0. Found
+  by the outside reader: 168 planes charged for 21.
+- **Fight:** called per country and zone with its own missions and the enemy's. Each country gets its own
+  call, so only `own` is charged. The enemy entries hold the planes spotted (at least 1). A wing counts with at
+  most spotted x `COMBAT_MULTIPLANE_CAP`, as in the game's own damage.
+- **How often:** a zone has its turn every 8 hours (twice `HOURS_DELAY_AFTER_EACH_COMBAT`).
+- Example rates are ten times the hourly ones: bombs 0.02, aircraft ammunition 0.01.
+
+| Signature | 1.20.1 | 1.20.2.1 | Gives |
+|---|---|---|---|
+| `kSigAirAttack` | `0x14100a7e0` | `0x14100cd70` | the attack; wing at mission `+0x28` |
+| `kSigAirFight` | `0x141009560` | `0x14100baf0` | the fight; the cap from the code |
+| `kSigWingOwner` | `0x140fe25b0` | `0x140fe4320` | wing `+0x38`, `+0x40`, country tag `+0x90` |
+
+Tests: unit test (97), smoke test, signatures and code shapes on both versions; 1.19.x not checked (no copies).
+In game (1.20.2.1, single player, 1936 with extra wars), an outside reader, about 640 hours with the final build:
+
+| Check | Result |
+|---|---|
+| Planes flying with nobody to fight or nothing to attack | nothing used |
+| Aircraft ammunition used | 497 times, always with enemy planes in the zone or flying through it |
+| Amounts | whole planes, never more than were flying |
+| CAS | 36, 124 and 140 planes in land battles; bombs for 38, 127 and 144 with 2 to 7 other bombers flying |
+
+**Not checked:** multiplayer, carrier planes, kamikaze, port strikes and `barrage_mission` (same function).

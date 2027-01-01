@@ -220,6 +220,7 @@ def check(path, codes):
     results += check_engine_on_actions(img, codes, text_va, text)
     results += check_map_adjacency(img, codes, text_va, text)
     results += check_continuous_research(img, codes, text_va, text)
+    results += check_equipment_consumption(img, codes, text_va, text)
     return results
 
 
@@ -1188,6 +1189,84 @@ def check_continuous_research(img, codes, text_va, text):
     t = at['kSigResearchTreeBox']
     r.append(('kSigResearchTreeBox (calls the small box test)',
               rel32(img, t + k['kSigResearchTreeBoxCall']) == at['kSigResearchSmallBox'], hex(t)))
+    return r
+
+
+def check_equipment_consumption(img, codes, text_va, text):
+    """equipment_consumption (NOTES.md Part Y): the cross-checks engine_consumption.cpp makes."""
+    hdr = pathlib.Path(__file__).parent.parent / 'src' / 'signatures.h'
+    sigs, _ = cs.load_signatures(hdr)
+    sigs, k = dict(sigs), load_constants(hdr)
+    u8 = lambda va: img.d[img.va2off(va)]
+    u32 = lambda va: struct.unpack_from('<I', img.d, img.va2off(va))[0]
+    at = {}
+    for n in ('kSigPoolAdd', 'kSigUnitSetTemplate', 'kSigCombatFront'):
+        m = [text_va + x.start() for x in cs.compile_pattern(sigs[n]).finditer(text)]
+        at[n] = m[0] if len(m) == 1 else None
+    missing = [n for n in at if not at[n]]
+    if missing:
+        return [('equipment_consumption signatures', False, 'missing ' + ', '.join(missing))]
+    a, t, f = at['kSigPoolAdd'], at['kSigUnitSetTemplate'], at['kSigCombatFront']
+    r = [('kCodePoolAddAmounts (type +0x%x, archetype +0x%x)' % (u32(a + k['kSigPoolAddTypeDisp']), u32(a + k['kSigPoolAddArchetypeDisp'])),
+          img.match_at(a + k['kSigPoolAddAmounts'], codes['kCodePoolAddAmounts']), hex(a))]
+    lea = t + k['kSigUnitSetTemplatePoolLea']
+    r.append(('kCodeUnitTemplatePool (template +0x%x, need +0x%x, pool +0x%x)' % (
+        u32(t + k['kSigUnitSetTemplateDisp']), u32(t + k['kSigUnitSetTemplateNeedDisp']), u32(lea + 3)),
+        img.match_at(lea, codes['kCodeUnitTemplatePool']), hex(t)))
+    look = rel32(img, t + k['kSigUnitSetTemplateLookupCall'])
+    r.append(('kCodeNeedLookup', img.match_at(look, codes['kCodeNeedLookup']) and
+              u32(look + 3) == u32(a + k['kSigPoolAddArchetypeDisp']), hex(look)))
+    load = f + k['kSigCombatFrontListLoad']
+    front, count = u32(load + 3), u32(f + k['kSigCombatFrontCountDisp'])
+    atk, dfn = u8(f + k['kSigCombatFrontAttackerDisp']), u8(f + k['kSigCombatFrontDefenderDisp'])
+    r.append(('kCodeCombatFrontList (attacker +0x%x, defender +0x%x, front +0x%x)' % (atk, dfn, front),
+              img.match_at(load, codes['kCodeCombatFrontList']) and count == front + 0xc and dfn == atk + 8, hex(f)))
+    one = {}
+    for n in ('kSigDivisionStats', 'kSigDesignModules'):
+        m = [text_va + x.start() for x in cs.compile_pattern(sigs[n]).finditer(text)]
+        one[n] = m[0] if len(m) == 1 else None
+        if not one[n]:
+            r.append((n, False, '%d matches' % len(m)))
+    if one['kSigDivisionStats']:
+        s = one['kSigDivisionStats']
+        find = lambda start, size, code: next((v for v in range(start, start + size) if img.match_at(v, codes[code])), None)
+        need, call = find(s, k['kStatsNeedRange'], 'kCodeStatsNeed'), find(s, k['kStatsAddRange'], 'kCodeStatsAddDesign')
+        add = rel32(img, call + k['kCodeStatsAddDesignCall']) if call else None
+        inner = rel32(img, add + k['kCodeAddDesignCall']) if add and img.match_at(add, codes['kCodeAddDesign']) else None
+        ok = need and inner and img.match_at(inner, codes['kCodeAddDesignStats']) and u8(inner + k['kCodeAddDesignAdder']) == 0xE8 and \
+            u32(inner + k['kCodeAddDesignTypeDisp']) == u32(a + k['kSigPoolAddTypeDisp']) and \
+            u32(inner + k['kCodeAddDesignArchetypeDisp']) == u32(a + k['kSigPoolAddArchetypeDisp'])
+        first = find(rel32(img, inner + k['kCodeAddDesignAdder']), 0x40, 'kCodeAdderFirstStat') if ok else None
+        r.append(('kCodeStatsAddDesign (need +0x%x, stats +0x%x)' % (
+            u32(need + k['kCodeStatsNeedDisp']) if need else 0, u8(add + k['kCodeAddDesignSumDisp']) + u8(first + 3) if first else 0),
+            bool(first), hex(add or 0)))
+    if one['kSigDesignModules']:
+        m = one['kSigDesignModules']
+        test = rel32(img, m + k['kSigDesignModulesTest'])
+        r.append(('kCodeModuleIs (modules +0x%x)' % u32(m + k['kSigDesignModulesDisp']), img.match_at(test, codes['kCodeModuleIs']) and
+                  u32(m + k['kSigDesignModulesCountDisp']) == u32(m + k['kSigDesignModulesDisp']) + 0xc, hex(test)))
+    # ships and planes
+    only = lambda n: (lambda m: text_va + m[0].start() if len(m) == 1 else None)(list(cs.compile_pattern(sigs[n]).finditer(text)))
+    wing, fly, planes, sums = only('kSigWingMission'), only('kSigMissionFlying'), only('kSigPlanesStationed'), only('kSigNavalSums')
+    seek = lambda start, size, code: next((v for v in range(start, start + size) if img.match_at(v, codes[code])), None)
+    act = seek(wing, k['kWingActiveRange'], 'kCodeWingActive') if wing else None
+    r.append(('kCodeWingActive (flown +0x%x, flying +0x%x)' % (
+        u32(act + k['kCodeWingActiveDisp']) if act else 0,
+        u32(wing + k['kSigWingMissionObjectDisp']) + u32(fly + k['kSigMissionFlyingDisp']) if wing and fly else 0), bool(act and fly), hex(wing or 0)))
+    attack, fight, owner = only('kSigAirAttack'), only('kSigAirFight'), only('kSigWingOwner')
+    cap = seek(fight, k['kAirFightRange'], 'kCodeAirFightCap') if fight else None
+    same = fight and wing and fly and img.match_at(fight + k['kSigAirFightPlanes'], codes['kCodeAirFightPlanes']) and \
+        u32(fight + k['kSigAirFightPlanesDisp']) == u32(fly + k['kSigMissionFlyingDisp'])
+    r.append(('kCodeAirFightCap (mission type +0x%x, wing +0x%x; owner +0x%x/+0x%x/+0x%x)' % (
+        u32(act + k['kCodeWingActiveDisp']) - u32(wing + k['kSigWingMissionObjectDisp']) if act else 0,
+        u8(attack + k['kSigAirAttackWingDisp']) if attack else 0, u8(owner + k['kSigWingOwnerGroupDisp']) if owner else 0,
+        u8(owner + k['kSigWingOwnerAirDisp']) if owner else 0, u32(owner + k['kSigWingOwnerTagDisp']) if owner else 0),
+        bool(attack and owner and cap and same), hex(fight or 0)))
+    group = rel32(img, planes + k['kSigPlanesWingPlanes']) if planes else 0
+    r.append(('kCodeWingPlanes', bool(group) and img.match_at(group, codes['kCodeWingPlanes']), hex(group)))
+    tag = rel32(img, sums + k['kSigNavalSumsTagToCountry']) if sums else 0
+    lst = seek(tag, k['kCountryListRange'], 'kCodeCountryList') if tag else None
+    r.append(('kCodeCountryList (gamestate +0x%x)' % (u32(lst + k['kCodeCountryListDisp']) if lst else 0), bool(lst), hex(tag)))
     return r
 
 
