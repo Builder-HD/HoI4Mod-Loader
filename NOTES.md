@@ -9349,3 +9349,147 @@ In game (1.20.2.1, single player, 1936 with extra wars), an outside reader, abou
 | CAS | 36, 124 and 140 planes in land battles; bombs for 38, 127 and 144 with 2 to 7 other bombers flying |
 
 **Not checked:** multiplayer, carrier planes, kamikaze, port strikes and `barrage_mission` (same function).
+
+# Part AA: which arriving ships enter a naval battle (`naval_reinforcements`)
+
+Request (GitHub issue #50, 2026-12-30): ship A is fighting; B and C arrive in one task force and must stay
+in it. With one free slot only B should enter and C wait, with two slots both enter, and a waiting ship
+must take no part in attacks, AA, screening and positioning. The owner chose a custom condition per ship
+(2027-01-02) and approved this design for building the same day; testing waits for the owner's go.
+
+**Short answer.** The game already keeps a state per ship in a naval battle and adds every ship of a late
+task force as "arriving", with a countdown. So nothing has to be kept from being registered: the loader
+only decides, each hour, whether a ship whose countdown ends may enter.
+
+## AA1: engine findings (addresses 1.20.1, for orientation only; read from the code, not tested in game)
+
+**Structure**
+- `CNavalCombat`: age in hours `+0x44`, its sides at `+0x28/+0x30` (base) and `+0x98/+0xa0`. Flags `+0x10c` /
+  `+0x10d`: convoy raids, and the one-hour battles the game builds for air strikes (`FUN_140c0d8d0`,
+  `FUN_140c0da50`, `FUN_140c0dc50`).
+- `CNavalCombatant` (one side): groups `+0xe8` (count `+0xf4`), positioning `+0x158`, screening `+0x148` / `+0x150`,
+  shared AA `+0x170`, "this side retreats" `+0x140`. `FUN_14020eb80(side)` = its battle.
+- Group: ship entries `+8` (count `+0x14`), the opposing group `+0x20`, the side `+0x38`.
+- Ship entry: **state `+0xe0`**, **hours until it arrives `+0xe4`**, group `+0xe8`. `FUN_1416c0170(entry)` = the ship,
+  null for a convoy.
+
+**States** (bits): 1 and 2 fighting, 4 arriving, 8 leaving (still in the fight), 0x10 gone or turned away,
+0x20 sunk. The game's own tests use `0x0b` = takes part and `0x34` = does not.
+
+**Joining.** `FUN_1416b7f50(side, task force, group, efficiency)` makes one entry per ship. In a battle two or
+more hours old every ship gets state 4 and the same countdown (`FUN_1416b8bd0`). In a younger battle some or all
+of them fight at once; if only some do, the game picks them at random and the rest get state 4. So
+the game itself already lets part of a task force fight while the rest waits.
+
+**The hour.** The battle manager (`FUN_140c0e3b0`, from the daily/hourly update `FUN_1401f53d0`) goes through the
+battles one after the other. Per battle (`FUN_141663300` -> `FUN_141481ca0`): slot 22 of both sides (`FUN_1416bb830`:
+positioning, screening, shared AA), then slot 19 of both sides (`FUN_1416bcc40`), which updates every entry
+(`FUN_141d00660` -> `FUN_141a094b0`). For state 4 that is: give up if the side retreats or the task force can't move
+(0x10), else count down by one, and **at 0 set state 1**.
+
+**What leaves arriving ships out already** (mask `0x0b` or `0x34`): gun and torpedo targets (`FUN_141a07d10`),
+air strike targets (`FUN_141a119f0`) and the defending ships' AA there (`FUN_141a10860`), screening and the
+carrier / capital / screen counts (`FUN_1416ba160` -> `FUN_141cff4a0` with 0x0b), the ship count and sums of positioning
+(`FUN_1416bc000`, `FUN_1416bb500`), the group averages (`FUN_141d00660`).
+
+**What does not:**
+- the side's shared AA (`FUN_1416bb830`) adds the AA of every entry, arriving, gone and sunk ships included;
+- the positioning penalty for joining late is added once, at the join, for the whole task force;
+- the battle window sums the AA the same way for its display (`FUN_1416b8900`).
+
+**The end.** `FUN_141d005a0`: until the battle is `COMBAT_MIN_DURATION` hours old, arriving ships keep a side in it; after
+that only ships that take part do.
+
+**Saves.** State and countdown are saved (`FUN_141a0c130`, tokens 0x1b7 and 0x3bf4). Without the loader the
+countdown runs out and a waiting ship enters as in vanilla.
+
+**Ship values**
+- Type bits `ship+0x628`, the same bits as the equipment types (`FUN_140c93370` tests bit 22 of the ship and
+  `0x400000` of its equipment): capital 6 (`FUN_140c93360`), submarine 7 (`FUN_140c93640`), screen 8
+  (`FUN_140c93630`), carrier 22 (or 37; `FUN_140c93370`), support ship 39 (`FUN_140c93650`).
+- Strength and organisation as a share of the maximum: `FUN_140c930b0(ship, out)` (`+0x6f8` / `+0x308`) and
+  `FUN_140c91980(ship, out)` (`+0x700` / its maximum).
+- Ship AA: `FUN_140c928c0(ship, out, 0)`.
+
+**Script.** There is no scope for a ship (or a task force), so a condition can't be written about one in
+vanilla.
+
+## AA2: design
+
+```
+# common/hoi4_loader_naval_reinforcements/my_mod.txt      (every key is optional)
+can_enter = my_ship_can_enter          # a scripted trigger, scope: the ship's country
+max_fighting_ships = 20                # ships fighting per side; or the name of a country variable
+priority = { carrier capital screen submarine support }   # who enters first
+waiting_ships_give_aa = no             # default yes, as vanilla
+```
+
+```
+# common/scripted_triggers/my_triggers.txt
+my_ship_can_enter = {
+    reinforcing_ship_strength > 0.5
+    OR = {
+        reinforcing_ship_type = capital
+        reinforcing_side_fighting_ships < 10
+    }
+}
+```
+
+| Trigger | While `can_enter` is checked |
+|---|---|
+| `reinforcing_ship_strength` | the ship's strength, 0 to 1 |
+| `reinforcing_ship_organisation` | its organisation, 0 to 1 |
+| `reinforcing_ship_type` | `carrier`, `capital`, `screen`, `submarine` or `support` |
+| `reinforcing_side_fighting_ships` | ships fighting on its side, those let in this hour included |
+| `reinforcing_enemy_fighting_ships` | ships fighting on the other side |
+
+Everywhere else they are false (0 as a game variable).
+
+**Decisions**
+1. **When:** every hour, for each ship whose countdown would end in that hour. Ships still under way are not asked.
+2. **Order:** by `priority`, then the game's own order. Types left out of `priority` come last.
+3. **Entering** takes a free slot (if there is a limit) and a true condition (if there is one). A ship that fails
+   its condition does not hold up the ones behind it.
+4. **The limit** counts ships that take part (states 1, 2, 8) on the whole side, allies included; convoys are not
+   counted. A variable is read from the country of the arriving ship; unset or below 1 means no limit. Lowering it
+   throws nobody out.
+5. **Waiting** = the countdown is set back so that it ends at 1 instead of 0. The state stays 4, so the game leaves the
+   ship out everywhere it does already, and its own reasons to give up (retreat, no fuel) still work.
+6. **Battle start:** ships the game puts straight into a battle younger than two hours are not limited.
+7. **`waiting_ships_give_aa = no`:** the shared AA is worked out again without ships in state 4, those still under way
+   too.
+8. **Several files:** each key counts once; the first definition (by file name) stays and a later one is logged.
+9. **Wrong input** (unknown key, missing scripted trigger, unknown type): logged, and that key is ignored.
+10. **A fault** in a hook: all of it is vanilla from then on, and the feature's flag is cleared.
+11. Support ships are their own group in the game, so they are one here as well (the draft in chat had four groups).
+
+**Left out:** limits per ship type; ship name, class and experience; the late-joiner penalty; the AA
+number in the battle window.
+
+## AA3: how it is built
+
+- **Hooks** (only installed if a mod defines something): `FUN_1416bcc40` (slot 19) decides before the original runs;
+  `FUN_1416bb830` (slot 22) corrects the AA after it, only with `waiting_ships_give_aa = no`. Both are found by
+  signature and must also be in `CNavalCombatant`'s vtable (RTTI).
+- **Offsets** come out of the code: groups, entries, AA and the AA factor from `FUN_1416bb830`, state and countdown from
+  the 4 -> 1 step, the state once more from the `0x34` test in `FUN_1416bcc40`, the battle's two flags from that function's start.
+- **Battles with either flag** (convoy raids, air strikes) are left alone.
+- **Which country a ship belongs to:** the side's task forces and their ships, as `equipment_consumption` does.
+- **The condition** runs through the scripted trigger lookup of `production_tabs` in a country scope with a fixed seed,
+  so it does not touch the synced random numbers. The current ship is kept per thread while it runs.
+
+**Multiplayer:** the decision uses only the battle, the ships, country variables and the mod's files, in the game's own hourly
+update, in the battle's saved order. So every machine should decide the same. Reading the variable of
+`max_fighting_ships` creates a missing one, on every machine alike. Not tested.
+
+**Builds:** the eight signatures match once in 1.20.1 and 1.20.2.1. No copies of 1.19.x or 1.20.0 at hand: a
+missing signature leaves the feature off.
+
+## AA4: risks and what to check in game
+
+1. **New battles go round the limit.** If all fighting ships of a side are gone the battle can end with others
+   waiting; if it starts again, they are there from the start and the game lets them in.
+2. A condition that never becomes true keeps a ship out for the whole battle.
+3. The battle window shows a waiting ship as arriving in 1 hour.
+4. In game (nothing tested yet): the limit, the condition, the order, a freed slot, retreat with waiting
+   ships, save and load with a waiting ship (with and without the loader), AA, multiplayer.
