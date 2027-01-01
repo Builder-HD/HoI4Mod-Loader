@@ -6,6 +6,19 @@ A–F; NOTES.md has the findings and test results behind each.
 
 ## Unreleased
 
+- **`attention_area`: `enemy_plan`** in an area block marks the states the enemy's battle plans aim at,
+  as far as the player knows of them (NOTES.md M19, MODDING.md "Attention areas"). Kinds: naval
+  invasion, paradrop, front line, offensive line, spearhead, fallback line, or any.
+  `enemy_plan_country` keeps one enemy's, `enemy_plan_unseen = yes` adds the plans the player has not
+  seen. The area follows the plans by itself, and each player sees only what they know.
+  `enemy_plan_exact = yes` marks only the plan's own provinces instead of their whole states.
+- **New feature `battle_orders`** (engine tier; guard `hoi4_loader_feature_battle_orders`; NOTES.md M20,
+  MODDING.md "Battle orders in script"). `every_order_province` runs effects once per province of a
+  country's battle orders: the target of a naval invasion or paradrop, the provinces of a line in their
+  order. While they run `order_province`, `order_state`, `order_number`, `order_position`,
+  `order_length`, `order_source_province` and `order_divisions` are game variables, and `order_type`
+  tells the kind.
+- **For loader features:** an effect block can allow any effect inside (`NativeEffectBlock::anyChildren`).
 - **Variables as parameters** (all features; MODDING.md "Variables instead of numbers", NOTES.md C6).
   Every number a loader effect or trigger takes may be a variable (`province = my_target`), also in
   the short form, repeated keys and blocks, and every country `var:<variable>`. Read per use in the

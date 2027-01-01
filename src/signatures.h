@@ -689,6 +689,54 @@ static const size_t kSigHoverTypeDisp = 2, kSigHoverItemDisp = 0xd, kSigHoverSta
 // mask +0x44 is set: the `cmp byte [rcx+0x44], 0` and `mov byte [rcx+0x44], 0` in the pattern)
 // from the colour per province at mask +0 (count +0xc). Function start. (0x141a6ecb0)
 SIG(kSigStripePaint, "48 89 5C 24 20 4C 89 44 24 18 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 ?? 48 81 EC ?? ?? 00 00 4D 8B E9 48 8B F9 80 79 44 00 0F 84 ?? ?? ?? ?? 41 C6 01 01 C6 41 44 00")
+// --- Enemy battle plans (attention_area's enemy_plan, NOTES.md M19; addresses 1.20.2.1) ---------
+// SeenInvasions(CCountry* player, CPdxArray<{CProvince*, int kind}>* out): the target provinces, held by
+// the player or a faction ally, of the enemy naval invasions the player knows of. Called by the alert
+// update alone. Function start. (0x140b5df60)
+SIG(kSigSeenInvasions, "48 8B C4 48 89 58 10 48 89 48 08 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 ?? 48 81 EC ?? ?? ?? ?? 0F 29 70 ?? 4C 8B F2 48 8B D9 48 8B 0D ?? ?? ?? ?? 48 8B 01 FF 90 ?? ?? ?? ?? 48 8B 80 ?? ?? ?? ?? 48 83 C0 ?? 48 89 45")
+static const size_t kSeenInvasionsSpan = 0x600;  // the next four lie within this many bytes of it
+// Its walk: country->diplomacy (disp32 +3), whose enemies' tags have the count at disp32 +0x17.
+SIG(kSigPlanEnemies, "4C 8B A3 ?? ?? ?? ?? 4C 89 65 ?? 4D 8B AC 24 ?? ?? ?? ?? 41 8B 84 24 ?? ?? ?? ?? 85 C0 0F 8E")
+static const size_t kPlanDiplomacyDisp = 3, kPlanEnemiesCountDisp = 0x17;
+// each enemy country's theatres: count disp32 +3, data disp32 +0x18;
+SIG(kSigPlanTheatres, "48 63 8A ?? ?? ?? ?? 48 89 4D ?? 48 85 C9 0F 8E ?? ?? ?? ?? 90 48 8B 8A ?? ?? ?? ?? 48 8B 04 C1")
+static const size_t kPlanTheatresCountDisp = 3, kPlanTheatresDataDisp = 0x18;
+// each theatre's armies: count disp32 +3, data disp32 +0x1d; an army's owner tag: imm8 +0x28;
+SIG(kSigPlanArmies, "48 63 90 ?? ?? ?? ?? 48 89 55 ?? 48 85 D2 0F 8E ?? ?? ?? ?? 66 0F 1F 44 00 00 48 8B 80 ?? ?? ?? ?? 48 8B 0C C8 48 83 C1 ?? 8B 19")
+static const size_t kPlanArmiesCountDisp = 3, kPlanArmiesDataDisp = 0x1d, kPlanArmyOwnerImm = 0x28;
+// each order's province ids, a CPdxArray<int>: imm8 +0xc.
+SIG(kSigPlanProvinces, "48 8B 44 24 ?? 48 8B 3C D8 48 83 C7 ?? 48 89 7D ?? 45 33 E4 48 63 47 0C")
+static const size_t kPlanProvincesImm = 0xc;
+// A country-wide search for orders of one type, its loop over a theatre's army groups: count disp32
+// +2, data disp32 +0xf. An army group is laid out as an army. (0x140fcc8f4)
+SIG(kSigPlanGroups, "39 B3 ?? ?? ?? ?? 7E ?? 33 FF 66 90 48 8B 8B ?? ?? ?? ?? 45 33 C9 4C 8B C5 41 8B D6 48 8B 0C ?? E8")
+static const size_t kPlanGroupsCountDisp = 2, kPlanGroupsDataDisp = 0xf;
+// OrdersOfType(army, type, out, filter): the army's first orders, count disp32 +0x1f, data disp32
+// +0x43; an order's type: disp8 +0x53. Function start. (0x140c483d0)
+SIG(kSigPlanOrders, "40 55 56 41 54 41 55 41 57 48 83 EC 20 45 33 E4 4D 8B F9 49 8B F0 44 8B EA 48 8B E9 44 39 A1 ?? ?? ?? ?? 0F 8E ?? ?? ?? ?? 48 89 5C 24 ?? 4C 89 74 24 ?? 45 33 F6 48 89 7C 24 ?? 0F 1F 44 00 00 48 8B 85 ?? ?? ?? ?? ?? 8B 1C ?? 48 89 5C 24 ?? 44 39 6B ?? 75")
+static const size_t kPlanOrdersCountDisp = 0x1f, kPlanOrdersDataDisp = 0x43, kPlanOrderTypeDisp = 0x53;
+// The game's "order by id" (0x140c44050) looks through three lists of an army: the orders, the pieces of
+// its fallback lines (+0xb0) and the fallback lines as a whole (+0xc8, not read).
+SIG(kSigPlanFallbacks, "39 BB ?? ?? ?? ?? 7E ?? 33 F6 0F 1F 40 00 48 8B 83 ?? ?? ?? ?? 8B D5 48 8B 0C 06 E8 ?? ?? ?? ?? 48 85 C0 0F 85 ?? ?? ?? ?? FF C7 48 83 C6 08 3B BB ?? ?? ?? ?? 7C ?? 33 FF 39 BB ?? ?? ?? ?? 7E")
+static const size_t kPlanByIdOrdersCountDisp = 2, kPlanByIdOrdersDataDisp = 0x11, kPlanFallbacksCountDisp = 0x3b;
+// The order update's launch of a paradrop (type, disp8 +2, is 4; divisions count disp32 +0xc): the start
+// province at disp32 +0x1a, then the target, the first of the province ids (count disp8 +0x24). The
+// commands that set an invasion's or a paradrop's start write the same field. (0x1410c2ba8)
+SIG(kSigPlanSource, "83 7E ?? 04 0F 85 ?? ?? ?? ?? 83 BE ?? ?? ?? ?? 00 0F 8E ?? ?? ?? ?? 44 8B B6 ?? ?? ?? ?? 44 89 75 ?? 83 7E ?? 00")
+static const size_t kPlanSourceTypeDisp = 2, kPlanSourceDivisionsDisp = 0xc, kPlanSourceDisp = 0x1a, kPlanSourceProvincesDisp = 0x24;
+// The orders that follow an order (its children): data disp32 +3, count disp32 +0xd. (0x1410bef42)
+SIG(kSigPlanChildren, "48 8B B1 ?? ?? ?? ?? 49 8B E9 48 63 81 ?? ?? ?? ?? 4D 8B F0 44 8B FA 4C 8B E9 4C 8D 24 C6 49 3B F4")
+static const size_t kPlanChildrenDataDisp = 3, kPlanChildrenCountDisp = 0xd;
+// Is an invasion known: over the order's divisions (data disp32 +3, pointers to a base inside CUnit,
+// whose start is disp32 +0x11 away), skipping those not aboard ship (pointer at disp32 +0x1c): E8 at +0x35 =
+// IsVisible(unit), to the local player. (0x140b651e0)
+SIG(kSigPlanVisible, "49 8B 87 ?? ?? ?? ?? 48 8B 0C E8 48 85 C9 48 8D 99 ?? ?? ?? ?? 48 0F 44 DF 48 83 BB ?? ?? ?? ?? 00 0F 84 ?? ?? ?? ?? 48 8B CB E8 ?? ?? ?? ?? 48 8B CB 48 8B F8 E8 ?? ?? ?? ?? 44 0F B6 E0")
+static const size_t kPlanDivisionsDisp = 3, kPlanUnitBaseDisp = 0x11, kPlanUnitTransportDisp = 0x1c, kPlanVisibleCall = 0x35;
+// The arrow graphics' name of a line order (type 2): "virtual_line" if the byte at disp32 +0x18 is
+// set, else "fallback_line" (+0x2a), "blitz_line" (+0x41), "withdraw_line" (+0x58), else
+// "offence_line". (0x1412e89b5)
+SIG(kSigPlanLineFlags, "41 83 FF 02 0F 85 ?? ?? ?? ?? 48 C7 45 ?? 00 00 00 00 C6 45 ?? 00 80 BA ?? ?? ?? ?? 00 74 ?? 48 8D 15 ?? ?? ?? ?? EB ?? 80 BA ?? ?? ?? ?? 00 74 ?? 48 8D 15 ?? ?? ?? ?? BF 0D 00 00 00 EB ?? 80 BA ?? ?? ?? ?? 00 74 ?? 48 8D 15 ?? ?? ?? ?? BF 0A 00 00 00 EB ?? 80 BA ?? ?? ?? ?? 00")
+static const size_t kPlanVirtualDisp = 0x18, kPlanFallbackDisp = 0x2a, kPlanBlitzDisp = 0x41, kPlanWithdrawDisp = 0x58;
 
 // --- Code shapes at RTTI-found addresses (numeric triggers, NOTES.md E2) -------------------
 // CODE(name, "..."): checked with SigMatchAt at an address reached through an RTTI vtable, not

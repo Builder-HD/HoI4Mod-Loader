@@ -166,3 +166,4 @@ bool ContinuousResearchInit();  // plugin_continuous_research.cpp
 bool MapAdjacencyInit();        // plugin_map_adjacency.cpp
 bool EquipmentConversionInit();  // plugin_equipment_conversion.cpp
 bool AttentionAreaInit();        // plugin_attention_area.cpp
+bool BattleOrdersInit();         // plugin_battle_orders.cpp
