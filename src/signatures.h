@@ -1687,6 +1687,23 @@ SIG(kSigDesignModules, "48 8B B5 ?? ?? ?? ?? 33 FF 48 63 AD ?? ?? ?? ?? 41 8B 1E
 static const size_t kSigDesignModulesDisp = 3, kSigDesignModulesCountDisp = 0xc, kSigDesignModulesTest = 0x29;
 CODE(kCodeModuleIs, "3B 51 ?? 74 08 3B 51 ?? 74 03 32 C0 C3 B0 01 C3")
 static const size_t kCodeModuleIsNameDisp = 2, kCodeModuleIsCategoryDisp = 7;
+// A wing's start of a mission (0x140fe98c0): the missions chosen [disp32 +0xd], the mission object inside
+// the wing [disp32 +0x2e]. In it (SigFindIn kWingActiveRange): the missions being flown, bits [disp32 +3],
+// 0 while the wing is at its base.
+SIG(kSigWingMission, "40 56 57 41 54 41 56 48 83 EC 48 83 B9 ?? ?? ?? ?? 00 4D 8B E0 4C 8B F2 48 8B F9 0F 84 ?? ?? ?? ?? 83 79 ?? 00 0F 8E ?? ?? ?? ?? 48 81 C1 ?? ?? ?? ?? E8")
+static const size_t kSigWingMissionObjectDisp = 0x2e, kWingActiveRange = 0x100;
+CODE(kCodeWingActive, "44 8B 8F ?? ?? ?? ?? 45 85 C9 75 ?? 8B CE 66 90 41 B9 01 00 00 00 41 D3 E1 44 85 CA 75 ?? FF C1 83 F9 12 7C")
+static const size_t kCodeWingActiveDisp = 3;
+// What a mission's planes cost in fuel: how many fly it, mission->[disp32 +0x2b] (an int).
+SIG(kSigMissionFlying, "40 53 48 83 EC 20 48 8B D9 F7 C2 FB F6 FF FF 74 ?? 48 8B 49 28 44 8B CA 48 8D 54 24 40 41 B8 33 00 00 00 E8 ?? ?? ?? ?? 48 63 8B ?? ?? ?? ?? 48 0F AF 08 B8 ?? ?? ?? ?? 48 89 0C 03")
+static const size_t kSigMissionFlyingDisp = 0x2b;
+// The planes of a group of wings (kSigPlanesWingPlanes' target, 0x140fe3f70, start): its wings [disp8 +3],
+// count [disp8 +9].
+CODE(kCodeWingPlanes, "48 8B 51 ?? 33 C0 48 63 49 ?? 4C 8D 04 CA 49 3B D0 74 ?? 0F 1F 40 00 66 0F 1F 84 00 00 00 00 00 48 8B 0A 48 83 C2 08 03 41 ?? 49 3B D0 75 F1 C3")
+static const size_t kCodeWingPlanesListDisp = 3, kCodeWingPlanesCountDisp = 9;
+// The end of tag -> country (SigFindIn kCountryListRange): gamestate->[disp32 +6], a list by tag.
+CODE(kCodeCountryList, "48 63 C8 48 8B 87 ?? ?? ?? ?? 48 8B 04 C8 48 83 C4 30 5F C3")
+static const size_t kCodeCountryListDisp = 6, kCountryListRange = 0x200;
 
 #undef CODE
 #undef SIG

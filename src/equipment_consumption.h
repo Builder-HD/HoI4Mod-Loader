@@ -11,6 +11,7 @@
 namespace Econs {
 
 const int64_t kOne = 100000;  // the game's fixed point: 1.0
+const int64_t kMaxStock = 90000000000000;  // more than any stockpile holds: sums stop here
 
 // What one stat of a matching design changes by when a division has none of the equipment left.
 struct EmptyStat {
@@ -26,11 +27,20 @@ struct Rule {
     std::vector<std::string> modules;      // modules or module categories that use it; empty = not limited
     std::vector<int> moduleTokens;         // the same as tokens, filled in before the engine sees the rule
     std::vector<EmptyStat> empty;
+    // From the country's stockpile: units per hour for each ship in a naval battle and each plane flying.
+    int64_t perShip = 0, perPlane = 0;
+    uint32_t missions = 0;  // bits of kMissions that count for perPlane; 0 = all but training
     std::string file;
     int line = 0;
 
     bool byDesign() const { return !weapons.empty() || !modules.empty(); }
+    bool onLand() const { return attacking > 0 || defending > 0; }
+    uint32_t missionMask() const;
 };
+
+// The air missions by their script names, in the order of the game's mission bits.
+extern const char* const kMissions[];
+extern const int kMissionCount;
 
 struct Problem {
     std::string file;
@@ -48,6 +58,9 @@ bool FactorOf(const std::string& text, int64_t* out);
 // "0.03" as fixed point, exactly (at most five decimals). False if it is no number in [0, 1].
 bool ShareOf(const std::string& text, int64_t* out);
 
+// "0.25" as fixed point, exactly (at most five decimals). False if it is no number in [0, 1000].
+bool AmountOf(const std::string& text, int64_t* out);
+
 // What one hour takes from a division: rate x full load, at most everything. `full` is what its
 // template needs, `carried` what it has of the equipment.
 int64_t HourlyUse(int64_t rate, int64_t full, int64_t carried);
@@ -61,5 +74,10 @@ int64_t LoadOfGuns(int64_t full, int64_t usingGuns, int64_t neededGuns);
 int64_t FillOf(int64_t carried, int64_t full);
 // What a stat's share from one design becomes: share x (1 + atEmpty x (1 - fill)).
 int64_t Weakened(int64_t share, int64_t atEmpty, int64_t fill);
+
+// What `count` ships or planes ask of the stockpile in an hour: rate x count x uses x amount / total,
+// for a design that is `amount` of the `total` and uses the equipment `uses` times.
+int64_t StockUse(int64_t rate, int count, int uses, int64_t amount, int64_t total);
+int64_t AddStock(int64_t a, int64_t b);  // a + b, at most kMaxStock
 
 }  // namespace Econs

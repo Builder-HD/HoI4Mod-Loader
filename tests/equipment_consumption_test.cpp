@@ -47,7 +47,7 @@ int main() {
     Check(bad.size() == 1 && bad[0].equipment == "ok", "broken entries are left out, the good one counts");
     Check(HasProblem(problems, "a: attacking must be"), "range");
     Check(HasProblem(problems, "b: unknown key training"), "unknown key");
-    Check(HasProblem(problems, "c: neither"), "nothing to do");
+    Check(HasProblem(problems, "c: none of"), "nothing to do");
     Check(HasProblem(problems, "found d"), "not a block");
     Check(HasProblem(problems, "e: attacking must be"), "block instead of a number");
 
@@ -112,6 +112,29 @@ int main() {
     Check(Weakened(1000000, -70000, 50000) == 650000, "half left");
     Check(Weakened(1000000, -70000, kOne) == 1000000 && Weakened(1000000, -kOne, 0) == 0, "full, and all lost");
     Check(Weakened(-1000000, -70000, 0) == -300000 && Weakened(1000000, 50000, 0) == 1500000, "negative shares and gains");
+
+    // Ships and planes: from the stockpile.
+    Check(AmountOf("0.002", &v) && v == 200 && AmountOf("1000", &v) && v == 1000 * kOne && AmountOf("12.5", &v) && v == 1250000, "amounts");
+    for (const char* wrong : {"", "-1", "1000.1", "1001", "99999999999999999999", "0.000001", "x"}) Check(!AmountOf(wrong, &v), wrong);
+    rules.clear();
+    problems.clear();
+    ParseFile("torpedoes = { per_ship = 0.25 module = ship_torpedo }\nbombs = { per_plane = 0.002 mission = { cas strategic_bomber } }\n"
+              "both = { attacking = 0.1 per_ship = 2 per_plane = 3 }\na = { per_ship = 1 mission = cas }\nb = { per_plane = 1 mission = dance }\n"
+              "c = { per_ship = 1 module = x empty = { defense = -0.5 } }\nd = { per_plane = 1001 }\ne = { per_ship = 0 }\nf = { per_ship = { 1 } }\n",
+              "n.txt", &rules, &problems);
+    Check(rules.size() == 3 && rules[0].perShip == 25000 && !rules[0].onLand() && rules[0].modules.size() == 1, "per ship");
+    Check(rules.size() == 3 && rules[1].perPlane == 200 && rules[1].missions == 0xA && rules[1].missionMask() == 0xA, "per plane and mission");
+    Check(rules.size() == 3 && rules[2].onLand() && rules[2].perShip == 2 * kOne && rules[2].perPlane == 3 * kOne, "all three in one entry");
+    Check(rules.size() == 3 && !(rules[2].missionMask() & 1u << 11) && (rules[2].missionMask() & 1u << 16), "training is free unless named");
+    Check(HasProblem(problems, "a: mission needs per_plane") && HasProblem(problems, "b: unknown mission dance"), "missions checked");
+    Check(HasProblem(problems, "c: empty is for divisions"), "empty needs divisions");
+    Check(HasProblem(problems, "d: per_plane must be") && HasProblem(problems, "e: none of") && HasProblem(problems, "f: per_ship must be"), "wrong amounts");
+    Check(kMissionCount == 17 && std::string(kMissions[11]) == "training", "mission order");
+    Check(StockUse(200, 500, 1, 500 * kOne, 500 * kOne) == kOne, "500 planes at 0.002");
+    Check(StockUse(200, 500, 2, 125 * kOne, 500 * kOne) == kOne / 2, "a quarter of the wing, two racks");
+    Check(StockUse(25000, 1, 1, kOne, kOne) == 25000 && StockUse(25000, 1, 0, kOne, kOne) == 0 && StockUse(25000, 1, 1, 0, 0) == 0, "one ship");
+    Check(StockUse(1000 * kOne, 1000000, 1000, kMaxStock, kMaxStock) == kMaxStock, "capped, no overflow");
+    Check(AddStock(kMaxStock, 5) == kMaxStock && AddStock(3, 4) == 7, "sums are capped");
 
     std::printf("equipment_consumption_test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

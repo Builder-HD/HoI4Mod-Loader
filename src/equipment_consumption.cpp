@@ -10,13 +10,22 @@ namespace Econs {
 using ScriptTree::Label;
 using ScriptTree::Node;
 
-bool ShareOf(const std::string& text, int64_t* out) {
+const char* const kMissions[] = {"air_superiority", "cas", "interception", "strategic_bomber", "naval_bomber", "drop_nuke",
+                                 "paradrop", "naval_kamikaze", "port_strike", "attack_logistics", "air_supply", "training",
+                                 "naval_mines_planting", "naval_mines_sweeping", "recon", "naval_patrol", "barrage_mission"};
+const int kMissionCount = (int)(sizeof kMissions / sizeof *kMissions);
+static const uint32_t kTraining = 1u << 11;
+
+uint32_t Rule::missionMask() const { return missions ? missions : ~kTraining; }
+
+// A number in [0, most], with at most five decimals.
+static bool NumberOf(const std::string& text, int64_t most, int64_t* out) {
     size_t i = 0;
     int64_t whole = 0, part = 0;
     int digits = 0, decimals = 0;
     for (; i < text.size() && text[i] >= '0' && text[i] <= '9'; ++i, ++digits) {
         whole = whole * 10 + (text[i] - '0');
-        if (whole > 1) return false;
+        if (whole > most) return false;
     }
     if (i < text.size() && text[i] == '.') {
         for (++i; i < text.size() && text[i] >= '0' && text[i] <= '9'; ++i, ++digits, ++decimals) {
@@ -27,10 +36,13 @@ bool ShareOf(const std::string& text, int64_t* out) {
     if (i != text.size() || digits == 0) return false;
     for (; decimals < 5; ++decimals) part *= 10;
     int64_t v = whole * kOne + part;
-    if (v > kOne) return false;
+    if (v > most * kOne) return false;
     *out = v;
     return true;
 }
+
+bool ShareOf(const std::string& text, int64_t* out) { return NumberOf(text, 1, out); }
+bool AmountOf(const std::string& text, int64_t* out) { return NumberOf(text, 1000, out); }
 
 bool FactorOf(const std::string& text, int64_t* out) {
     bool negative = !text.empty() && text[0] == '-';
@@ -59,6 +71,24 @@ bool ReadEmpty(const Node& n, std::vector<EmptyStat>* out, std::string* why) {
     return true;
 }
 
+bool ReadMissions(const Node& n, uint32_t* mask, std::string* why) {
+    std::vector<std::string> names;
+    if (!ScriptTree::ListOf(n, &names, why) || names.empty()) {
+        *why = "mission takes one name or a list";
+        return false;
+    }
+    for (const std::string& name : names) {
+        int bit = 0;
+        while (bit < kMissionCount && name != kMissions[bit]) ++bit;
+        if (bit == kMissionCount) {
+            *why = "unknown mission " + name;
+            return false;
+        }
+        *mask |= 1u << bit;
+    }
+    return true;
+}
+
 }  // namespace
 
 void ParseFile(const std::string& text, const std::string& fileName, std::vector<Rule>* out, std::vector<Problem>* problems) {
@@ -68,7 +98,7 @@ void ParseFile(const std::string& text, const std::string& fileName, std::vector
     bool syntaxOk = ScriptTree::Parse(text, &top, &error, &errorLine);
     for (const Node& e : top) {
         if (e.key.empty() || !e.block) {
-            problems->push_back({fileName, e.line, "expected <equipment archetype> = { attacking = ... defending = ... }, found " + Label(e)});
+            problems->push_back({fileName, e.line, "expected <equipment archetype> = { attacking = ... }, found " + Label(e)});
             continue;
         }
         Rule r;
@@ -90,20 +120,34 @@ void ParseFile(const std::string& text, const std::string& fileName, std::vector
                     problems->push_back({fileName, c.line, e.key + ": " + why});
                     ok = false;
                 }
+            } else if (c.key == "mission") {
+                if (!ReadMissions(c, &r.missions, &why)) {
+                    problems->push_back({fileName, c.line, e.key + ": " + why});
+                    ok = false;
+                }
+            } else if (c.key == "per_ship" || c.key == "per_plane") {
+                if (c.block || !AmountOf(c.value, c.key == "per_ship" ? &r.perShip : &r.perPlane)) {
+                    problems->push_back({fileName, c.line, e.key + ": " + c.key + " must be a number from 0 to 1000 with at most five decimals"});
+                    ok = false;
+                }
             } else if (!target) {
-                problems->push_back({fileName, c.line, e.key + ": unknown key " + Label(c) + " (expected attacking, defending, weapon, module or empty)"});
+                problems->push_back({fileName, c.line, e.key + ": unknown key " + Label(c) +
+                                                           " (expected attacking, defending, per_ship, per_plane, mission, weapon, module or empty)"});
                 ok = false;
             } else if (c.block || !ShareOf(c.value, target)) {
                 problems->push_back({fileName, c.line, e.key + ": " + c.key + " must be a number from 0 to 1 with at most five decimals"});
                 ok = false;
             }
         }
-        if (ok && r.attacking == 0 && r.defending == 0) {
-            problems->push_back({fileName, e.line, e.key + ": neither attacking nor defending is above 0"});
-            ok = false;
-        }
-        if (ok && !r.empty.empty() && !r.byDesign()) {
-            problems->push_back({fileName, e.line, e.key + ": empty needs weapon or module, to say whose stats fall"});
+        const char* wrong = nullptr;
+        if (!r.onLand() && !r.perShip && !r.perPlane)
+            wrong = "none of attacking, defending, per_ship and per_plane is above 0";
+        else if (!r.empty.empty() && (!r.onLand() || !r.byDesign()))
+            wrong = r.onLand() ? "empty needs weapon or module, to say whose stats fall" : "empty is for divisions: it needs attacking or defending";
+        else if (r.missions && !r.perPlane)
+            wrong = "mission needs per_plane";
+        if (ok && wrong) {
+            problems->push_back({fileName, e.line, e.key + ": " + wrong});
             ok = false;
         }
         if (ok)
@@ -153,6 +197,20 @@ int64_t LoadOfGuns(int64_t full, int64_t usingGuns, int64_t neededGuns) {
     if (full <= 0 || usingGuns <= 0) return 0;
     if (neededGuns <= 0 || usingGuns >= neededGuns) return full;
     return MulDiv(full, usingGuns, neededGuns);
+}
+
+int64_t StockUse(int64_t rate, int count, int uses, int64_t amount, int64_t total) {
+    // rate <= 1e8; counts are capped far above what a game has, so the product stays below 9.2e18.
+    if (rate <= 0 || count <= 0 || uses <= 0 || amount <= 0 || total <= 0) return 0;
+    if (count > 1000000) count = 1000000;
+    if (uses > 1000) uses = 1000;
+    if (amount > total) amount = total;
+    return AddStock(MulDiv(rate * count * uses, amount, total), 0);
+}
+
+int64_t AddStock(int64_t a, int64_t b) {
+    if (a > kMaxStock) a = kMaxStock;
+    return b > kMaxStock - a ? kMaxStock : a + b;
 }
 
 int64_t FillOf(int64_t carried, int64_t full) {

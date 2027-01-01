@@ -1245,6 +1245,19 @@ def check_equipment_consumption(img, codes, text_va, text):
         test = rel32(img, m + k['kSigDesignModulesTest'])
         r.append(('kCodeModuleIs (modules +0x%x)' % u32(m + k['kSigDesignModulesDisp']), img.match_at(test, codes['kCodeModuleIs']) and
                   u32(m + k['kSigDesignModulesCountDisp']) == u32(m + k['kSigDesignModulesDisp']) + 0xc, hex(test)))
+    # ships and planes
+    only = lambda n: (lambda m: text_va + m[0].start() if len(m) == 1 else None)(list(cs.compile_pattern(sigs[n]).finditer(text)))
+    wing, fly, planes, sums = only('kSigWingMission'), only('kSigMissionFlying'), only('kSigPlanesStationed'), only('kSigNavalSums')
+    seek = lambda start, size, code: next((v for v in range(start, start + size) if img.match_at(v, codes[code])), None)
+    act = seek(wing, k['kWingActiveRange'], 'kCodeWingActive') if wing else None
+    r.append(('kCodeWingActive (flown +0x%x, flying +0x%x)' % (
+        u32(act + k['kCodeWingActiveDisp']) if act else 0,
+        u32(wing + k['kSigWingMissionObjectDisp']) + u32(fly + k['kSigMissionFlyingDisp']) if wing and fly else 0), bool(act and fly), hex(wing or 0)))
+    group = rel32(img, planes + k['kSigPlanesWingPlanes']) if planes else 0
+    r.append(('kCodeWingPlanes', bool(group) and img.match_at(group, codes['kCodeWingPlanes']), hex(group)))
+    tag = rel32(img, sums + k['kSigNavalSumsTagToCountry']) if sums else 0
+    lst = seek(tag, k['kCountryListRange'], 'kCodeCountryList') if tag else None
+    r.append(('kCodeCountryList (gamestate +0x%x)' % (u32(lst + k['kCodeCountryListDisp']) if lst else 0), bool(lst), hex(tag)))
     return r
 
 

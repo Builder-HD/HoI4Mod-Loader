@@ -9,6 +9,15 @@
 //       empty = { soft_attack = -0.7 }     # optional: their stats at 0, nothing at a full load
 //   }
 //
+//   torpedoes = {
+//       per_ship = 0.25       # units from the country's stockpile per hour and ship in a naval battle
+//       module = { ship_torpedo }          # with module: for each one fitted
+//   }
+//   bombs = {
+//       per_plane = 0.002     # the same per plane flying a mission
+//       mission = { cas strategic_bomber } # optional; without it every mission but training
+//   }
+//
 // Everything else is the mod's ordinary script: the equipment, the battalions' `need` (a full load)
 // and `essential` (a penalty on the whole battalion), production, starting stock, the AI.
 #include <windows.h>
@@ -44,6 +53,15 @@ void Settle() {
             Log("%s: %s: modules can't be read on this build; skipped", kFeature, r.equipment.c_str());
             continue;
         }
+        if (r.perShip && !Engine::HaveConsumptionShips()) {
+            Log("%s: %s: ships can't be read on this build; per_ship ignored", kFeature, r.equipment.c_str());
+            r.perShip = 0;
+        }
+        if (r.perPlane && !Engine::HaveConsumptionPlanes()) {
+            Log("%s: %s: air wings can't be read on this build; per_plane ignored", kFeature, r.equipment.c_str());
+            r.perPlane = 0;
+        }
+        if (!r.onLand() && !r.perShip && !r.perPlane) continue;
         std::vector<Econs::EmptyStat> stats;
         for (Econs::EmptyStat s : r.empty) {
             const char* key = Eqd::StatLocKey(s.stat);
@@ -85,8 +103,12 @@ void LoadDefinitions() {
     for (const Econs::Problem& p : problems) Log("%s: %s line %d: %s", kFeature, p.file.c_str(), p.line, p.message.c_str());
     Settle();
     for (const Econs::Rule& r : g_rules) {
-        Log("%s: %s: attacking %.5f, defending %.5f of a full load per hour", kFeature, r.equipment.c_str(),
-            (double)r.attacking / Econs::kOne, (double)r.defending / Econs::kOne);
+        if (r.onLand())
+            Log("%s: %s: attacking %.5f, defending %.5f of a full load per hour", kFeature, r.equipment.c_str(),
+                (double)r.attacking / Econs::kOne, (double)r.defending / Econs::kOne);
+        if (r.perShip || r.perPlane)
+            Log("%s: %s: %.5f per ship, %.5f per plane and hour from the stockpile (missions 0x%x)", kFeature, r.equipment.c_str(),
+                (double)r.perShip / Econs::kOne, (double)r.perPlane / Econs::kOne, r.missionMask());
         if (r.byDesign())
             Log("%s:   used by %s%s%s", kFeature, r.weapons.empty() ? "any equipment" : Words(r.weapons).c_str(),
                 r.modules.empty() ? "" : " with ", Words(r.modules).c_str());

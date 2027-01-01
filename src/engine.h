@@ -611,6 +611,13 @@ bool HaveArmies();
 bool HaveCountryDivisions();
 bool CountryDivisionList(int tag, std::vector<void*>* out);
 int UnitOwnerTag(const void* unit);
+int CountrySlots();             // the running game's country list, by tag; 0 if unknown
+void* CountryInSlot(int slot);  // null for a slot without a country
+uint32_t CountryProductionOffset();
+void* const* NavalUnitShips(void* navalUnit, int* count);
+void* const* CountryWingGroups(void* country, int* count);  // its groups of air wings
+const uint8_t* WingPlanesCode();
+void CombatSideUnits(uint32_t* list, uint32_t* count);  // offsets of a battle side's units; 0 if unknown
 // The character with this id token among the country's own characters (has_character's lookup),
 // or null. Works in new games and after loading a save.
 void* CountryCharacterByToken(int tag, int token);
@@ -1000,6 +1007,8 @@ void ResolveConsumption();
 bool HaveConsumption();
 bool HaveConsumptionStats();    // can a design's stats fall when the equipment runs out?
 bool HaveConsumptionModules();  // can a rule ask for a design's modules?
+bool HaveConsumptionShips();    // can ships in naval battles draw on the stockpile?
+bool HaveConsumptionPlanes();   // can planes on missions?
 using ConsumptionFault_t = void (*)();  // main thread; nothing is used any more
 // The rules stay where they are and don't change once a game is entered.
 bool HookConsumption(const std::vector<Econs::Rule>* rules, ConsumptionFault_t onFault);
