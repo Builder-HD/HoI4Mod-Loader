@@ -9138,3 +9138,46 @@ behaves when called from the hourly hook (only its code was read; the tests wrot
 3. Owner's test: a fighting division's shells fall by the set share per hour; at 0 its soft attack
    drops by the next day; it refills after the fight; a division not in combat loses nothing.
 4. Then balance, and multiplayer before any release.
+
+## Y6: ammunition per weapon and per design (owner's questions, 2027-01-01)
+
+From reading the 1.20.1 code; nothing here was run in game. Still no loader code.
+
+**Per weapon (AA guns use AA shells): covered by Y3.** `need` and `essential` belong to the
+battalion, so the AA battalion asks for AA shells and the artillery battalion for artillery shells. A
+division without AA guns never needs, carries or consumes AA shells.
+
+**Per design (a gun designed with HE needs HE shells): possible, needs a second loader part.**
+- The stat calculation (`0x140befe60`) goes through every design in the division's pool separately and
+  adds its stats with one multiplier per design (`0x1410a3550`; the fuel penalty is passed in here).
+  The loader could scale single stats of one design there. It runs in parallel for many divisions, so
+  the hook may only read.
+- The need is looked up by archetype in the template (`0x1410980f0`, template `+0x108`), not by
+  design. So vanilla can't make a division ask for HE only because its guns have an HE module.
+- The designer exists already: `equipment_designers` gives towed guns a designer with own slots.
+
+Proposed:
+
+```
+artillery_he_shells = {
+    attacking = 0.03
+    defending = 0.02
+    module = shell_he                       # only guns whose design has this module use it
+    empty = { soft_attack = -0.7 }          # at 0 shells; nothing at a full load
+}
+```
+
+1. Consumption and penalty count only the guns with the module. Two designs in one division: each
+   part uses its own shells.
+2. Each shell type names the stats it affects, e.g. HE soft attack, AT hard attack, smoke defense. These
+   shells stay out of `essential`, which would weaken the whole battalion.
+3. The battalion lists all shell types in `need`. Cost: a division also asks for a first load of types
+   its guns don't use, and looks under-equipped without them (at 0 shells the equipment status fell
+   from 1.00 to about 0.9, strength unchanged; Y1). Unused types are never consumed.
+4. Making the need itself follow the design would remove that flaw, but it touches reinforcement,
+   production demand and the AI. Not investigated; not proposed for a first version.
+
+**Lowering a debuff** (e.g. smoke softening a river or fort penalty): those penalties sit on the battalion
+and the combat, not on the design. Not investigated. Smoke as plain defense needs none of it.
+
+**Order:** Y3 first; this is a second step on top of it with its own approval.
