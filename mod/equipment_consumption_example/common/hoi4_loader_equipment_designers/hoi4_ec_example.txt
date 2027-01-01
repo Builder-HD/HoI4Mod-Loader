@@ -1,0 +1,17 @@
+# Towed artillery opens the tank designer's window (needs No Step Back): MODDING.md "Equipment designers".
+hoi4_ec_artillery_designer = {
+	archetypes = { artillery_equipment }
+	window = land
+	title = HOI4_EC_ARTILLERY_DESIGNER
+	stats = {
+		base = { reliability build_cost_ic }
+		combat = { soft_attack hard_attack ap_attack defense breakthrough }
+		misc = { }
+	}
+	hide = { select3d_button historical_design_button }
+	slots = {
+		hoi4_ec_shell_slot_1 = { x = 1 y = 1 }
+		hoi4_ec_shell_slot_2 = { x = 74 y = 1 }
+		hoi4_ec_shell_slot_3 = { x = 147 y = 1 }
+	}
+}

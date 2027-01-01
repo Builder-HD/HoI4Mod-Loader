@@ -1,0 +1,24 @@
+# Every country has these (on_actions); each works only while its stockpile is empty. Checked daily.
+hoi4_ec_no_naval_shells = {
+	enable = { has_equipment = { hoi4_ec_naval_shells < 1 } }
+	icon = GFX_idea_unknown
+	navy_capital_ship_attack_factor = -0.5
+	navy_screen_attack_factor = -0.5
+}
+hoi4_ec_no_torpedoes = {
+	enable = { has_equipment = { hoi4_ec_torpedoes < 1 } }
+	icon = GFX_idea_unknown
+	navy_submarine_attack_factor = -0.5
+}
+hoi4_ec_no_bombs = {
+	enable = { has_equipment = { hoi4_ec_bombs < 1 } }
+	icon = GFX_idea_unknown
+	air_cas_efficiency = -0.5
+	air_strategic_bomber_bombing_factor = -0.5
+	naval_strike_attack_factor = -0.5
+}
+hoi4_ec_no_aircraft_ammo = {
+	enable = { has_equipment = { hoi4_ec_aircraft_ammo < 1 } }
+	icon = GFX_idea_unknown
+	air_attack_factor = -0.5
+}

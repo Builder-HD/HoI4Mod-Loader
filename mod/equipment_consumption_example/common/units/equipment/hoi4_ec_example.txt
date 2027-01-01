@@ -1,11 +1,11 @@
-# Two kinds of ammunition: ordinary equipment. One unit is a crate, not a shell.
-# The battalions that carry it: tools/make_consumption_example.py.
+# Ammunition: ordinary equipment. One unit is a crate, not a shell.
+# The battalions that carry it, and the gun's shell slots: tools/make_consumption_example.py.
 equipments = {
-	hoi4_ec_artillery_shells = {
+	hoi4_ec_he_shells = {
 		year = 1918
 		is_archetype = yes
 		is_buildable = no
-		picture = archetype_artillery_equipment
+		picture = basic_heavy_shell
 		type = { infantry motorized support }	# infantry: listed in the infantry and artillery tab
 		group_by = archetype
 		interface_category = interface_category_land
@@ -14,19 +14,59 @@ equipments = {
 		build_cost_ic = 0.1
 		resources = { steel = 1 }
 	}
-	hoi4_ec_artillery_shells_1 = {
+	hoi4_ec_he_shells_1 = {
 		year = 1918
-		archetype = hoi4_ec_artillery_shells
+		archetype = hoi4_ec_he_shells
+		picture = basic_heavy_shell
 		active = yes	# known to everyone from the start, so divisions begin with a full load
 		priority = 10
 	}
-
+	hoi4_ec_at_shells = {
+		year = 1918
+		is_archetype = yes
+		is_buildable = no
+		picture = basic_medium_shell
+		type = { infantry motorized support }	# infantry: listed in the infantry and artillery tab
+		group_by = archetype
+		interface_category = interface_category_land
+		reliability = 1
+		lend_lease_cost = 0.05
+		build_cost_ic = 0.1
+		resources = { steel = 1 }
+	}
+	hoi4_ec_at_shells_1 = {
+		year = 1918
+		archetype = hoi4_ec_at_shells
+		picture = basic_medium_shell
+		active = yes	# known to everyone from the start, so divisions begin with a full load
+		priority = 10
+	}
+	hoi4_ec_smoke_shells = {
+		year = 1918
+		is_archetype = yes
+		is_buildable = no
+		picture = basic_light_shell
+		type = { infantry motorized support }	# infantry: listed in the infantry and artillery tab
+		group_by = archetype
+		interface_category = interface_category_land
+		reliability = 1
+		lend_lease_cost = 0.05
+		build_cost_ic = 0.1
+		resources = { steel = 1 }
+	}
+	hoi4_ec_smoke_shells_1 = {
+		year = 1918
+		archetype = hoi4_ec_smoke_shells
+		picture = basic_light_shell
+		active = yes	# known to everyone from the start, so divisions begin with a full load
+		priority = 10
+	}
 	hoi4_ec_anti_air_shells = {
 		year = 1918
 		is_archetype = yes
 		is_buildable = no
-		picture = archetype_anti_air_equipment
-		type = { infantry motorized support }
+		picture = explosive_ammo_equipment
+		type = { infantry motorized support }	# infantry: listed in the infantry and artillery tab
 		group_by = archetype
 		interface_category = interface_category_land
 		reliability = 1
@@ -37,6 +77,89 @@ equipments = {
 	hoi4_ec_anti_air_shells_1 = {
 		year = 1918
 		archetype = hoi4_ec_anti_air_shells
+		picture = explosive_ammo_equipment
+		active = yes	# known to everyone from the start, so divisions begin with a full load
+		priority = 10
+	}
+
+	# Ships and planes: nothing carries these, they come straight out of the stockpile.
+	hoi4_ec_naval_shells = {
+		year = 1918
+		is_archetype = yes
+		is_buildable = no
+		picture = basic_heavy_shell
+		type = { infantry motorized support }
+		group_by = archetype
+		interface_category = interface_category_land
+		reliability = 1
+		lend_lease_cost = 0.05
+		build_cost_ic = 0.1
+		resources = { steel = 1 }
+	}
+	hoi4_ec_naval_shells_1 = {
+		year = 1918
+		archetype = hoi4_ec_naval_shells
+		picture = basic_heavy_shell
+		active = yes
+		priority = 10
+	}
+	hoi4_ec_torpedoes = {
+		year = 1918
+		is_archetype = yes
+		is_buildable = no
+		picture = basic_torpedo
+		type = { infantry motorized support }
+		group_by = archetype
+		interface_category = interface_category_land
+		reliability = 1
+		lend_lease_cost = 0.05
+		build_cost_ic = 0.1
+		resources = { steel = 1 }
+	}
+	hoi4_ec_torpedoes_1 = {
+		year = 1918
+		archetype = hoi4_ec_torpedoes
+		picture = basic_torpedo
+		active = yes
+		priority = 10
+	}
+	hoi4_ec_bombs = {
+		year = 1918
+		is_archetype = yes
+		is_buildable = no
+		picture = early_bombs
+		type = { infantry motorized support }
+		group_by = archetype
+		interface_category = interface_category_land
+		reliability = 1
+		lend_lease_cost = 0.05
+		build_cost_ic = 0.1
+		resources = { steel = 1 }
+	}
+	hoi4_ec_bombs_1 = {
+		year = 1918
+		archetype = hoi4_ec_bombs
+		picture = early_bombs
+		active = yes
+		priority = 10
+	}
+	hoi4_ec_aircraft_ammo = {
+		year = 1918
+		is_archetype = yes
+		is_buildable = no
+		picture = basic_light_shell
+		type = { infantry motorized support }
+		group_by = archetype
+		interface_category = interface_category_land
+		reliability = 1
+		lend_lease_cost = 0.05
+		build_cost_ic = 0.1
+		resources = { steel = 1 }
+	}
+	hoi4_ec_aircraft_ammo_1 = {
+		year = 1918
+		archetype = hoi4_ec_aircraft_ammo
+		picture = basic_light_shell
 		active = yes
 		priority = 10
 	}

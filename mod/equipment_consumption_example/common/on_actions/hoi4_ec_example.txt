@@ -1,11 +1,65 @@
-# Starting stock: the AI builds ammunition by itself, but slowly.
+# Starting stock by size.
 on_actions = {
 	on_startup = {
 		effect = {
 			every_country = {
-				limit = { num_of_military_factories > 4 }
-				add_equipment_to_stockpile = { type = hoi4_ec_artillery_shells_1 amount = 2000 producer = THIS }
-				add_equipment_to_stockpile = { type = hoi4_ec_anti_air_shells_1 amount = 500 producer = THIS }
+				add_equipment_to_stockpile = { type = hoi4_ec_naval_shells_1 amount = 200 producer = THIS }
+				add_equipment_to_stockpile = { type = hoi4_ec_torpedoes_1 amount = 100 producer = THIS }
+				add_equipment_to_stockpile = { type = hoi4_ec_bombs_1 amount = 100 producer = THIS }
+				add_equipment_to_stockpile = { type = hoi4_ec_aircraft_ammo_1 amount = 100 producer = THIS }
+				if = {
+					limit = { num_of_naval_factories > 5 }
+					add_equipment_to_stockpile = { type = hoi4_ec_naval_shells_1 amount = 2000 producer = THIS }
+					add_equipment_to_stockpile = { type = hoi4_ec_torpedoes_1 amount = 800 producer = THIS }
+				}
+				if = {
+					limit = { num_of_naval_factories > 20 }
+					add_equipment_to_stockpile = { type = hoi4_ec_naval_shells_1 amount = 5000 producer = THIS }
+					add_equipment_to_stockpile = { type = hoi4_ec_torpedoes_1 amount = 1500 producer = THIS }
+				}
+				if = {
+					limit = { num_of_military_factories > 10 }
+					add_equipment_to_stockpile = { type = hoi4_ec_bombs_1 amount = 1000 producer = THIS }
+					add_equipment_to_stockpile = { type = hoi4_ec_aircraft_ammo_1 amount = 1000 producer = THIS }
+				}
+				if = {
+					limit = { num_of_military_factories > 30 }
+					add_equipment_to_stockpile = { type = hoi4_ec_bombs_1 amount = 2000 producer = THIS }
+					add_equipment_to_stockpile = { type = hoi4_ec_aircraft_ammo_1 amount = 2000 producer = THIS }
+				}
+			}
+			every_country = {
+				limit = { num_of_military_factories > 0 }
+				add_equipment_to_stockpile = { type = hoi4_ec_he_shells_1 amount = 500 producer = THIS }
+				add_equipment_to_stockpile = { type = hoi4_ec_at_shells_1 amount = 100 producer = THIS }
+				add_equipment_to_stockpile = { type = hoi4_ec_smoke_shells_1 amount = 100 producer = THIS }
+				add_equipment_to_stockpile = { type = hoi4_ec_anti_air_shells_1 amount = 100 producer = THIS }
+				if = {
+					limit = { num_of_military_factories > 10 }
+					add_equipment_to_stockpile = { type = hoi4_ec_he_shells_1 amount = 2500 producer = THIS }
+					add_equipment_to_stockpile = { type = hoi4_ec_at_shells_1 amount = 400 producer = THIS }
+					add_equipment_to_stockpile = { type = hoi4_ec_smoke_shells_1 amount = 400 producer = THIS }
+					add_equipment_to_stockpile = { type = hoi4_ec_anti_air_shells_1 amount = 500 producer = THIS }
+				}
+				if = {
+					limit = { num_of_military_factories > 30 }
+					add_equipment_to_stockpile = { type = hoi4_ec_he_shells_1 amount = 5000 producer = THIS }
+					add_equipment_to_stockpile = { type = hoi4_ec_at_shells_1 amount = 500 producer = THIS }
+					add_equipment_to_stockpile = { type = hoi4_ec_smoke_shells_1 amount = 500 producer = THIS }
+					add_equipment_to_stockpile = { type = hoi4_ec_anti_air_shells_1 amount = 1000 producer = THIS }
+				}
+			}
+		}
+	}
+	# The penalties for empty stockpiles, once per country; also for countries that appear later.
+	on_daily = {
+		effect = {
+			if = {
+				limit = { NOT = { has_dynamic_modifier = { modifier = hoi4_ec_no_naval_shells } } }
+				add_dynamic_modifier = { modifier = hoi4_ec_no_naval_shells }
+				add_dynamic_modifier = { modifier = hoi4_ec_no_torpedoes }
+				add_dynamic_modifier = { modifier = hoi4_ec_no_bombs }
+				add_dynamic_modifier = { modifier = hoi4_ec_no_aircraft_ammo }
 			}
 		}
 	}

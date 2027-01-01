@@ -1,10 +1,51 @@
 # What divisions use up while they fight (MODDING.md "Equipment consumption"): the share of a full
-# load per hour. 0.02 empties a battalion in 50 hours.
-hoi4_ec_artillery_shells = {
-	attacking = 0.02
-	defending = 0.01
+# load per hour. 0.005 empties a battalion in 200 hours.
+
+# Only guns designed with HE use HE shells, and only their soft attack suffers without them.
+hoi4_ec_he_shells = {
+	attacking = 0.005
+	defending = 0.003
+	weapon = { artillery_equipment }
+	module = { hoi4_ec_he }
+	empty = { soft_attack = -0.7 }
 }
+hoi4_ec_at_shells = {
+	attacking = 0.005
+	defending = 0.003
+	weapon = { artillery_equipment }
+	module = { hoi4_ec_at }
+	empty = { hard_attack = -0.8 ap_attack = -0.8 }
+}
+hoi4_ec_smoke_shells = {
+	attacking = 0.005
+	defending = 0.005
+	weapon = { artillery_equipment }
+	module = { hoi4_ec_smoke }
+	empty = { defense = -0.3 breakthrough = -0.15 }
+}
+
+# The simple way: every battalion that carries them uses them, and `essential` in the battalion is the
+# penalty (on everything it does).
 hoi4_ec_anti_air_shells = {
-	attacking = 0.01
-	defending = 0.01
+	attacking = 0.005
+	defending = 0.005
+}
+
+# Ships and planes: units per hour from the country's stockpile. What happens without them is ordinary
+# script: common/dynamic_modifiers/hoi4_ec_example.txt.
+hoi4_ec_naval_shells = {
+	per_ship = 0.1
+}
+# For each torpedo launcher a ship has.
+hoi4_ec_torpedoes = {
+	per_ship = 0.05
+	module = { ship_torpedo ship_torpedo_sub }
+}
+hoi4_ec_bombs = {
+	per_plane = 0.002
+	mission = { cas strategic_bomber naval_bomber port_strike attack_logistics }
+}
+hoi4_ec_aircraft_ammo = {
+	per_plane = 0.001
+	mission = { air_superiority interception }
 }
