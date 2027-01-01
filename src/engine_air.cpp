@@ -236,6 +236,8 @@ void ResolveAirScenarios() {
         SigDescribe(g_startFn).c_str(), g_instanceTemplate, g_designType, g_typeName);
 }
 
+uint32_t EquipmentTypeNameOffset() { return g_typeName; }
+
 bool HaveAirScenarios() {
     return g_loader && g_alloc && g_database && g_lookup && g_startFn && g_creator && g_names && g_slots && g_entity &&
            g_attackers && g_defenders && g_instanceTemplate && g_designType && g_typeName;

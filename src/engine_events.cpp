@@ -322,10 +322,14 @@ void* __fastcall ResearchDetour(void* a, void* b, void* c, void* d) {
     Leave();
     return r;
 }
+void (*g_afterHour[8])() = {};
+int g_afterHourCount = 0;
+
 void* __fastcall HourlyDetour(void* a, void* b, void* c, void* d) {
     Enter();
     void* r = g_origHourly(a, b, c, d);
     Leave();
+    for (int i = 0; i < g_afterHourCount; ++i) g_afterHour[i]();
     return r;
 }
 
@@ -689,9 +693,22 @@ bool HaveEngineEvent(EngineEventKind kind) {
     }
 }
 
+// One hook for every feature that needs the tick: a function can be hooked only once.
+static bool HookHourlyTick() {
+    return g_origHourly || HookQueue(g_hourlyTick, (void*)&HourlyDetour, (void**)&g_origHourly, "ev_hourly_tick");
+}
+
+bool HaveHourlyTick() { return g_hourlyTick != nullptr; }
+
+bool AfterHourlyTick(void (*fn)()) {
+    if (g_afterHourCount >= (int)(sizeof g_afterHour / sizeof *g_afterHour) || !HookHourlyTick()) return false;
+    g_afterHour[g_afterHourCount++] = fn;
+    return true;
+}
+
 bool HookEngineEvents(EngineEventSink_t sink) {
     g_sink = sink;
-    bool ok = HookQueue(g_hourlyTick, (void*)&HourlyDetour, (void**)&g_origHourly, "ev_hourly_tick");
+    bool ok = HookHourlyTick();
     auto hook = [&](EngineEventKind k, void* target, void* detour, void** orig, const char* name) {
         if (HaveEngineEvent(k) && target) ok = HookQueue(target, detour, orig, name) && ok;
     };

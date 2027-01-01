@@ -22,6 +22,10 @@ struct EngineString {
 };
 static_assert(sizeof(EngineString) == 32, "EngineString must match MSVC std::string");
 
+namespace Econs {
+struct Rule;  // equipment_consumption.h
+}
+
 namespace Engine {
 
 // Resolves every symbol. Returns false only if nothing usable was found; individual groups
@@ -712,6 +716,7 @@ Route DivisionRoute(void* unit, void* to, int64_t* time, int* steps = nullptr, i
 // starts. Graphics only: nothing here reads or writes game state beyond equipment data.
 void ResolveAirScenarios();
 bool HaveAirScenarios();
+uint32_t EquipmentTypeNameOffset();  // CEquipmentType -> its name; 0 if unresolved
 int AirSlotCount();
 const char* AirSlotName(int slot);  // the game's name table entry
 bool AirEntityExists(const char* name);  // the entity database's lookup (logs nothing)
@@ -984,5 +989,20 @@ using ResearchCostVariable_t = const char* (*)(const char* technology);
 bool HaveResearchCost();
 bool HookResearchCost(ResearchCostVariable_t variable);
 void ResetResearchCost();  // before a game is entered
+
+// The hourly tick, shared: fn runs after each one (main thread, the same game hour on every machine),
+// after engine_on_actions has fired the tick's events. Init only; at most 8.
+bool HaveHourlyTick();
+bool AfterHourlyTick(void (*fn)());
+
+// --- Equipment consumption (equipment_consumption; engine_consumption.cpp, NOTES.md Part Y) -------
+void ResolveConsumption();
+bool HaveConsumption();
+// The rule of an equipment archetype, or null. The pointer stays valid.
+using ConsumptionRule_t = const Econs::Rule* (*)(const char* archetype);
+using ConsumptionFault_t = void (*)();  // main thread; nothing is used any more
+bool HookConsumption(ConsumptionRule_t rule, ConsumptionFault_t onFault);
+bool StartConsumption();  // a game was entered; false if its list of battles is not found
+void StopConsumption();   // before a game is entered
 
 }  // namespace Engine

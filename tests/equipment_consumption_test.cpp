@@ -1,0 +1,85 @@
+// Unit test for src/equipment_consumption.cpp (equipment_consumption, NOTES.md Part Y): the definition
+// parser, merging and one hour's arithmetic.
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "../src/equipment_consumption.h"
+
+static int g_checks = 0, g_failed = 0;
+static void Check(bool ok, const char* what) {
+    ++g_checks;
+    if (!ok) {
+        ++g_failed;
+        std::printf("  FAIL %s\n", what);
+    }
+}
+
+using namespace Econs;
+
+static bool HasProblem(const std::vector<Problem>& problems, const char* part) {
+    for (const Problem& p : problems)
+        if (p.message.find(part) != std::string::npos) return true;
+    return false;
+}
+
+int main() {
+    int64_t v = -1;
+    Check(ShareOf("0.03", &v) && v == 3000, "0.03");
+    Check(ShareOf("1", &v) && v == kOne, "1");
+    Check(ShareOf("1.0", &v) && v == kOne, "1.0");
+    Check(ShareOf("0.00001", &v) && v == 1, "0.00001");
+    Check(ShareOf(".5", &v) && v == 50000, ".5");
+    for (const char* bad : {"", ".", "-0.1", "1.1", "2", "0.000001", "0.1x", "a", "1e-3", "99999999999999999999"})
+        Check(!ShareOf(bad, &v), bad);
+
+    std::vector<Rule> rules;
+    std::vector<Problem> problems;
+    ParseFile("# shells\nshells = {\n  attacking = 0.03\n  defending = 0.02\n}\nfuel_cans = { attacking = 1 }\n", "a.txt", &rules, &problems);
+    Check(problems.empty(), "no problems in a good file");
+    Check(rules.size() == 2 && rules[0].equipment == "shells" && rules[0].attacking == 3000 && rules[0].defending == 2000 && rules[0].line == 2,
+          "first rule");
+    Check(rules.size() == 2 && rules[1].attacking == kOne && rules[1].defending == 0, "second rule");
+
+    std::vector<Rule> bad;
+    ParseFile("a = { attacking = 2 }\nb = { training = 0.1 }\nc = { }\nd = 0.1\ne = { attacking = { 1 } }\nok = { defending = 0.5 }\nf = {", "b.txt",
+              &bad, &problems);
+    Check(bad.size() == 1 && bad[0].equipment == "ok", "broken entries are left out, the good one counts");
+    Check(HasProblem(problems, "a: attacking must be"), "range");
+    Check(HasProblem(problems, "b: unknown key training"), "unknown key");
+    Check(HasProblem(problems, "c: neither"), "nothing to do");
+    Check(HasProblem(problems, "found d"), "not a block");
+    Check(HasProblem(problems, "e: attacking must be"), "block instead of a number");
+
+    problems.clear();
+    std::vector<Rule> all, second;
+    Merge(&all, rules, &problems);
+    Check(all.size() == 2 && problems.empty(), "merge into nothing");
+    ParseFile("shells = { attacking = 0.5 }", "c.txt", &second, &problems);
+    Merge(&all, second, &problems);
+    Check(all.size() == 2 && all[0].attacking == 50000 && all[0].defending == 0 && HasProblem(problems, "replaces the entry in a.txt"), "the later file wins");
+
+    // 3% of a full load of 100 is 3, whatever is carried.
+    Check(HourlyUse(3000, 100 * kOne, 100 * kOne) == 3 * kOne, "full load");
+    Check(HourlyUse(3000, 100 * kOne, 50 * kOne) == 3 * kOne, "half a load loses as much");
+    Check(HourlyUse(3000, 100 * kOne, 2 * kOne) == 2 * kOne, "never below 0");
+    Check(HourlyUse(3000, 100 * kOne, 0) == 0 && HourlyUse(3000, 0, 5 * kOne) == 0 && HourlyUse(0, 100 * kOne, 5 * kOne) == 0, "nothing to take");
+    Check(HourlyUse(3000, 100 * kOne, -kOne) == 0 && DesignUse(-kOne, kOne, kOne) == 0, "negative amounts are left alone");
+    // One design gives all of it, exactly (12 crates at 1%: 0.12).
+    Check(DesignUse(1176000, HourlyUse(1000, 12 * kOne, 1176000), 1176000) == 12000, "one design, exact");
+    // Two designs: each gives its part, and everything once the load runs out.
+    int64_t use = HourlyUse(10000, 100 * kOne, 80 * kOne);
+    Check(DesignUse(60 * kOne, use, 80 * kOne) == 750000 && DesignUse(20 * kOne, use, 80 * kOne) == 250000, "split over two designs");
+    Check(DesignUse(3 * kOne, 4 * kOne, 4 * kOne) == 3 * kOne && DesignUse(kOne, 4 * kOne, 4 * kOne) == kOne, "both emptied");
+    // A very large load: no overflow.
+    int64_t big = 50000000 * kOne;
+    Check(HourlyUse(50000, big, big) == big / 2 && DesignUse(big / 5, big / 2, big) == big / 10, "50 million units");
+    // Emptying a load takes exactly 34 hours at 3%.
+    int64_t left = 1000 * kOne;
+    int hours = 0;
+    while (left > 0 && hours < 100) left -= DesignUse(left, HourlyUse(3000, 1000 * kOne, left), left), ++hours;
+    Check(left == 0 && hours == 34, "34 hours");
+
+    std::printf("equipment_consumption_test: %d checks, %d failed\n", g_checks, g_failed);
+    return g_failed ? 1 : 0;
+}

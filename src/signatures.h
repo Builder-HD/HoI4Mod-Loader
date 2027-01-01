@@ -1640,6 +1640,30 @@ SIG(kSigScopeCountryVariables, "48 83 C1 18 E8 ?? ?? ?? ?? 84 C0 74 ?? 45 33 C9 
 static const size_t kSigScopeCountryVariablesDisp = 0x2f;
 SIG(kSigVariableSlot, "4C 89 44 24 18 48 83 EC 48 8B 42 08 48 83 C1 10 4C 8B 0A 4C 8B DA 41 B8 C5 9D 1C 81 85 C0 7E ?? 44 8B D0 41 0F B6 11 4D 8D 49 01 41 33 D0 44 69 C2 93 01 00 01 49 83 EA 01 75 ?? 48 8D 44 24 60 4D 8B CB 48 8D 54 24 30 48 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 44 24 30 48 83 C0 28")
 
+// --- Equipment consumption (equipment_consumption, NOTES.md Part Y; addresses 1.20.1) ------------
+// An equipment pool's Add(pool, design, +/- amount) (0x1410963c0, start): design->type [disp32 +0x1b],
+// type->archetype [disp32 +0x2f]. The pool: archetypes at +8 (0x18 each), count +0x14.
+SIG(kSigPoolAdd, "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 56 41 57 48 83 EC 30 48 8B 82 ?? ?? ?? ?? 33 FF 49 8B D8 4C 8B FA 48 8B F1 8B EF 4C 8B 98 ?? ?? ?? ?? 48 63 41 14 45 8B 93 ?? ?? ?? ?? 85 C0 7E ?? 48 8B 56 08")
+static const size_t kSigPoolAddTypeDisp = 0x1b, kSigPoolAddArchetypeDisp = 0x2f, kSigPoolAddAmounts = 0x131;
+// Its end: the archetype's total at [+0x10], the design's entry at pool->[+0x20] + 0x10 * i, amount +8.
+CODE(kCodePoolAddAmounts, "48 8B 4E 08 49 B9 ?? ?? ?? ?? ?? ?? ?? ?? 49 B8 ?? ?? ?? ?? ?? ?? ?? ?? 4A 8B 54 31 10 48 03 D3 49 3B D1 7E 05 49 8B D1 EB 08 49 3B D0 7D 03 49 8B D0 4A 89 54 31 10 48 63 D5 48 C1 E2 04 48 03 56 20 48 8B 4A 08 48 03 CB")
+// A division gets a template (0x140ced070, at +0x18): division->template [disp32 +0x24], the
+// template's need [disp32 +0x2b], the division's pool (lea at +0x7f), the need's lookup by archetype
+// (call at +0xb4).
+SIG(kSigUnitSetTemplate, "48 8B F9 48 8B 81 ?? ?? ?? ?? 48 85 C0 0F 85 ?? ?? ?? ?? 48 8B 81 ?? ?? ?? ?? 48 89 81 ?? ?? ?? ?? 48 89 91 ?? ?? ?? ?? 4C 8D BA ?? ?? ?? ?? B8 ?? ?? ?? ?? 48 85 D2 4C 0F 44 F8")
+static const size_t kSigUnitSetTemplateDisp = 0x24, kSigUnitSetTemplateNeedDisp = 0x2b, kSigUnitSetTemplatePoolLea = 0x7f,
+                    kSigUnitSetTemplateLookupCall = 0xb4;
+CODE(kCodeUnitTemplatePool, "48 8D 8F ?? ?? ?? ?? E8")
+// The need's lookup (0x1410980f0): pairs at +8 (archetype, amount at +8; 0x10 each), count +0x14.
+CODE(kCodeNeedLookup, "4D 8B 88 ?? ?? ?? ?? 41 80 79 10 00 74 ?? 48 63 41 14 45 33 C0 85 C0 7E ?? 4C 8B 59 08 4C 8B D0 49 8B C3 33 C9 4C 39 08 74 ?? 41 FF C0 48 FF C1 48 83 C0 10 49 3B CA 7C ?? 48 C7 02 00 00 00 00 48 8B C2 C3 49 63 C0 48 C1 E0 04 49 03 C3 74 ?? 48 8B 40 08")
+// A battle side's average against the other side (0x14134adc0, start): is this side the attacker
+// [disp32 +0xf]; if so the other is battle->[disp8 +0x24], else battle->[disp8 +0x2f]; its divisions
+// in the front line, count [disp32 +0x33], list (load at +0x5e).
+SIG(kSigCombatFront, "40 53 56 41 54 41 56 41 57 48 83 EC 40 80 B9 ?? ?? ?? ?? 00 4C 8B FA 4C 8B F1 74 ?? E8 ?? ?? ?? ?? 4C 8B 50 ?? EB ?? E8 ?? ?? ?? ?? 4C 8B 50 ?? 4D 63 82 ?? ?? ?? ??")
+static const size_t kSigCombatFrontFlagDisp = 0xf, kSigCombatFrontDefenderDisp = 0x24, kSigCombatFrontAttackerDisp = 0x2f,
+                    kSigCombatFrontCountDisp = 0x33, kSigCombatFrontListLoad = 0x5e;
+CODE(kCodeCombatFrontList, "4D 8B 82 ?? ?? ?? ?? 4D 8B CB 0F 1F 84 00 00 00 00 00 49 8B 08 4D 8D 40 08")
+
 #undef CODE
 #undef SIG
 #undef ANCHOR

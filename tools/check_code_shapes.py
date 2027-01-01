@@ -220,6 +220,7 @@ def check(path, codes):
     results += check_engine_on_actions(img, codes, text_va, text)
     results += check_map_adjacency(img, codes, text_va, text)
     results += check_continuous_research(img, codes, text_va, text)
+    results += check_equipment_consumption(img, codes, text_va, text)
     return results
 
 
@@ -1188,6 +1189,38 @@ def check_continuous_research(img, codes, text_va, text):
     t = at['kSigResearchTreeBox']
     r.append(('kSigResearchTreeBox (calls the small box test)',
               rel32(img, t + k['kSigResearchTreeBoxCall']) == at['kSigResearchSmallBox'], hex(t)))
+    return r
+
+
+def check_equipment_consumption(img, codes, text_va, text):
+    """equipment_consumption (NOTES.md Part Y): the cross-checks engine_consumption.cpp makes."""
+    hdr = pathlib.Path(__file__).parent.parent / 'src' / 'signatures.h'
+    sigs, _ = cs.load_signatures(hdr)
+    sigs, k = dict(sigs), load_constants(hdr)
+    u8 = lambda va: img.d[img.va2off(va)]
+    u32 = lambda va: struct.unpack_from('<I', img.d, img.va2off(va))[0]
+    at = {}
+    for n in ('kSigPoolAdd', 'kSigUnitSetTemplate', 'kSigCombatFront'):
+        m = [text_va + x.start() for x in cs.compile_pattern(sigs[n]).finditer(text)]
+        at[n] = m[0] if len(m) == 1 else None
+    missing = [n for n in at if not at[n]]
+    if missing:
+        return [('equipment_consumption signatures', False, 'missing ' + ', '.join(missing))]
+    a, t, f = at['kSigPoolAdd'], at['kSigUnitSetTemplate'], at['kSigCombatFront']
+    r = [('kCodePoolAddAmounts (type +0x%x, archetype +0x%x)' % (u32(a + k['kSigPoolAddTypeDisp']), u32(a + k['kSigPoolAddArchetypeDisp'])),
+          img.match_at(a + k['kSigPoolAddAmounts'], codes['kCodePoolAddAmounts']), hex(a))]
+    lea = t + k['kSigUnitSetTemplatePoolLea']
+    r.append(('kCodeUnitTemplatePool (template +0x%x, need +0x%x, pool +0x%x)' % (
+        u32(t + k['kSigUnitSetTemplateDisp']), u32(t + k['kSigUnitSetTemplateNeedDisp']), u32(lea + 3)),
+        img.match_at(lea, codes['kCodeUnitTemplatePool']), hex(t)))
+    look = rel32(img, t + k['kSigUnitSetTemplateLookupCall'])
+    r.append(('kCodeNeedLookup', img.match_at(look, codes['kCodeNeedLookup']) and
+              u32(look + 3) == u32(a + k['kSigPoolAddArchetypeDisp']), hex(look)))
+    load = f + k['kSigCombatFrontListLoad']
+    front, count = u32(load + 3), u32(f + k['kSigCombatFrontCountDisp'])
+    atk, dfn = u8(f + k['kSigCombatFrontAttackerDisp']), u8(f + k['kSigCombatFrontDefenderDisp'])
+    r.append(('kCodeCombatFrontList (attacker +0x%x, defender +0x%x, front +0x%x)' % (atk, dfn, front),
+              img.match_at(load, codes['kCodeCombatFrontList']) and count == front + 0xc and dfn == atk + 8, hex(f)))
     return r
 
 
