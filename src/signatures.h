@@ -1721,6 +1721,50 @@ static const size_t kCodeAirFightCapDisp = 0x20;
 SIG(kSigWingOwner, "48 8D 81 ?? ?? ?? ?? 83 38 00 7F ?? 48 8B 41 ?? 48 8B 40 ?? 48 05 ?? ?? ?? ?? C3")
 static const size_t kSigWingOwnerGroupDisp = 0xf, kSigWingOwnerAirDisp = 0x13, kSigWingOwnerTagDisp = 0x16;
 
+// --- naval_reinforcements (engine_naval.cpp, NOTES.md Part AA) -----------------------------------
+// One side of a naval battle, its hourly update (0x1416bcc40, CNavalCombatant slot 19, start; hooked):
+// (side, other side). combat = Combat(side) (E8 at +0x23 and +0x34); combat->[disp32 +0x2a] and [+0x3b]:
+// a convoy raid / a battle built for one air strike. In it (SigFindIn kNavalSideRange): entry->[disp32 +5]
+// & 0x34 = the ship takes no part (the state).
+SIG(kSigNavalSide, "48 89 54 24 10 53 55 56 41 54 41 55 41 57 48 83 EC 48 41 B0 03 48 8B DA 4C 8B E9 E8 ?? ?? ?? ?? 49 8B CD E8 ?? ?? ?? ?? 80 B8 ?? ?? ?? ?? 00 75 ?? 49 8B CD E8 ?? ?? ?? ?? 80 B8 ?? ?? ?? ?? 00 75 ?? 45 32 E4")
+static const size_t kSigNavalSideCombatCall = 0x23, kSigNavalSideFlagDisp = 0x2a, kSigNavalSideCombatCall2 = 0x34, kSigNavalSideFlagDisp2 = 0x3b,
+                    kNavalSideRange = 0x3a0;
+CODE(kCodeNavalSideState, "48 8B 01 F6 80 ?? ?? ?? ?? 34 8D 46 01")
+static const size_t kCodeNavalSideStateDisp = 5;
+// A ship on its way to the battle (in 0x141a094b0): entry->[disp32 +3] hours less one; once below 1 the
+// state [disp32 +0x18] becomes 1 (fighting) and the hours behind it 0. (0x141a09a65)
+SIG(kSigNavalArrival, "41 FF 8D ?? ?? ?? ?? 41 83 BD ?? ?? ?? ?? 00 0F 8F ?? ?? ?? ?? 49 C7 85 ?? ?? ?? ?? 01 00 00 00 E9")
+static const size_t kSigNavalArrivalCountdownDisp = 3, kSigNavalArrivalCountdownDisp2 = 0xa, kSigNavalArrivalStateDisp = 0x18;
+// A side's positioning, screening and shared AA (0x1416bb830, CNavalCombatant slot 22, start; hooked).
+SIG(kSigNavalFleetAa, "40 53 57 41 54 41 55 48 83 EC 38 45 33 C0 48 8D 54 24 60 4C 8B E9 E8 ?? ?? ?? ?? 4D 8D 85 ?? ?? ?? ?? 48 C7 44 24 20 00 00 00 00")
+static const size_t kNavalAaCount = 0x47, kNavalAaSum = 0x73, kNavalAaFactor = 0xd9, kNavalAaStore = 0x117;
+// At those offsets: how many groups [disp32 +3], the positioning [disp32 +0xc] ...
+CODE(kCodeNavalAaCount, "4D 63 A5 ?? ?? ?? ?? 33 DB 49 8B BD ?? ?? ?? ?? 4D 85 E4")
+static const size_t kCodeNavalAaCountDisp = 3, kCodeNavalAaEfficiencyDisp = 0xc;
+// ... the groups [disp32 +3], a group's ships: count [disp8 +0x10], list [disp8 +0x20]; Ship(entry) (E8 at
+// +0x25), its AA (ship, out, null) (E8 at +0x3a) ...
+CODE(kCodeNavalAaSum, "49 8B 85 ?? ?? ?? ?? 33 F6 4E 8B 34 F8 49 63 6E ?? 48 85 ED 7E ?? 0F 1F 80 00 00 00 00 49 8B 46 ?? 48 8B 0C F0 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 45 33 C0 48 8D 54 24 60 48 8B C8 E8 ?? ?? ?? ?? 48 03 18")
+static const size_t kCodeNavalAaGroupsDisp = 3, kCodeNavalAaEntryCountDisp = 0x10, kCodeNavalAaEntriesDisp = 0x20, kCodeNavalAaShipCall = 0x25,
+                    kCodeNavalAaValueCall = 0x3a;
+// ... the sum times SHIP_TO_FLEET_ANTI_AIR_RATIO [rip disp32 +4] ...
+CODE(kCodeNavalAaFactor, "48 0F AF 1D ?? ?? ?? ?? 49 B8 09 E1 D1 C6 11 6B F1 29")
+static const size_t kCodeNavalAaFactorRel = 4, kCodeNavalAaFactorLen = 8;
+// ... and the result, side->[disp32 +3].
+CODE(kCodeNavalAaStore, "49 89 95 ?? ?? ?? ?? 48 83 C4 38 41 5D 41 5C 5F 5B C3")
+static const size_t kCodeNavalAaStoreDisp = 3;
+// A ship's strength and organisation as a share of its maximum: (ship, int64* out). Function starts.
+// (0x140c930b0, 0x140c91980)
+SIG(kSigShipStrength, "48 8B 81 ?? ?? ?? ?? 4C 8B C2 48 8B 91 ?? ?? ?? ?? B9 64 00 00 00 48 3B C1 48 0F 4F C8 48 85 C9 74")
+SIG(kSigShipOrganisation, "48 89 5C 24 10 57 48 83 EC 20 48 8B B9 ?? ?? ?? ?? 48 8B DA 48 8D 54 24 30 E8 ?? ?? ?? ?? 48 8B 08 48 85 C9 74 ?? 48 B8 FE FF FF FF FF FF FF 7F 48 03 C7 48 83 F8 FC 77 ?? 48 69 C7 A0 86 01 00")
+// What a ship is, bits of ship->[disp32], the equipment types' own: IsCapital (bit 6) and behind it, at +0x10,
+// IsCarrier (bit 22 or 37, of the ship or its equipment). (0x140c93360)
+SIG(kSigShipCarrier, "0F B6 81 ?? ?? ?? ?? C0 E8 06 24 01 C3 CC CC CC 48 89 5C 24 08 57 48 83 EC 20 8B 81 ?? ?? ?? ?? 48 8B D9 48 C1 E8 16 A8 01")
+static const size_t kSigShipCarrierDisp = 3, kSigShipCarrierFn = 0x10, kSigShipCarrierDisp2 = 0x1c;
+// IsScreen (bit 8), IsSubmarine (bit 7), IsSupport (bit 39), one behind the other. (0x140c93630)
+SIG(kSigShipTypes, "8B 81 ?? ?? ?? ?? 48 C1 E8 08 24 01 C3 CC CC CC 0F B6 81 ?? ?? ?? ?? C0 E8 07 24 01 C3 CC CC CC 48 8B 81 ?? ?? ?? ?? 48 C1 E8 27 24 01 C3")
+static const size_t kSigShipTypesDisp = 2, kSigShipTypesDisp2 = 0x13, kSigShipTypesDisp3 = 0x23;
+static const int kShipCapitalBit = 6, kShipSubmarineBit = 7, kShipScreenBit = 8, kShipCarrierBit = 22, kShipSupportBit = 39;
+
 #undef CODE
 #undef SIG
 #undef ANCHOR

@@ -823,6 +823,8 @@ bool HookProductionTabs(const bool changed[4], const PtabNewTab* tabs, int count
 // or HavePtabConditions false). Main thread, after the game loaded its scripted triggers.
 bool HavePtabConditions();
 const void* PtabScriptedTrigger(const char* name);
+// Evaluates such a template with the country as ROOT and THIS (WithCountryScope). False if that failed.
+bool EvalScriptedTrigger(const void* trigger, int tag, bool* result);
 const void* PtabArchetypeOf(const void* type);  // the archetype of an equipment type (itself for one)
 // The type mask bit of an equipment type name (`type = { ... }` names), 0 if the game has no such type
 // or the lookup is unavailable (HavePtabTypes false: not found, or its check against the tank tab failed).
@@ -973,7 +975,8 @@ using EngineEventSink_t = void (*)(const EngineEvent& ev);
 bool HookEngineEvents(EngineEventSink_t sink);
 void SetEngineEventsRunning(bool running);  // true while a game runs (after its entry)
 // Calls fn with a CEventScope whose ROOT and THIS are the country (constructed with seed 0, not
-// through the synced RNG: for UI conditions only, nothing that changes the game). False if the scope
+// through the synced RNG: for UI conditions, and for conditions evaluated at the same game moment on every
+// machine, where the fixed seed is the same everywhere). False if the scope
 // functions are unresolved or a fault was contained (then *result is unset).
 bool WithCountryScope(int tag, bool (*fn)(const void* scope, void* ctx), void* ctx, bool* result);
 
@@ -1017,5 +1020,31 @@ bool HookConsumption(const std::vector<Econs::Rule>* rules, ConsumptionFault_t o
 void ConsumptionRulesReady();
 bool StartConsumption();  // a game was entered; false if its list of battles is not found
 void StopConsumption();   // before a game is entered
+
+// --- Naval battles (naval_reinforcements; engine_naval.cpp, NOTES.md Part AA) --------------------
+void ResolveNaval();  // after ResolveData, ResolveProductionTabs and ResolveEngineEvents
+bool HaveNaval();
+// A ship whose way to a running naval battle ends this hour.
+struct NavalArrival {
+    void* entry;  // its place in the battle
+    void* ship;
+    int tag;   // its country, 0 if unknown
+    int type;  // Navr::ShipType, -1 if unknown
+    int64_t strength, organisation;  // share of the maximum, 100000 = 1
+    bool enters;  // true on entry; the decision
+};
+// Called once an hour per side with arrivals, before the game updates the side. fighting / enemies: the
+// ships of both sides in the fight. Game state may be read; the same call happens on every machine.
+using NavalDecide_t = void (*)(NavalArrival* arrivals, size_t count, int fighting, int enemies);
+using NavalFault_t = void (*)();  // any thread; vanilla from now on
+// decide: null = every ship enters. waitingAa false: ships that have not entered add nothing to the
+// side's shared AA. All hooks or none.
+bool HookNaval(NavalDecide_t decide, bool waitingAa, NavalFault_t onFault);
+// A country variable as a whole number, 0 if unset or below 1. It creates a missing variable, so only
+// where every machine reads it alike (NavalDecide_t).
+bool HaveNavalVariables();
+int NavalVariable(int tag, const char* name);
+// The first ship type whose bit differs from the game's own name table, or null. Main thread, in a game.
+const char* NavalTypesProblem();
 
 }  // namespace Engine

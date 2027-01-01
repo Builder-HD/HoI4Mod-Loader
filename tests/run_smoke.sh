@@ -47,6 +47,11 @@ out=$("$BUILD/tests/equipment_consumption_test.exe"); trc=$?
 echo "$out" | grep -E 'FAIL|equipment_consumption_test:'
 [ "$trc" = 0 ] || rc=1
 
+echo "===== 0a2e) naval reinforcement definitions and who enters (naval_reinforcements)"
+out=$("$BUILD/tests/naval_reinforcements_test.exe"); trc=$?
+echo "$out" | grep -E 'FAIL|naval_reinforcements_test:'
+[ "$trc" = 0 ] || rc=1
+
 echo "===== 0a3) shader patterns: stitching, the mod shaders' compile check (attention_area)"
 out=$("$BUILD/tests/shader_patterns_test.exe"); trc=$?
 echo "$out" | grep -E 'FAIL|note:|shader_patterns_test:'

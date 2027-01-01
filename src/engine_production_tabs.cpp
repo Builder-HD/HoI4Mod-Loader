@@ -158,6 +158,25 @@ const Lookup* Named(const std::vector<Lookup>& found, const std::string& name) {
     return nullptr;
 }
 
+// Scripted triggers (`visible`, `enabled`; naval_reinforcements' `can_enter`): the parser's lookup, its
+// valid test, the evaluate entry. Needs nothing else of the tabs.
+void ResolveScriptedTriggers() {
+    if (uint8_t* st = SigFindUnique("ptab_scripted_trigger", kSigPtabScriptedTrigger)) {
+        uint8_t* v = SigFindIn(st, 0x100, kCodePtabScriptedValid);
+        size_t slots = 0;
+        void** vt = FindVtableByRtti(".?AVCScriptedTrigger@@", &slots);
+        uint8_t* ev = vt && slots > kScriptedTriggerEvalSlot ? (uint8_t*)vt[kScriptedTriggerEvalSlot] : nullptr;
+        if (v && ev && st[kSigPtabScriptedFindCall] == 0xE8 && SigMatchAt(ev, kCodePtabScriptedEval) && ev[kCodePtabScriptedEvalSlot] % 8 == 0) {
+            g_triggerDb = (void**)SigRipTarget(st, kSigPtabScriptedDbRel, kSigPtabScriptedDbRel + 4);
+            g_triggerFind = (TriggerFind_t)SigFollowRel32(st + kSigPtabScriptedFindCall);
+            g_triggerValid = v[kCodePtabScriptedValidDisp];
+            g_triggerEvalSlot = ev[kCodePtabScriptedEvalSlot];
+        } else {
+            Log("production_tabs: the scripted trigger lookup or evaluate has an unexpected shape; conditions by scripted trigger unavailable");
+        }
+    }
+}
+
 bool ResolveAll() {
     uint8_t* setup = SigFindUnique("ptab_setup", kSigPtabSetup);
     uint8_t* clicks = SigFindUnique("ptab_clicks", kSigPtabClicks);
@@ -264,21 +283,6 @@ bool ResolveAll() {
     if (Rd<uint32_t>(nt, kCodePtabWindowMaskDisp) != g_windowMask || Rd<uint32_t>(lt, kCodePtabDesignMaskDisp) != g_designMask ||
         Rd<uint32_t>(nt, kCodePtabDesignMaskDisp) != g_designMask)
         return Fail("the two lists test different fields");
-    // Optional: scripted triggers (visible): the parser's lookup, its valid test, the evaluate entry.
-    if (uint8_t* st = SigFindUnique("ptab_scripted_trigger", kSigPtabScriptedTrigger)) {
-        uint8_t* v = SigFindIn(st, 0x100, kCodePtabScriptedValid);
-        size_t slots = 0;
-        void** vt = FindVtableByRtti(".?AVCScriptedTrigger@@", &slots);
-        uint8_t* ev = vt && slots > kScriptedTriggerEvalSlot ? (uint8_t*)vt[kScriptedTriggerEvalSlot] : nullptr;
-        if (v && ev && st[kSigPtabScriptedFindCall] == 0xE8 && SigMatchAt(ev, kCodePtabScriptedEval) && ev[kCodePtabScriptedEvalSlot] % 8 == 0) {
-            g_triggerDb = (void**)SigRipTarget(st, kSigPtabScriptedDbRel, kSigPtabScriptedDbRel + 4);
-            g_triggerFind = (TriggerFind_t)SigFollowRel32(st + kSigPtabScriptedFindCall);
-            g_triggerValid = v[kCodePtabScriptedValidDisp];
-            g_triggerEvalSlot = ev[kCodePtabScriptedEvalSlot];
-        } else {
-            Log("production_tabs: the scripted trigger lookup or evaluate has an unexpected shape; `visible` unavailable");
-        }
-    }
     // Optional: type names (add_types / remove_types). Its default token is compared and returned.
     if (uint8_t* tn = SigFindUnique("ptab_type_by_name", kSigPtabTypeByName)) {
         if (Rd<uint32_t>(tn, kSigPtabTypeDefaultToken) == Rd<uint32_t>(tn, kSigPtabTypeDefaultToken2))
@@ -612,6 +616,7 @@ void __fastcall SetupDetour(void* view, void* b, void* c, void* d) {
 }  // namespace
 
 void ResolveProductionTabs() {
+    ResolveScriptedTriggers();
     g_ok = ResolveAll();
     if (g_ok)
         Log("Production tabs: masks infantry 0x%llx/0x%llx, armor 0x%llx, air 0x%llx, naval 0x%llx; window mask +0x%x, design mask "
@@ -692,6 +697,10 @@ bool HavePtabConditions() { return g_triggerDb && g_triggerFind && g_triggerVali
 const void* PtabScriptedTrigger(const char* name) {
     if (!name || !*name || !HavePtabConditions()) return nullptr;
     return FindTriggerSafe(name);
+}
+
+bool EvalScriptedTrigger(const void* trigger, int tag, bool* result) {
+    return trigger && HavePtabConditions() && WithCountryScope(tag, &EvalTrigger, (void*)trigger, result);
 }
 
 const void* PtabArchetypeOf(const void* type) {

@@ -221,6 +221,7 @@ def check(path, codes):
     results += check_map_adjacency(img, codes, text_va, text)
     results += check_continuous_research(img, codes, text_va, text)
     results += check_equipment_consumption(img, codes, text_va, text)
+    results += check_naval_reinforcements(img, codes, text_va, text)
     return results
 
 
@@ -1267,6 +1268,45 @@ def check_equipment_consumption(img, codes, text_va, text):
     tag = rel32(img, sums + k['kSigNavalSumsTagToCountry']) if sums else 0
     lst = seek(tag, k['kCountryListRange'], 'kCodeCountryList') if tag else None
     r.append(('kCodeCountryList (gamestate +0x%x)' % (u32(lst + k['kCodeCountryListDisp']) if lst else 0), bool(lst), hex(tag)))
+    return r
+
+
+def check_naval_reinforcements(img, codes, text_va, text):
+    """naval_reinforcements (NOTES.md Part AA): the cross-checks engine_naval.cpp makes."""
+    hdr = pathlib.Path(__file__).parent.parent / 'src' / 'signatures.h'
+    sigs, _ = cs.load_signatures(hdr)
+    sigs, k = dict(sigs), load_constants(hdr)
+    u8 = lambda va: img.d[img.va2off(va)]
+    u32 = lambda va: struct.unpack_from('<I', img.d, img.va2off(va))[0]
+    at = {}
+    for n in ('kSigNavalSide', 'kSigNavalArrival', 'kSigNavalFleetAa', 'kSigShipStrength', 'kSigShipOrganisation', 'kSigShipCarrier',
+              'kSigShipTypes'):
+        m = [text_va + x.start() for x in cs.compile_pattern(sigs[n]).finditer(text)]
+        at[n] = m[0] if len(m) == 1 else None
+    missing = [n for n in at if not at[n]]
+    if missing:
+        return [('naval_reinforcements signatures', False, 'missing ' + ', '.join(missing))]
+    side, arrival, aa = at['kSigNavalSide'], at['kSigNavalArrival'], at['kSigNavalFleetAa']
+    test = next((v for v in range(side, side + k['kNavalSideRange']) if img.match_at(v, codes['kCodeNavalSideState'])), None)
+    hours, state = u32(arrival + k['kSigNavalArrivalCountdownDisp']), u32(arrival + k['kSigNavalArrivalStateDisp'])
+    r = [('kCodeNavalSideState (state +0x%x, countdown +0x%x, battle flags +0x%x/+0x%x)' % (
+        state, hours, u32(side + k['kSigNavalSideFlagDisp']), u32(side + k['kSigNavalSideFlagDisp2'])),
+        bool(test) and u32(test + k['kCodeNavalSideStateDisp']) == state and hours == state + 4 and
+        u32(arrival + k['kSigNavalArrivalCountdownDisp2']) == hours and
+        rel32(img, side + k['kSigNavalSideCombatCall']) == rel32(img, side + k['kSigNavalSideCombatCall2']), hex(side))]
+    count, total, factor, store = (aa + k[n] for n in ('kNavalAaCount', 'kNavalAaSum', 'kNavalAaFactor', 'kNavalAaStore'))
+    groups = u32(total + k['kCodeNavalAaGroupsDisp'])
+    entries, number = u8(total + k['kCodeNavalAaEntriesDisp']), u8(total + k['kCodeNavalAaEntryCountDisp'])
+    shapes = [img.match_at(v, codes[n]) for v, n in ((count, 'kCodeNavalAaCount'), (total, 'kCodeNavalAaSum'), (factor, 'kCodeNavalAaFactor'),
+                                                    (store, 'kCodeNavalAaStore'))]
+    r.append(('kCodeNavalAa* (groups +0x%x, entries +0x%x, positioning +0x%x, shared AA +0x%x)' % (
+        groups, entries, u32(count + k['kCodeNavalAaEfficiencyDisp']), u32(store + k['kCodeNavalAaStoreDisp'])),
+        all(shapes) and u32(count + k['kCodeNavalAaCountDisp']) == groups + 0xc and number == entries + 0xc and
+        u8(total + k['kCodeNavalAaShipCall']) == 0xE8 and u8(total + k['kCodeNavalAaValueCall']) == 0xE8, hex(aa)))
+    c, y = at['kSigShipCarrier'], at['kSigShipTypes']
+    types = {u32(c + k['kSigShipCarrierDisp']), u32(c + k['kSigShipCarrierDisp2']), u32(y + k['kSigShipTypesDisp']),
+             u32(y + k['kSigShipTypesDisp2']), u32(y + k['kSigShipTypesDisp3'])}
+    r.append(('kSigShipTypes (ship types +0x%x)' % min(types), len(types) == 1, hex(y)))
     return r
 
 

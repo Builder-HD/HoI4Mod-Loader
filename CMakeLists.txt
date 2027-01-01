@@ -92,6 +92,10 @@ add_library(hoi4_loader SHARED
     src/equipment_consumption.h
     src/engine_consumption.cpp
     src/plugin_equipment_consumption.cpp
+    src/naval_reinforcements.cpp
+    src/naval_reinforcements.h
+    src/engine_naval.cpp
+    src/plugin_naval_reinforcements.cpp
     src/plugin_attention_area.cpp
     src/plugin_battle_orders.cpp
     src/engine_attention.cpp
@@ -185,6 +189,12 @@ if(HOI4_LOADER_BUILD_TESTS)
     target_compile_features(equipment_consumption_test PRIVATE cxx_std_17)
     target_compile_definitions(equipment_consumption_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     set_target_properties(equipment_consumption_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests/$<0:>)
+
+    # naval_reinforcements without engine access: the parser and who enters (NOTES.md Part AA).
+    add_executable(naval_reinforcements_test tests/naval_reinforcements_test.cpp src/naval_reinforcements.cpp src/script_tree.cpp)
+    target_compile_features(naval_reinforcements_test PRIVATE cxx_std_17)
+    target_compile_definitions(naval_reinforcements_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    set_target_properties(naval_reinforcements_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests/$<0:>)
 
     # Shader patterns (attention_area fill/outline patterns), pure text, against vanilla-shaped shader files.
     add_executable(shader_patterns_test tests/shader_patterns_test.cpp src/shader_patterns.cpp src/shader_builtins.cpp src/shader_check.cpp)
