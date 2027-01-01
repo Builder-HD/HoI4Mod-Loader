@@ -9017,3 +9017,124 @@ loading (the log shows the loaded save, no errors).
 
 **Still to check in game:** a save with the technology in a slot, loaded without the loader; `allow`
 emptying the slot at the cap; the second example's bonus (no cycle of it completed yet); multiplayer.
+
+# Part Y: ammunition (`equipment_consumption`, investigation)
+
+Request (2027-01-01): find out how ammunition could work in HoI4 with the loader as the base. This is
+research and a proposed design. **No loader code is written; waiting for the owner's approval.**
+
+**Short answer.** Ammunition as ordinary equipment already works in script: factories build it, it is
+stockpiled, divisions carry it and are refilled, and running out weakens them. The one thing script
+can't do is use it up by fighting. So the loader needs one small, general feature: divisions in
+combat consume listed equipment every hour.
+
+## Y1: what script already does
+
+Probe mod (1.20.2.1 checksum-patched, single player, Italy 1936): an equipment `ammo_probe_shells`
+in the `need` of line artillery (1000) and support artillery (500), and in line artillery's
+`essential`.
+
+| Question | Result |
+|---|---|
+| Can it be built? | Yes, but the equipment's `type` must be one a production tab lists (Part O). `type = support` alone: listed nowhere, and no AI built it. `type = { infantry motorized support }` (as vanilla support equipment): listed. |
+| Does the AI build it? | Yes, without any hint, but slowly. Germany, no strategy: 0 -> 6137 of 14500 wanted by 27 Sep 1936. Soviets / France, `equipment_production_min_factories_archetype` = 2: 3803 of 43000 / 3008 of 14000. No stock built up in that time. |
+| Do divisions refill? | Yes: emptied divisions were refilled from the stockpile within 43 hours at most (ordinary reinforcement). |
+| Does running out hurt? | Only through `essential`. Without it: no combat stat changed except average reliability. With it, line artillery at 0 shells: soft attack 57.6 -> 31.6, hard attack 7.9 -> 5.9, two more stats (probably defense and breakthrough; names not verified) 173 -> 162 and 41.2 -> 31.2, maximum strength 204.7 -> 203.1. |
+| Does fighting use it up? | **No.** A division stayed at 500 through all its combat; countries lost only 1-2 through ordinary combat losses. |
+| Saves without the loader | Expected to load, since it is only equipment; not tested. |
+
+- `essential` follows the fill level: at half the shells the battalion counts as half filled. Several
+  essential items are weighted by production cost.
+- The production list showed a cost of 0.10 for `build_cost_ic = 0.02`, so very cheap items seem to
+  have a floor. One unit should stand for a crate, not a shell.
+- Divisions that exist before the equipment is available start empty (third run); with it available
+  from the start they began filled (first run). A mod must give starting stock in history.
+- Script can't change one division's equipment and has no trigger for its fill.
+- Vanilla has no ammunition system. BlackICE only has ammunition as equipment upgrades.
+
+**Emulated consumption** (shells written from outside, -5% of a full load per combat hour, one
+division, 75 combat hours): the load fell 500 -> 0, was refilled partly or fully between fights and
+was back at 500 afterwards. The loop "fight, run short, refill" works on vanilla's own mechanics.
+
+## Y2: engine findings (1.20.1 -> 1.20.2.1; for orientation only)
+
+Found in 1.20.1 and matched to 1.20.2.1 by code similarity. No signatures yet.
+
+| What | 1.20.1 | 1.20.2.1 | Similarity |
+|---|---|---|---|
+| equipment pool: add (pool, equipment, +/- amount) | `0x1410963c0` | `0x1410989a0` | 0.991 |
+| division stats, `essential` and fuel penalties | `0x140befe60` | `0x140bf1eb0` | 0.944 |
+| daily stat calculation (`CalculateActiveUnitStats`) | `0x140cec110` | `0x140cee170` | 0.884 |
+| recalculate one division now (CArmy vtable `+0xb0`, main thread only) | `0x140cebf60` | `0x140cedfc0` | 0.821 |
+| hourly fuel use of a division | `0x140cd73b0` | `0x140cd9400` | 0.947 |
+| hourly fuel update of a country | `0x141181a00` | `0x141184710` | 0.961 |
+| combat modifiers of a side's unit (out of supply etc.) | `0x141342e00` | `0x1413464f0` | 0.935 |
+| equipment losses in combat | `0x140cea220` | `0x140cec280` | 0.903 |
+
+- **Division** (`CArmy`): equipment pool `+0x348`, number of combats it is in `+0x1b4`, strength
+  `+0x420`, organisation `+0x428`, fuel `+0x620`, computed stats `*(+0x138) + 0xa0`, 8 bytes each.
+- **Pool:** archetype totals at `+8` (stride 0x18, count `+0x14`), entries at `+0x20` (equipment,
+  amount; stride 0x10, count `+0x2c`). Amounts are int64, 1.0 = 100000. Read and written in the
+  running 1.20.2.1 game; the changed load showed up in the division's stats.
+- Stats are recalculated once a day per division, at an hour that depends on its id, in parallel. A
+  shortage therefore acts within 24 hours without any extra call.
+- **Fuel is the model:** drained every hour in a serial loop, and scales the stats of each weapon that
+  needs it.
+- The loader already hooks the hourly tick (`HourlyDetour`, `engine_events.cpp`; serial, main thread,
+  the same game hour on every machine) and already reads land combats.
+
+## Y3: proposed design
+
+**Split:** the mod defines the ammunition, who carries it, the penalty, the cost and the AI. The loader
+only consumes. Nothing in the loader knows the word "ammunition", so the same feature can use up
+medical supplies, spare parts or anything else.
+
+```
+# common/hoi4_loader_equipment_consumption/my_mod.txt   (names are a proposal)
+artillery_shells = {        # an equipment archetype
+    attacking = 0.03        # share of a full load used per hour of combat
+    defending = 0.02
+}
+```
+
+**Decisions proposed:**
+1. Feature `equipment_consumption`, opt-in as every feature: no file, no change.
+2. Runs after the hourly tick for divisions in a land combat. It removes `share x full load`, never
+   below 0, with the engine's own pool add. A "full load" is what the template needs.
+3. A share of the load, not a number of shells: it stays right for every template.
+4. The penalty is vanilla's `essential`, and it acts at the daily recalculation. No forced
+   recalculation in version 1.
+5. Land combat only. Air, naval, bombardment and training are left for later.
+6. Fail safe: any fault logs the error and turns the feature off; divisions just stop consuming.
+
+**Possible later, each on its own approval:** a trigger for a division's fill of an equipment (script
+and AI can react); a country modifier on consumption; a penalty on attack only, or starting below a
+threshold as fuel does; air and naval.
+
+**Rejected:**
+- A tank per division like fuel: needs own save data, production, supply and UI. Equipment has them.
+- A new strategic resource: no stockpile, and nothing a division carries.
+- Script only (e.g. hourly or daily effects): can't reach one division's equipment.
+- Reusing fuel: one shared pool, already used by tanks and planes.
+
+## Y4: limits and risks
+
+- `essential` also lowers defence and a little strength, not just attack.
+- Refill can take about two days, so a load must last several days of fighting. 2-3% per hour is a
+  first guess, not a tested balance.
+- The AI fills demand slowly and doesn't know it will run out: mods need starting stock and probably
+  a production strategy. Whether the AI keeps up in a long war is not tested.
+- Every ammunition type is one more production line to manage for players and the AI.
+- Overhauls that replace the same battalion files need a compatibility patch. That is the mod's side.
+
+**Not checked:** multiplayer; game speed cost of the consumption; saving, loading and loading without the
+loader; 1.19.x (no copies here: signatures must decide, else the feature stays off); how the pool add
+behaves when called from the hourly hook (only its code was read; the tests wrote memory directly).
+
+## Y5: plan after approval
+
+1. Signatures for the pool add and the offsets above, cross-checked; then the template's full load.
+2. The feature and its data file, a test mod, smoke test, docs.
+3. Owner's test: a fighting division's shells fall by the set share per hour; at 0 its soft attack
+   drops by the next day; it refills after the fight; a division not in combat loses nothing.
+4. Then balance, and multiplayer before any release.
